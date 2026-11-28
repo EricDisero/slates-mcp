@@ -50,7 +50,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.1",
-    "@slatesvideo/shared": "^0.7.23",
+    "@slatesvideo/shared": "^0.7.24",
     "zod": "^4.6.7"
   },
   "devDependencies": {
