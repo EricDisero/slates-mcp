@@ -95,6 +95,11 @@ const QUESTIONS = [
   ['move all my projects to a new computer', ['move to a new computer', 'move projects']],
   ['report a failed generation to support', ['report a failed generation', 'Generation logs']],
   ['point at the export button for me', ['controls you can point at', 'Export']],
+  ['how do I pair my phone with Slates Remote', ['Slates Remote pairing']],
+  ['how do I change the spend cap for my phone in Slates Remote', ['per-device spend cap']],
+  ['how do I save a full resolution photo or MP4 to my phone from Slates Remote', ['Save to phone at full resolution']],
+  ['how do I share a guest review link from Slates Remote', ['timestamped comments and guest links']],
+  ['how do I record a take with the Slates Remote teleprompter', ['Slates Remote Teleprompter']],
   // Held out while tuning (2026-09-30), then kept so a later heading edit cannot quietly break them.
   ['how do I duplicate a shot', ['Duplicate', 'Shot card strip']],
   ['how do I pin a reference image', ['Pinned', 'pin picker']],
