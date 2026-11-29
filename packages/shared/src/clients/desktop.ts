@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { DesktopUnreachableError, requireDesktop } from '../auth.js'
+import { compareVersions } from '../update-check.js'
 
 // One agent session per process (an MCP server's connection, or one CLI run): the desktop counts
 // what it spends against the person's per-session spend limit (`slates_get_spend_limits`).
@@ -122,13 +123,19 @@ export class SlatesDesktopClient {
   // Calling a missing route on an old desktop would 404 with an opaque
   // error — this check turns that into an actionable "update Slates"
   // message BEFORE the op's first real request.
-  async requireCapability(cap: string, friendlyFeature: string): Promise<void> {
+  async requireCapability(cap: string, friendlyFeature: string, minimumVersion?: string): Promise<void> {
     const health = await this.cachedHealth()
     if (health.agentApiVersion === undefined || !health.capabilities?.includes(cap)) {
       throw new Error(
         `Your Slates desktop app doesn't support ${friendlyFeature} yet ` +
           `(agent API v${health.agentApiVersion ?? 1}, need v2 with '${cap}'). ` +
           `Update Slates (Settings → Check for Updates) and retry.`
+      )
+    }
+    if (minimumVersion && (!health.version || compareVersions(health.version, minimumVersion) < 0)) {
+      throw new Error(
+        `${friendlyFeature} requires Slates ${minimumVersion} or later. ` +
+        `Update Slates (Settings → Check for Updates) and retry.`
       )
     }
   }

@@ -12255,6 +12255,61 @@ export const writeScriptDocument: Operation<z.infer<typeof writeScriptDocumentIn
  const data = await ctx.desktop().post('/agent/script/document', input); return ok(data, 'Script document updated.') },
 }
 
+// The document capability predates the Markdown and breakdown routes.
+const SCRIPT_MARKDOWN_MIN_VERSION = '1.6.15'
+
+export const readScriptMarkdown: Operation<{ storyboardId: string; readerId?: string }> = {
+  id: 'slates_read_script_markdown',
+  description: 'Read the board script as anchored Markdown, with its revision, scene and block offsets, Shot ranges, and human edits since this reader last read it. Advances that reader’s cursor. Use before proposing Markdown edits or a shot breakdown. Use slates_get_script_document for structured scene text and formatting without advancing a reader cursor.',
+  input: z.object({
+    storyboardId: z.string().uuid(),
+    readerId: z.string().refine(id => id.trim().length > 0).optional()
+      .describe('Reuse a stable reader ID to track human edits independently. Defaults to default.'),
+  }),
+  async run(input, ctx) {
+    await ctx.desktop().requireCapability('script-documents', 'Reading script Markdown', SCRIPT_MARKDOWN_MIN_VERSION)
+    return ok(await ctx.desktop().post('/agent/script/read', input), 'Script Markdown read and reader cursor advanced.')
+  },
+}
+
+export const proposeScriptMarkdown: Operation<{ storyboardId: string; boardRevision: number; markdown: string }> = {
+  id: 'slates_propose_script_markdown',
+  description: 'Propose changes to the board’s anchored Markdown as a group of text and formatting suggestions for review. Returns the group ID and redlines, or a null group ID if nothing changed. Read with slates_read_script_markdown first and preserve scene anchors in order. For exact passage suggestions use slates_update_script_suggestions. For a direct text edit use slates_edit_script.',
+  input: z.object({
+    storyboardId: z.string().uuid(),
+    boardRevision: z.number().int().nonnegative().describe('The revision returned by slates_read_script_markdown. Stale revisions are refused.'),
+    markdown: z.string().describe('The full revised Markdown, with the scene anchor comments in their original order.'),
+  }),
+  async run(input, ctx) {
+    await ctx.desktop().requireCapability('script-documents', 'Proposing script Markdown edits', SCRIPT_MARKDOWN_MIN_VERSION)
+    const data = await ctx.desktop().post<{ groupId: string | null }>('/agent/script/write', input)
+    return ok(data, data.groupId ? 'Script Markdown edits proposed for review.' : 'The proposed Markdown matches the script.')
+  },
+}
+
+const shotBreakdownInput = z.object({
+  storyboardId: z.string().uuid(),
+  boardRevision: z.number().int().nonnegative().describe('The revision returned by slates_read_script_markdown. Stale revisions are refused.'),
+  ranges: z.array(z.object({ sceneId: z.string().uuid(), start: z.number().int().nonnegative(), end: z.number().int().positive() })).min(1)
+    .describe('Non-overlapping UTF-16 ranges [start, end) in scene text. Include each affected Shot in full.'),
+  options: z.array(z.object({
+    name: z.string().refine(name => name.trim().length > 0),
+    rationale: z.string(),
+    cuts: z.array(z.object({ sceneId: z.string().uuid(), at: z.number().int().positive() }))
+      .describe('UTF-16 cut offsets between words inside the affected ranges. An empty list leaves each range as one segment.'),
+  })).min(2).refine(options => new Set(options.map(option => option.name)).size === options.length)
+    .describe('At least two distinctly named cut options.'),
+})
+export const proposeShotBreakdown: Operation<z.infer<typeof shotBreakdownInput>> = {
+  id: 'slates_propose_shot_breakdown',
+  description: 'Save alternative ways to cut script passages into Shots for the creator to review in Slates. Returns the proposal ID, options, existing Shot ranges and a preview of settings each merge would discard. The script and Shots change only when the creator applies an option. For immediate Shot creation from ranges, use slates_update_script_document.',
+  input: shotBreakdownInput,
+  async run(input, ctx) {
+    await ctx.desktop().requireCapability('script-documents', 'Proposing a shot breakdown', SCRIPT_MARKDOWN_MIN_VERSION)
+    return ok(await ctx.desktop().post('/agent/script/propose-breakdown', input), 'Shot breakdown proposed for review.')
+  },
+}
+
 export const editScript: Operation<{ sceneId: string; at: number; removed: number; text: string; rev?: string; expectedRevision?: number }> = {
   id: 'slates_edit_script',
   description:
@@ -13562,6 +13617,9 @@ export const ALL_OPERATIONS: ReadonlyArray<Operation<unknown>> = [
   getScriptSuggestions as unknown as Operation<unknown>,
   changeScriptSuggestions as unknown as Operation<unknown>,
   getScriptDocument as unknown as Operation<unknown>,
+  readScriptMarkdown as unknown as Operation<unknown>,
+  proposeScriptMarkdown as unknown as Operation<unknown>,
+  proposeShotBreakdown as unknown as Operation<unknown>,
   writeScriptDocument as unknown as Operation<unknown>,
   editScript as unknown as Operation<unknown>,
   makeShotFromScript as unknown as Operation<unknown>,

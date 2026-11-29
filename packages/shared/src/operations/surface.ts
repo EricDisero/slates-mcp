@@ -203,7 +203,13 @@ export const OPERATION_GROUPS: Record<OperationGroup, readonly string[]> = {
     'slates_link_asset_source',
   ],
   // The cut and the export. A generation session never touches these.
-  script: ['slates_get_script_document', 'slates_update_script_document', 'slates_get_script_sections', 'slates_update_script_section', 'slates_get_script_suggestions', 'slates_update_script_suggestions', 'slates_get_script_uses', 'slates_preview_script_variation', 'slates_create_script_variation', 'slates_get_shot_inputs', 'slates_reuse_shot_take'],
+  script: [
+    'slates_get_script_document', 'slates_update_script_document', 'slates_read_script_markdown',
+    'slates_propose_script_markdown', 'slates_propose_shot_breakdown', 'slates_get_script_sections',
+    'slates_update_script_section', 'slates_get_script_suggestions', 'slates_update_script_suggestions',
+    'slates_get_script_uses', 'slates_preview_script_variation', 'slates_create_script_variation',
+    'slates_get_shot_inputs', 'slates_reuse_shot_take',
+  ],
   timeline: [
     'slates_list_timelines', 'slates_save_timeline', 'slates_export_cuts',
     'slates_quote_cut_drafts', 'slates_finish_cut_drafts', 'slates_get_cut_draft_status',
