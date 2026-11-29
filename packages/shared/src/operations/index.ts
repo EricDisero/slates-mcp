@@ -2640,6 +2640,32 @@ export const estimateGenerationCost: Operation<{
       }
     }
 
+    // 3b) 5s-block tool keys (motion transfer & lip-sync): accept both dynamic
+    //     block keys (`kling-mc-std-10s`) and base stem + duration (`kling-mc-std`, 10).
+    //     Query the cloud's dynamic costKey endpoint first; fall back to scaling the
+    //     registry's 5s block row when a static price list does not synthesize rows.
+    if (!key && !input.seedanceDraft) {
+      const toolKeyMatch = /^(kling-lip-sync-(?:video|avatar|avatar-pro)|kling-mc-(?:std|pro))(?:-(?:(\d+)s))?$/.exec(input.model)
+      if (toolKeyMatch) {
+        const stem = toolKeyMatch[1]
+        const secs = toolKeyMatch[2] ? Number(toolKeyMatch[2]) : input.duration
+        if (!secs) {
+          return ok({
+            requires_clarification: true,
+            missing: ['duration'],
+            message: `${stem} bills per 5-second block of the driving clip — pass duration in seconds (or a block key like ${stem}-10s).`,
+          })
+        }
+        const blocks = Math.max(1, toolBlocks(secs))
+        key = toolBlockKey(stem, blocks)
+        await loadDynamicPrice(ctx, byKey, key)
+        if (!byKey.has(key)) {
+          const oneBlock = byKey.get(toolBlockKey(stem, 1))
+          if (oneBlock != null) byKey.set(key, oneBlock * blocks)
+        }
+      }
+    }
+
     await loadDynamicPrice(ctx, byKey, key)
     const perCredits = key != null ? byKey.get(key) : undefined
     if (key != null && perCredits == null && key !== input.model) {
