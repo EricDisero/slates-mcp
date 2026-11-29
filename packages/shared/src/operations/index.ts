@@ -12274,7 +12274,7 @@ const SCRIPT_MARKDOWN_MIN_VERSION = '1.6.15'
 
 export const readScriptMarkdown: Operation<{ storyboardId: string; readerId?: string }> = {
   id: 'slates_read_script_markdown',
-  description: 'Read the board script as anchored Markdown, with its revision, scene and block offsets, Shot ranges, and human edits since this reader last read it. Advances that reader’s cursor. Use before proposing Markdown edits or a shot breakdown. Use slates_get_script_document for structured scene text and formatting without advancing a reader cursor.',
+  description: 'Read the board script as anchored Markdown, with its revision, scene and block offsets, Shot ranges, and new human edits. Advances the reader’s cursor. For edits or a shot breakdown, open the job’s playbook first, then read the script. Use slates_get_script_document for structured text and formatting without advancing the cursor.',
   input: z.object({
     storyboardId: z.string().uuid(),
     readerId: z.string().refine(id => id.trim().length > 0).optional()
