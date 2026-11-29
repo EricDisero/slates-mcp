@@ -7,12 +7,13 @@
 //     --baseline-brain <slates-api brain/ at the approved pin> [--models sonnet]
 //     [--routing-runs 2] [--craft-runs 2] [--craft <craft.json from a batch on this brain hash>]
 //
-// Both builds must be current. --craft reuses a passing craft result for the same hashes when only routing needs a rerun.
+// Both builds must be current and check:brain must pass at the API commit to pin.
+// --craft reuses a passing craft result for the same hashes when only routing needs a rerun.
 // Runs on the signed-in Claude plan, writes results keyed by date and candidate hash, and prints --approve on a pass.
 import { spawnSync } from 'node:child_process'
 import { join, relative, resolve } from 'node:path'
 import { arg, countArg } from '../behaviour-ab/lib.mjs'
-import { buildRefusals } from '../brain-review.mjs'
+import { buildRefusals, checkCandidateApi } from '../brain-review.mjs'
 import { readSkills } from '../brain-lint.mjs'
 import { servedGuideProblems } from '../served-guide-lint.mjs'
 import { compare, currentBrain, readResults } from './gate.mjs'
@@ -31,15 +32,23 @@ const routingRuns = countArg('routing-runs', '2')
 const craftRuns = countArg('craft-runs', '2')
 const reuseCraft = arg('craft') ? resolve(arg('craft')) : null
 
-const { refuse, current, board } = await buildRefusals()
+const preflight = await buildRefusals()
+const { refuse, current, board } = preflight
+function stop() {
+  console.error(`✗ release batch: not started\n  ${refuse.join('\n  ')}`)
+  process.exit(1)
+}
+if (refuse.length) stop()
 const base = await currentBrain(baseline, { brain: baselineBrain })
 refuse.push(...servedGuideProblems(readSkills()))
 if (base.unbuilt.length) refuse.push(`the baseline build is older than its skills (${base.unbuilt.join(', ')})`)
 if (base.brainHash !== board.approvedBrainHash) refuse.push(`the baseline build is brain ${base.brainHash}, approval pins ${board.approvedBrainHash}`)
 if (reuseCraft && !refuse.length) refuse.push(...compare(board, readResults({ craft: [reuseCraft] }), current).fail)
-if (refuse.length) {
-  console.error(`✗ release batch: not started\n  ${refuse.join('\n  ')}`)
-  process.exit(1)
+if (refuse.length) stop()
+const { refusal: apiRefusal } = checkCandidateApi(preflight)
+if (apiRefusal) {
+  refuse.push(apiRefusal)
+  stop()
 }
 console.log(`release batch on brain ${current.brainHash}: routing on ${models.join(', ')} (${routingRuns} runs), craft (${craftRuns} runs)`)
 

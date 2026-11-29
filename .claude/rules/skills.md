@@ -87,12 +87,9 @@ the MCP working method only points at it. `npm run check:brain` (in the build) h
   pinned count may only fall. Merge into one home and point at it.
 - **A source on every new block:** `<!-- src: what taught it, YYYY-MM-DD -->` on each line or block added
   since `sourcesSince`.
-- **Nothing ships without Eric:** the npm publish of shared refuses a skill or shape commit he has not
-  approved (`scripts/brain-review.mjs --check`), and the plugins carry only the approved commit's skills
-  (`build-plugins.mjs`). The same script builds his review page; `--approve` takes his exported decisions,
-  refuses while a held commit is not reverted, and runs `scripts/brain-eval/gate.mjs`: the candidate against
-  a build of the approved brain in the same batch, tied to each build by its brain hash, rejecting a case
-  sign test the candidate loses or a craft mean that falls. Only then does the approved commit move.
+- **Brain approval:** shared's npm publish checks the pins (`scripts/brain-review.mjs --check`), and the plugins
+  carry only the approved commit's skills (`build-plugins.mjs`). To move the pins, `--approve` requires passing
+  evals on the candidate and approved hashes and a passing `check:brain` at the candidate API commit.
   How to run the evals: `scripts/brain-eval/README.md`.
 - **My brain**, the user's own files in `~/.slates/my-brain`, lays over the bundled skills on their
   machine: a file named like a shared guide adds to it in the guide op, prompts and resources (their file

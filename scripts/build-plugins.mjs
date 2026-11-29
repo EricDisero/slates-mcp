@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 // Generate all plugin distributions from plugins/spec.json and canonical skills.
 //
-// The shared skills come from the brain Eric approved, never the working tree (Eric, 2026-10-25: nothing reaches
-// users without his approval; the marketplace serves plugins/slates straight from the pushed repo, so a skill
-// rebuilt from the working tree would ship unreviewed). Each is read with `git show <approvedCommit>:packages/
+// The marketplace serves plugins/slates straight from the pushed repo. The shared skills come from the brain
+// approved by the eval gate. Each is read with `git show <approvedCommit>:packages/
 // shared/skills/<name>.md`, approvedCommit from scripts/brain-eval/scoreboard.json; a selected skill the
 // approved brain lacks is held out until it is approved. --check fails when plugins/** differ from that.
 import { execFileSync } from 'node:child_process'
@@ -26,7 +25,7 @@ const SCOREBOARD = 'scripts/brain-eval/scoreboard.json'
 
 /** The approved brain's commit, checked present in this clone. Fails loudly: the working tree is never a fallback. */
 function approvedBrain() {
-  const fix = 'The plugins carry only the skills Eric approved, read from git, never the working tree.'
+  const fix = 'The plugins read skills from the approved commit in Git.'
   let commit
   try { commit = JSON.parse(readFileSync(join(root, SCOREBOARD), 'utf8')).approvedCommit } catch (error) { throw new Error(`Cannot read approvedCommit from ${SCOREBOARD} (${error.message}). ${fix}`) }
   assert(typeof commit === 'string' && /^[0-9a-f]{7,40}$/.test(commit), `${SCOREBOARD}: approvedCommit must be a commit hash. ${fix}`)
@@ -223,7 +222,7 @@ function skillFiles(spec, rules, approved) {
       if (tier === 'shared') {
         const data = approvedSkill(approved, name)
         if (!data) {
-          // Not in the approved brain yet: it ships once Eric approves it, never before.
+          // Ship the selected skill once it appears in the approved brain.
           held.push(name)
           continue
         }
@@ -243,8 +242,7 @@ function skillFiles(spec, rules, approved) {
           if (tier === 'shared') {
             // Marker lines go, and so do the brain's source comments and maintainer notes (a slates-only fence that
             // holds only comments, such as the router's MACHINE-READ note with its internal paths and caps): where a
-            // lesson came from and how the repo reads it are for the review page and the repo, not a public plugin
-            // frozen at submission.
+            // lesson came from and how the repo reads it stay in the repo.
             text = lf(text)
               .replace(/^[\t ]*<!--[\t ]*slates-only[\t ]*-->[\t ]*\n(?:[\t ]*<!--(?:(?!-->)[^])*-->[\t ]*\n)*[\t ]*<!--[\t ]*\/slates-only[\t ]*-->[\t ]*\n/gm, '')
               .replace(/^[\t ]*<!--[\t ]*@(?:(?!<!--|-->)[^\n])*-->[\t ]*\n/gm, '')
@@ -371,7 +369,7 @@ async function main() {
   validateSpec(spec, specSource, rules)
   const approved = approvedBrain()
   const { files: skills, skills: metadata, held } = skillFiles(spec, rules, approved)
-  if (held.length) console.log(`plugins: held until Eric approves them (not in the approved brain ${approved}): ${held.join(', ')}`)
+  if (held.length) console.log(`plugins: awaiting brain approval after ${approved}: ${held.join(', ')}`)
   if (args.includes('--self-test')) {
     const [path, body] = [...skills].find(([name]) => name.endsWith('/SKILL.md'))
     for (const [token, rule] of [[models[0], 'model name/id'], [paidSkills[0], 'paid skill']]) {

@@ -19,10 +19,9 @@
 // compares it with. Without --root only the candidate runs, and the gate refuses the file. An approved brain
 // from before the router has no card or router to hand an agent: its arm records `noRouter` and asks nothing.
 //
-// Runs on the signed-in Claude plan, no tools, no settings, no CLAUDE.md (lib.mjs). Writes
-// results/<date>-routing-<model>.json with each arm's root and brain hash (brain-hash.mjs), which gate.mjs
-// needs; an arm's hash is null when its markdown differs from its build, since it would then name a brain
-// this run did not test. --out writes a rerun of a few cases elsewhere, so it never replaces the batch's file.
+// Runs on the signed-in Claude plan, no tools, no settings, no CLAUDE.md (lib.mjs). The release batch uses --out
+// to write results/<date>-<brainHash>-routing-<model>.json with each arm's root and brain hash (brain-hash.mjs).
+// An arm's hash is null when its markdown differs from its build. For targeted runs, set --out to a separate path.
 // Fails when the candidate is under --min. Every ask is the release batch: only release-batch.mjs starts one
 // (release-guard.mjs); without it, --cases names what a fix touches.
 import { createHash } from 'node:crypto'

@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 // The routing and craft evals decide whether a brain ships (second-brain context/decisions-log.md,
 // "2026-11-28: Slates brain changes ship on the eval gate, without Eric's sign-off").
-// --approve requires both results from a build of the exact brain being approved and moves both pins.
+// --approve requires both eval results for the exact brain and check:brain on the API commit before moving the pins.
 // --check guards shared's prepublishOnly and refuses unapproved commits, dirty files, stale builds and pin drift.
 // --pin-approved-hash <checkout> [--baseline-brain <dir>] bootstraps a missing baseline hash from its own build.
 import { execFileSync } from 'node:child_process'
-import { readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { BOARD, ROOT, compare, currentBrain, readBoard, readResults } from './brain-eval/gate.mjs'
 import { brainDir } from './brain-source.mjs'
 
@@ -68,9 +69,62 @@ async function builtBrain(dir = ROOT, brain) {
 
 const servedHashAt = (api, commit) => execFileSync(process.execPath, ['scripts/brain-snapshot.mjs', '--served-hash', commit], { cwd: api, encoding: 'utf8' }).trim()
 
+/** Exercise the prospective pin without changing either repo's live pins or API snapshot. */
+export function checkCandidateApi({ api, apiHead, current }) {
+  const scratch = mkdtempSync(join(realpathSync(tmpdir()), 'slates-brain-check-'))
+  const checkout = join(scratch, 'slates-api')
+  const candidateMcp = join(scratch, 'slates-mcp')
+  const env = { ...process.env, SLATES_API_DIR: checkout, SLATES_MCP_DIR: candidateMcp }
+  const opts = { cwd: checkout, env, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }
+  const npm = (...args) => process.platform === 'win32'
+    ? execFileSync('cmd.exe', ['/d', '/s', '/c', 'npm.cmd', ...args], opts)
+    : execFileSync('npm', args, opts)
+  let action = 'git worktree add --detach'
+  let added = false
+  try {
+    git(api, 'worktree', 'add', '--detach', checkout, apiHead)
+    added = true
+    action = 'npm ci --no-bin-links --no-audit --no-fund'
+    npm('ci', '--no-bin-links', '--no-audit', '--no-fund')
+    action = 'node scripts/brain-snapshot.mjs'
+    const approvedBrainHash = current.brainHash
+    const servedHash = servedHashAt(checkout, apiHead)
+    const writeJson = (file, data) => writeFileSync(file, JSON.stringify(data, null, 2) + '\n')
+    mkdirSync(join(candidateMcp, 'scripts', 'brain-eval'), { recursive: true })
+    writeJson(join(candidateMcp, BOARD_PATH), { approvedApiCommit: apiHead, approvedBrainHash })
+    writeJson(join(checkout, API_PIN), { commit: apiHead, approvedBrainHash, servedHash })
+    // Snapshot and lint share SLATES_MCP_DIR. The scratch scoreboard supplies the candidate pin,
+    // while the lint still imports the canonical MCP checks and their dependencies.
+    const lint = pathToFileURL(join(ROOT, 'scripts', 'served-guide-lint.mjs')).href
+    writeFileSync(join(candidateMcp, 'scripts', 'served-guide-lint.mjs'), `export * from ${JSON.stringify(lint)}\n`)
+    execFileSync(process.execPath, ['scripts/brain-snapshot.mjs'], opts)
+    action = 'npm run check:brain'
+    npm('run', 'check:brain')
+    console.log(`✓ slates-api check:brain passed at ${apiHead.slice(0, 12)}`)
+    return { servedHash }
+  } catch (error) {
+    const cause = [error.stderr, error.stdout].filter(Boolean).join('\n').trim()
+    return { refusal: `slates-api ${apiHead.slice(0, 12)}: ${action} failed\n${cause || error.message}\nRun node scripts/brain-snapshot.mjs and npm run check:brain from a clean checkout of that candidate commit with its candidate pin.` }
+  } finally {
+    if (added) {
+      if (dirname(realpathSync(checkout)) !== realpathSync(scratch) ||
+          readdirSync(checkout, { recursive: true, withFileTypes: true }).some((entry) => entry.isSymbolicLink())) {
+        throw new Error(`Cannot safely remove the brain check worktree at ${checkout}; inspect its links before removing it.`)
+      }
+      git(api, 'worktree', 'remove', '--force', checkout)
+    }
+    rmSync(scratch, { recursive: true, force: true })
+  }
+}
+
 /** Shared preflight for a release batch, approval and the npm publish guard. */
 export async function buildRefusals() {
-  const brain = brainDir()
+  if (process.env.SLATES_API_DIR) process.env.SLATES_BRAIN_DIR = join(resolve(process.env.SLATES_API_DIR), 'brain')
+  let brain
+  try { brain = brainDir({ optional: true }) } catch { /* A standalone or relocated checkout needs an API path. */ }
+  if (!brain || !existsSync(join(dirname(brain), API_PIN))) {
+    return { refuse: ['slates-api is missing. Check out slates-api beside slates-mcp or set SLATES_API_DIR to its checkout.'] }
+  }
   const api = dirname(brain)
   const apiWatched = [basename(brain), ...API_ACCESS, API_PIN]
   const pinFile = join(api, API_PIN)
@@ -117,6 +171,7 @@ const stop = (reasons) => {
 
 if (isMain && argv.includes('--check')) {
   const { refuse, commits, current, board } = await buildRefusals()
+  if (!current) stop(refuse)
   if (commits.length) refuse.push(`brain commits awaiting eval approval since ${board.approvedCommit}:\n    ${commits.map((c) => c.label).join('\n    ')}`)
   if (!current.error && current.brainHash !== board.approvedBrainHash) {
     refuse.push(`this build hands agents brain ${current.brainHash}, approval pins ${board.approvedBrainHash}`)
@@ -146,21 +201,23 @@ if (isMain && argv.includes('--check')) {
 } else if (isMain && argv.includes('--approve')) {
   const files = { routing: flagAll('routing'), craft: flagAll('craft') }
   if (!files.craft.length || !files.routing.length) stop(['--approve requires --craft <craft.json> and --routing <routing.json>'])
-  const { refuse, current, board, pin, pinFile, api, apiHead, mcpHead } = await buildRefusals()
+  const preflight = await buildRefusals()
+  const { refuse, current, board, pin, pinFile, apiHead, mcpHead } = preflight
   if (refuse.length) stop(['not approved', ...refuse])
+  const { servedHash, refusal } = checkCandidateApi(preflight)
+  if (refusal) stop(['not approved', refusal])
   const gate = compare(board, readResults(files), current)
   if (gate.lines.length) console.log(gate.lines.join('\n'))
   if (gate.fail.length) stop(['not approved', ...gate.fail.map((f) => `gate: ${f}`)])
 
-  const servedHash = servedHashAt(api, apiHead)
   board.lastApproval = { from: board.approvedCommit, gate: gate.lines }
   board.approvedCommit = mcpHead
   board.approvedBrainHash = current.brainHash
   board.approvedApiCommit = apiHead
   board.approvedOn = new Date().toISOString().slice(0, 10)
   delete board.firstBaseline
-  board.about = "The approved brain's slates-mcp commit, slates-api commit and brain hash. brain-review.mjs --approve moves both repos' pins after the routing and craft evals pass. lastApproval records the previous slates-mcp pin and the gate's report."
-  pin.about = "The slates-api commit whose brain/ is served. scripts/brain-snapshot.mjs checks this pin against the slates-mcp scoreboard and verifies servedHash before exporting the files. brain-review.mjs --approve moves both pins after the routing and craft evals pass."
+  board.about = "The approved brain's slates-mcp commit, slates-api commit and brain hash. brain-review.mjs --approve moves both repos' pins after the routing and craft evals and the candidate API's check:brain pass. lastApproval records the previous slates-mcp pin and the gate's report."
+  pin.about = "The slates-api commit whose brain/ is served. scripts/brain-snapshot.mjs checks this pin against the slates-mcp scoreboard and verifies servedHash before exporting the files. brain-review.mjs --approve moves both pins after the routing and craft evals and the candidate API's check:brain pass."
   pin.commit = apiHead
   pin.approvedOn = board.approvedOn
   pin.approvedBrainHash = current.brainHash

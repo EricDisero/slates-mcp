@@ -55,7 +55,7 @@ A rejection names what fell. Fix the brain and rerun the evals that need fresh r
 
 The best-ever scores and `gate.mjs --record` are gone: a bar that only rose was a noise peak the next good change had to beat, and with no bests on file it gated nothing.
 
-## Eric's decisions
+## Approving a brain
 
 The routing and craft evals decide whether the brain ships. See the second-brain `context/decisions-log.md` entry “2026-11-28: Slates brain changes ship on the eval gate, without Eric's sign-off.”
 
@@ -63,4 +63,4 @@ The routing and craft evals decide whether the brain ships. See the second-brain
 node scripts/brain-review.mjs --approve --craft <craft.json> --routing <routing.json> [--routing …]
 ```
 
-Approval requires committed brain files, a current build and passing results on that build's exact brain hash. It moves `scoreboard.json` and slates-api's `brain-approved.json` together and records the gate report. Rebuild the plugins with `npm run build:plugins` and commit both pins and any generated plugin changes. Shared's `prepublishOnly` runs `--check` to verify the build and pins.
+The release batch and approval both require `npm run check:brain` on the candidate API commit. They use a detached worktree from the sibling slates-api checkout or the checkout named by `SLATES_API_DIR`. Approval requires committed brain files, a current build and passing results on that build's exact brain hash. It moves `scoreboard.json` and slates-api's `brain-approved.json` together and records the gate report. Rebuild the plugins with `npm run build:plugins` and commit both pins and any generated plugin changes. Shared's `prepublishOnly` runs `--check` to verify the build and pins.

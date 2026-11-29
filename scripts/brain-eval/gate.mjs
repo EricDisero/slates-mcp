@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // Tests gate every change to the brain (second-brain plans/2026-10-25-slates-brain.md § Keeping it
 // from turning into chaos, rule 6; Eric, 2026-10-25: evals reject any change that lowers the score).
-// A candidate is compared with the brain Eric last approved IN THE SAME BATCH, never with a score on
+// A candidate is compared with the approved brain IN THE SAME BATCH, never with a score on
 // file: both arms run on the same day, the same model, the same price list and the same judge, so the
 // difference is the brain and not the weather.
 //
-//   node scripts/brain-eval/gate.mjs --routing results/<date>-routing-sonnet.json [--routing …] [--craft results/<date>-craft/craft.json]
+//   node scripts/brain-eval/gate.mjs --routing <routing.json> [--routing …] [--craft <craft.json>] [--brain <dir>]
 //
 // Each result file holds two arms: `candidate`, the working tree's build, and `baseline`, a build of the
 // approved commit (scoreboard.json approvedCommit). An arm only counts for the brain it claims: the
@@ -179,7 +179,7 @@ if (import.meta.url === pathToFileURL(resolve(process.argv[1] ?? '')).href) {
   const all = (flag) => process.argv.flatMap((a, i) => (a === `--${flag}` ? [process.argv[i + 1]] : [])).filter(Boolean)
   const files = { routing: all('routing'), craft: all('craft') }
   if (!files.routing.length && !files.craft.length) {
-    console.error('usage: gate.mjs --routing <routing.json> [--routing …] [--craft <craft.json>] [--brain <dir>]')
+    console.error('usage: node scripts/brain-eval/gate.mjs --routing <routing.json> [--routing …] [--craft <craft.json>] [--brain <dir>] (use the result paths printed by release-batch.mjs)')
     process.exit(1)
   }
   const board = readBoard()
