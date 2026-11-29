@@ -72,17 +72,18 @@ const servedHashAt = (api, commit) => execFileSync(process.execPath, ['scripts/b
 export async function buildRefusals() {
   const brain = brainDir()
   const api = dirname(brain)
-  const apiWatched = [basename(brain), ...API_ACCESS]
+  const apiWatched = [basename(brain), ...API_ACCESS, API_PIN]
   const pinFile = join(api, API_PIN)
   const board = readBoard()
   const pin = JSON.parse(readFileSync(pinFile, 'utf8'))
   const refuse = []
   const mcpHead = git(ROOT, 'rev-parse', '--short', 'HEAD').trim()
-  // Remote-only commits may land during an eval. Pin the last commit affecting the served brain.
+  // Ignore Remote-only commits. Include the prior pin receipt so it falls behind the new pin
+  // even when this approval changes only the shared package.
   const apiHead = git(api, 'log', '-1', '--format=%H', `${pin.commit}..HEAD`, '--', ...apiWatched).trim() || pin.commit
   const dirty = [
     ...lines(git(ROOT, 'status', '--porcelain', '--', 'packages/shared', ...MCP_WATCHED)).map((line) => line.slice(3)),
-    ...lines(git(api, 'status', '--porcelain', '--', ...apiWatched, API_PIN)).map((line) => `slates-api/${line.slice(3)}`),
+    ...lines(git(api, 'status', '--porcelain', '--', ...apiWatched)).map((line) => `slates-api/${line.slice(3)}`),
   ]
   if (dirty.length) refuse.push(`commit or revert the uncommitted brain files: ${dirty.join(', ')}`)
   if (pin.commit !== board.approvedApiCommit || pin.approvedBrainHash !== board.approvedBrainHash) {
@@ -91,7 +92,7 @@ export async function buildRefusals() {
   if (pin.servedHash !== servedHashAt(api, pin.commit)) refuse.push('brain-approved.json servedHash differs from the pinned brain')
   const commits = [
     ...pending(ROOT, board.approvedCommit, MCP_WATCHED, BOARD_PATH, board, pin),
-    ...pending(api, pin.commit, [...apiWatched, API_PIN], API_PIN, board, pin, true),
+    ...pending(api, pin.commit, apiWatched, API_PIN, board, pin, true),
   ]
   const pinEdits = commits.filter((c) => c.pin)
   if (pinEdits.length) refuse.push(`approval pins changed outside --approve: ${pinEdits.map((c) => c.label).join(', ')}`)
