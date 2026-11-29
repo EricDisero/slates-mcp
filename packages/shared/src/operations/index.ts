@@ -9630,7 +9630,21 @@ const KEYFRAME_PROPERTY_IDS = ['positionX', 'positionY', 'scale', 'rotation', 'o
 const PANEL_KEY_IDS = new Set<string>(KEYFRAME_PROPERTY_IDS.slice(KEYFRAME_PROPERTY_IDS.indexOf('saturation')))
 /** A panel colour's channels, which a desktop before panel colour keys refuses. */
 const PANEL_COLOUR_KEY_IDS = new Set<string>(['shadowRed', 'shadowGreen', 'shadowBlue', 'borderRed', 'borderGreen', 'borderBlue'])
-const GRADE_MASK_KEY_IDS = new Set<string>(KEYFRAME_PROPERTY_IDS.slice(KEYFRAME_PROPERTY_IDS.indexOf('contrast'), KEYFRAME_PROPERTY_IDS.indexOf('pitch')))
+/** Mirrors the grade, LUT and mask ranges in slate's KEYFRAME_PROPERTIES (lockstep check 12). */
+const GRADE_MASK_KEY_RANGES = {
+  contrast: { min: -1, max: 1 },
+  temperature: { min: -1, max: 1 },
+  tint: { min: -1, max: 1 },
+  highlights: { min: -1, max: 1 },
+  shadows: { min: -1, max: 1 },
+  lutIntensity: { min: 0, max: 1 },
+  matteFeather: { min: 0, max: 1 },
+  chromaTolerance: { min: 0, max: 1 },
+  chromaSoftness: { min: 0, max: 1 },
+  chromaSpill: { min: 0, max: 1 },
+} satisfies Partial<Record<(typeof KEYFRAME_PROPERTY_IDS)[number], { min: number; max: number }>>
+const GRADE_MASK_KEY_IDS = new Set(Object.keys(GRADE_MASK_KEY_RANGES))
+const GRADE_MASK_KEY_LIMITS = Object.entries(GRADE_MASK_KEY_RANGES).map(([id, { min, max }]) => `${id} ${min}..${max}`).join(', ')
 
 export const setClipKeyframes: Operation<{
   projectId: string; timelineId: string; clipId: string
@@ -9647,7 +9661,7 @@ export const setClipKeyframes: Operation<{
       .object(Object.fromEntries(KEYFRAME_PROPERTY_IDS.map((id) => [id, keyframeList.optional()])) as Record<(typeof KEYFRAME_PROPERTY_IDS)[number], z.ZodOptional<typeof keyframeList>>)
       .strict()
       .refine((p) => Object.keys(p).length > 0, { message: 'name at least one property' })
-      .describe('Each property to set, with its keys. Contrast, temperature, tint, highlights and shadows run from -1 to 1. lutIntensity, matteFeather (subject or shape), chromaTolerance, chromaSoftness and chromaSpill run from 0 to 1 and apply only while the corresponding LUT or mask is present. Example punch-in over one second at 24 fps: {"scale":[{"frame":0,"value":1,"easing":"ease-in-out"},{"frame":24,"value":1.25}]}.'),
+      .describe(`Each property to set, with its keys. Grade, LUT and mask ranges: ${GRADE_MASK_KEY_LIMITS}. LUT and mask keys apply only while the corresponding LUT or mask is present. matteFeather is for subject or shape masks. Example punch-in over one second at 24 fps: {"scale":[{"frame":0,"value":1,"easing":"ease-in-out"},{"frame":24,"value":1.25}]}.`),
   }),
   async run(input, ctx) {
     const desktop = ctx.desktop()

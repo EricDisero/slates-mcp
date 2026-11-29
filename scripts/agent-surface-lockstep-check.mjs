@@ -1058,6 +1058,9 @@ function zodDescriptions(op) {
     }
     const transitionsSrc = read('src', 'shared', 'transitions.ts')
     const bitrateSrc = read('src', 'shared', 'audioBitrate.ts')
+    const keyframesSrc = read('src', 'shared', 'keyframes.ts')
+    const gradeMaskRanges = /^const GRADE_MASK_KEY_RANGES = \{([\s\S]*?)^\}/m.exec(opsSrc)?.[1] ?? ''
+    if (!gradeMaskRanges) drift.push('GRADE_MASK_KEY_RANGES not found')
     const values = [
       ['TextStyleId', union(styles, 'TextStyleId'), 'TEXT_STYLE_IDS', list(opsSrc, 'TEXT_STYLE_IDS')],
       ['DEFAULT_TEXT_STYLE', value(styles, 'DEFAULT_TEXT_STYLE'), 'TEXT_STYLE_DEFAULT', value(opsSrc, 'TEXT_STYLE_DEFAULT')],
@@ -1095,6 +1098,13 @@ function zodDescriptions(op) {
     for (const [desk, a, mine, b] of values) {
       if (a === null || b === null) drift.push(`${a === null ? desk : mine} not found`)
       else if (a !== b) drift.push(`${mine} [${b}] ≠ slate ${desk} [${a}]`)
+    }
+    for (const [, id] of gradeMaskRanges.matchAll(/^\s*(\w+):/gm)) {
+      const bounds = new RegExp('^\\s*' + id + ': \\{ min: (-?[\\d.]+), max: (-?[\\d.]+)', 'm')
+      const desktopRange = range(keyframesSrc, bounds)
+      if (!desktopRange || desktopRange !== range(gradeMaskRanges, bounds)) {
+        drift.push('GRADE_MASK_KEY_RANGES.' + id + ' differs from slate KEYFRAME_PROPERTIES')
+      }
     }
     if (drift.length) fail(CHECK, drift.join('; '))
     else pass(CHECK, `${pairs.length} view lists and ${values.length} overlay values equal slate's`)
