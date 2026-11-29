@@ -9622,12 +9622,15 @@ export const updateOverlayClip: Operation<{
 }
 
 const KEYFRAME_PROPERTY_IDS = ['positionX', 'positionY', 'scale', 'rotation', 'opacity', 'cropLeft', 'cropTop', 'cropRight', 'cropBottom', 'focusX', 'focusY', 'zoom',
-  'saturation', 'grain', 'exposure', 'pitch', 'yaw', 'perspective', 'radius', 'shadowX', 'shadowY', 'shadowBlur', 'shadowOpacity', 'borderWidth', 'borderOpacity',
+  'saturation', 'grain', 'exposure', 'contrast', 'temperature', 'tint', 'highlights', 'shadows',
+  'lutIntensity', 'matteFeather', 'chromaTolerance', 'chromaSoftness', 'chromaSpill',
+  'pitch', 'yaw', 'perspective', 'radius', 'shadowX', 'shadowY', 'shadowBlur', 'shadowOpacity', 'borderWidth', 'borderOpacity',
   'shadowRed', 'shadowGreen', 'shadowBlue', 'borderRed', 'borderGreen', 'borderBlue', 'blur'] as const
 /** The keys a desktop before layers and panels refuses. */
 const PANEL_KEY_IDS = new Set<string>(KEYFRAME_PROPERTY_IDS.slice(KEYFRAME_PROPERTY_IDS.indexOf('saturation')))
 /** A panel colour's channels, which a desktop before panel colour keys refuses. */
 const PANEL_COLOUR_KEY_IDS = new Set<string>(['shadowRed', 'shadowGreen', 'shadowBlue', 'borderRed', 'borderGreen', 'borderBlue'])
+const GRADE_MASK_KEY_IDS = new Set<string>(KEYFRAME_PROPERTY_IDS.slice(KEYFRAME_PROPERTY_IDS.indexOf('contrast'), KEYFRAME_PROPERTY_IDS.indexOf('pitch')))
 
 export const setClipKeyframes: Operation<{
   projectId: string; timelineId: string; clipId: string
@@ -9644,13 +9647,14 @@ export const setClipKeyframes: Operation<{
       .object(Object.fromEntries(KEYFRAME_PROPERTY_IDS.map((id) => [id, keyframeList.optional()])) as Record<(typeof KEYFRAME_PROPERTY_IDS)[number], z.ZodOptional<typeof keyframeList>>)
       .strict()
       .refine((p) => Object.keys(p).length > 0, { message: 'name at least one property' })
-      .describe('Each property to set, with its keys. Example punch-in over one second at 24 fps: {"scale":[{"frame":0,"value":1,"easing":"ease-in-out"},{"frame":24,"value":1.25}]}.'),
+      .describe('Each property to set, with its keys. Contrast, temperature, tint, highlights and shadows run from -1 to 1. lutIntensity, matteFeather (subject or shape), chromaTolerance, chromaSoftness and chromaSpill run from 0 to 1 and apply only while the corresponding LUT or mask is present. Example punch-in over one second at 24 fps: {"scale":[{"frame":0,"value":1,"easing":"ease-in-out"},{"frame":24,"value":1.25}]}.'),
   }),
   async run(input, ctx) {
     const desktop = ctx.desktop()
     await desktop.requireCapability('timeline-keyframes', 'clip keyframes')
     if (Object.keys(input.properties).some((id) => PANEL_KEY_IDS.has(id))) await desktop.requireCapability('clip-panels', "keys on a clip's look, 3D, panel and blur")
     if (Object.keys(input.properties).some((id) => PANEL_COLOUR_KEY_IDS.has(id))) await desktop.requireCapability('panel-colour-keys', "keys on a panel's shadow and border colours")
+    if (Object.keys(input.properties).some((id) => GRADE_MASK_KEY_IDS.has(id))) await desktop.requireCapability('grade-mask-keys', 'keys on grade, LUT strength and mask amounts')
     await requireKeysBetweenFrames(desktop, ...Object.values(input.properties))
     return ok(await desktop.post('/agent/timeline/keyframes', input))
   },

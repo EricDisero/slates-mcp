@@ -129,6 +129,7 @@ const REQUIRED_CAPABILITIES: Array<[token: string, what: string, fallback?: stri
   ['subject-mask', 'subject masks on your video clips'],
   ['clip-panels', 'layers behind the subject, 3D panels, lens blur and compartments'],
   ['panel-colour-keys', "keys on a panel's shadow and border colours"],
+  ['grade-mask-keys', 'keys on grade, LUT strength and mask amounts'],
   ['whip-pans', 'whip pans in your footage and joining shots on them'],
   ['transcript-cut', 'cut by transcript'],
   ['proxies', "a clip's proxy and Make proxies automatically at import"],
