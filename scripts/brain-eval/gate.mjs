@@ -23,7 +23,7 @@
 //            Measured 2026-11-25: Haiku, identical text in both arms, 79 against 81 of 102, and one ask 0 of 8 against 7 of 8.
 //
 // compare() is exported for brain-review.mjs --approve; the CLI below is a thin wrapper. Nothing here writes:
-// the approved brain moves only through brain-review.mjs --approve, after Eric's decisions.
+// the approved brain moves only through brain-review.mjs --approve after both evals pass.
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'

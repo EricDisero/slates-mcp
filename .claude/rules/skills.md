@@ -12,7 +12,7 @@ repo keeps only the Director card and the router (`packages/shared/skills/slates
 TypeScript reads (`PARTIALS`). Every playbook, rule and model guide, and the partials only they inject, live in the
 private **`slates-api/brain/`**, and slates-api serves them by the account's tier (`brain/tiers.json`; who opens
 which: `slates-api/src/lib/brain.ts`): a Slates license opens everything but the bump list, the Agentic Skills Pack
-or the membership opens the bump list too. Only the brain Eric approved is served (`slates-api/brain-approved.json`
+or the membership opens the bump list too. Only the brain approved by the eval gate is served (`slates-api/brain-approved.json`
 pins its commit and the approved brain hash; `brain-review.mjs --approve` moves both with the scoreboard's
 `approvedCommit`, `approvedApiCommit` and `approvedBrainHash`, and slates-api's build stops when they disagree). **Never put a brain file back in this
 repo or a plugin** (`build-plugins.mjs` refuses one).
@@ -33,7 +33,7 @@ repo or a plugin** (`build-plugins.mjs` refuses one).
   fixture answers `/brain` and `/brain/bundle` from it with every tier open, so a candidate build fetches its brain
   the way a member's does; a served baseline needs `--baseline-brain`.
 - **A brain edit is a slates-api commit.** `brain-lint.mjs` checks sources there since `brainSourcesSince`, and
-  `brain-review.mjs` lists commits from both repos on Eric's page.
+  `brain-review.mjs --check` lists commits awaiting eval approval in both repos.
 
 **⚠️ What follows predates the move:** read "packages/shared/skills/" as the brain's two homes (this folder for
 the card and router, `slates-api/brain/` for the rest).
