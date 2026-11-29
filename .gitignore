@@ -75,3 +75,4 @@ packages/shared/exports/slates-chatgpt-images/generated/
 # traces tracked before 2026-10-25 predate the move and stay as they were.
 scripts/behaviour-ab/results/*/traces/
 scripts/brain-eval/results/*/traces/
+scripts/brain-eval/results/*/arms.json
