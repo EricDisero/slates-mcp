@@ -5,7 +5,7 @@
 // file: both arms run on the same day, the same model, the same price list and the same judge, so the
 // difference is the brain and not the weather.
 //
-//   node scripts/brain-eval/gate.mjs --routing <routing.json> [--routing …] [--craft <craft.json>] [--brain <dir>]
+//   node scripts/brain-eval/gate.mjs --routing <routing.json> --craft <craft.json> [--brain <dir>]
 //
 // Each result file holds two arms: `candidate`, the working tree's build, and `baseline`, a build of the
 // approved commit (scoreboard.json approvedCommit). An arm only counts for the brain it claims: the
@@ -22,12 +22,13 @@
 //            layersHash, routing.mjs) they asked the same question, so a gap is the run's spread and gates nothing.
 //            Measured 2026-11-25: Haiku, identical text in both arms, 79 against 81 of 102, and one ask 0 of 8 against 7 of 8.
 //
-// compare() is exported for brain-review.mjs --approve; the CLI below is a thin wrapper. Nothing here writes:
+// compareRelease() also enforces the release manifest for brain-review.mjs --approve. Nothing here writes:
 // the approved brain moves only through brain-review.mjs --approve after both evals pass.
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { brainHash, unbuiltSkills } from './brain-hash.mjs'
+import { craftMetrics, mean, releaseCoverage, releaseManifest } from './release-manifest.mjs'
 
 const here = import.meta.dirname
 export const ROOT = join(here, '..', '..')
@@ -35,13 +36,13 @@ export const BOARD = join(here, 'scoreboard.json')
 const EPS = 1e-9
 // How far the craft mean (of 2) may fall before it counts: the old gate's tolerance, chosen, not measured. Running
 // one brain twice in one batch would measure the judge's real spread and replace it.
-const CRAFT_NOISE = 0.1
+const CRAFT_NOISE = releaseManifest.craft.noise
 // The case count is a one-sided sign test at this level, not "more losses than wins": a brain judged against
 // itself loses more cases than it wins nearly half the time, so that rule rejected on chance. Measured
 // 2026-11-01 on one batch, each arm's run 1 against its own run 2: 10 wins and 6 losses, and 5 wins and 8
 // losses; and two batches rejected that day on means of 1.45 against 1.50 and 1.45 against 1.47, their losses
 // mostly on cases whose playbooks the round never touched. The mean floor above still catches a real drop.
-const SIGN_ALPHA = 0.1
+const SIGN_ALPHA = releaseManifest.craft.signAlpha
 
 /** The chance that an equal brain loses at least `losses` of `losses + wins` decided cases (p = 0.5). */
 export function signTestP(losses, wins) {
@@ -74,7 +75,6 @@ export async function currentBrain(root = ROOT, { brain } = {}) {
 }
 
 const pct = (x) => (x == null ? 'n/a' : `${Math.round(x * 100)}%`)
-const mean = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null)
 const routingScore = (arm) => {
   const answered = (arm.results ?? []).filter((x) => !x.error)
   const hits = answered.filter((x) => x.hit).length
@@ -136,7 +136,7 @@ export function compare(board, results, current) {
     lines.push(`routing ${r.model}: candidate ${c.hits}/${c.answered.length}, baseline ${base.noRouter ? 'none (the approved brain has no router)' : `${b.hits}/${b.answered.length}`}`)
     const sameText = !base.noRouter && !!cand.layersHash && cand.layersHash === base.layersHash
     if (sameText) lines.push(`routing ${r.model}: both arms held the same card and router (${cand.layersHash}), so the gap is the run's spread, not the brain`)
-    else if (c.accuracy < baseAccuracy - 1 / c.answered.length - EPS) fail.push(`${what}: the candidate routed ${pct(c.accuracy)} against the approved brain's ${pct(baseAccuracy)}, more than one ask below; misses: ${c.answered.filter((x) => !x.hit).map((x) => x.case).join(', ')}`)
+    else if (c.accuracy < baseAccuracy - releaseManifest.allowedLostRuns / c.answered.length - EPS) fail.push(`${what}: the candidate routed ${pct(c.accuracy)} against the approved brain's ${pct(baseAccuracy)}, more than one ask below; misses: ${c.answered.filter((x) => !x.hit).map((x) => x.case).join(', ')}`)
   }
 
   for (const { file, data } of results.craft) {
@@ -166,7 +166,7 @@ export function compare(board, results, current) {
     // Many small wins can hide a few big losses, so the mean may not fall past the judge's noise either.
     if (cand.craft != null && base.craft != null && cand.craft < base.craft - CRAFT_NOISE - EPS) fail.push(`${what}: craft ${cand.craft.toFixed(2)} against the approved brain's ${base.craft.toFixed(2)}, more than ${CRAFT_NOISE} lower`)
     // One run either way is noise on a rate; a fall past it is not.
-    const slack = cand.finished ? 1 / cand.finished : 0
+    const slack = cand.finished ? releaseManifest.allowedLostRuns / cand.finished : 0
     for (const [key, label] of [['readFirst', 'the router or playbook was read before the first build'], ['playbookLoaded', 'the right playbook loaded']]) {
       if (cand[key] == null || base[key] == null) continue
       if (!(cand[key] >= base[key] - slack - EPS)) fail.push(`${what}: ${label} in ${pct(cand[key])} of candidate runs against ${pct(base[key])} for the approved brain, more than one run lower`)
@@ -175,18 +175,64 @@ export function compare(board, results, current) {
   return { lines, fail }
 }
 
+/** Require release coverage before comparing scores, including when only one result is reused. */
+export function compareRelease(board, results, current, { reuseCraft = false } = {}) {
+  const fail = []
+  for (const kind of reuseCraft ? ['craft'] : ['routing', 'craft']) {
+    const spec = releaseManifest[kind]
+    const files = results[kind]
+    if (files.length !== 1) {
+      fail.push(`release ${kind}: pass exactly one ${spec.model} result`)
+      continue
+    }
+    const { file, data } = files[0]
+    if (kind === 'routing' && (data.model !== spec.model || data.runs !== spec.runs)) {
+      fail.push(`${file}: release routing requires ${spec.model} and ${spec.runs} repetitions`)
+    }
+    if (kind === 'craft' && (data.summary?.model !== spec.model ||
+        (data.rows ?? []).some((r) => r.arm !== 'candidate' && r.arm !== 'baseline'))) {
+      fail.push(`${file}: release craft requires ${spec.model} and candidate and baseline rows`)
+    }
+    for (const arm of ['candidate', 'baseline']) {
+      const label = `${file}, ${arm}`
+      const summary = data.arms?.[arm]
+      if (kind === 'routing') {
+        const rows = summary?.results ?? []
+        fail.push(...releaseCoverage(kind, rows, label))
+        if (summary?.noRouter || rows.some((r) => r.error || typeof r.hit !== 'boolean')) {
+          fail.push(`${label}: every release routing ask must be answered`)
+        }
+        if (arm === 'candidate' && !(routingScore(summary ?? {}).accuracy >= spec.floor)) {
+          fail.push(`${label}: routing accuracy is below the ${pct(spec.floor)} release floor`)
+        }
+      } else {
+        const rows = (data.rows ?? []).filter((r) => r.arm === arm)
+        fail.push(...releaseCoverage(kind, rows, label))
+        if (summary?.model !== spec.model || rows.some((r) => r.ok !== true || !Number.isFinite(r.craft) || r.craft < 0 || r.craft > 2 ||
+            typeof r.readFirst !== 'boolean' || !Array.isArray(r.forbidden) || !Array.isArray(r.musts))) {
+          fail.push(`${label}: every release craft run must finish on ${spec.model} and have a judge score from 0 to 2`)
+        }
+        if (Object.entries(craftMetrics(rows)).some(([key, value]) => summary?.[key] !== value)) {
+          fail.push(`${label}: craft summary differs from its run records; rescore it with craft.mjs`)
+        }
+      }
+    }
+  }
+  return fail.length ? { lines: [], fail } : compare(board, results, current)
+}
+
 if (import.meta.url === pathToFileURL(resolve(process.argv[1] ?? '')).href) {
   const all = (flag) => process.argv.flatMap((a, i) => (a === `--${flag}` ? [process.argv[i + 1]] : [])).filter(Boolean)
   const files = { routing: all('routing'), craft: all('craft') }
   if (!files.routing.length && !files.craft.length) {
-    console.error('usage: node scripts/brain-eval/gate.mjs --routing <routing.json> [--routing …] [--craft <craft.json>] [--brain <dir>] (use the result paths printed by release-batch.mjs)')
+    console.error('usage: node scripts/brain-eval/gate.mjs --routing <routing.json> --craft <craft.json> [--brain <dir>] (use the result paths printed by release-batch.mjs)')
     process.exit(1)
   }
   const board = readBoard()
   const results = readResults(files)
   // --brain: the folder the candidate build was served, when it is not the default (an eval on an export).
   const current = await currentBrain(ROOT, { brain: all('brain')[0] && resolve(all('brain')[0]) })
-  const { lines, fail } = compare(board, results, current)
+  const { lines, fail } = compareRelease(board, results, current)
   console.log(lines.join('\n'))
   if (fail.length) {
     console.error(`✗ brain gate: rejected\n  ${fail.join('\n  ')}`)

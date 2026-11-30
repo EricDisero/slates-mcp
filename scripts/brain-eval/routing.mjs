@@ -25,7 +25,7 @@
 // Fails when the candidate is under --min. Every ask is the release batch: only release-batch.mjs starts one
 // (release-guard.mjs); without it, --cases names what a fix touches.
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -35,15 +35,16 @@ import { brainHash, unbuiltSkills } from './brain-hash.mjs'
 import { brainLayers } from './tokens.mjs'
 import { brainDir } from '../brain-source.mjs'
 import { refuseFullRun } from './release-guard.mjs'
+import { releaseManifest } from './release-manifest.mjs'
 
 const here = import.meta.dirname
-const model = arg('model', 'sonnet')
+const { model: releaseModel, floor, cases: all } = releaseManifest.routing
+const model = arg('model', releaseModel)
 const runs = countArg('runs', '1')
 const concurrency = countArg('concurrency', '4')
-const min = Number(arg('min', '0.9'))
+const min = Number(arg('min', String(floor)))
 const roots = { candidate: resolve(here, '..', '..'), ...(arg('root') ? { baseline: resolve(arg('root')) } : {}) }
 const brains = { candidate: brainDir(), baseline: arg('baseline-brain') ? resolve(arg('baseline-brain')) : brainDir() }
-const { cases: all } = JSON.parse(readFileSync(join(here, 'routing-cases.json'), 'utf8'))
 const wanted = arg('cases')?.split(',')
 const cases = all.filter((c) => !wanted || wanted.includes(c.id))
 refuseFullRun('routing.mjs', { selected: cases.length, total: all.length })

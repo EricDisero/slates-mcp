@@ -4,7 +4,10 @@
 //   node scripts/brain-eval/gate-check.mjs
 
 import assert from 'node:assert/strict'
-import { compare, signTestP } from './gate.mjs'
+import { fileURLToPath } from 'node:url'
+import { approvalHashRefusal } from '../brain-review.mjs'
+import { hashBrain } from './brain-hash.mjs'
+import { compare, compareRelease, readResults, signTestP } from './gate.mjs'
 
 const board = { approvedBrainHash: 'base' }
 const current = { brainHash: 'cand', unbuilt: [] }
@@ -40,3 +43,53 @@ assert.deepEqual(routing('aaa', 'aaa').fail, [], 'the same card and router in bo
 assert.ok(routing('aaa', 'aaa').lines.some((l) => l.includes("the run's spread")), 'and the report says why')
 
 console.log(`gate-check: ${n} broken batches caught, passing batches pass.`)
+
+const recorded = (path) => fileURLToPath(new URL(`./results/2026-11-29-6a7abcb8299cfa87-${path}`, import.meta.url))
+const release = readResults({ routing: [recorded('routing-sonnet.json')], craft: [recorded('craft/craft.json')] })
+const releaseBoard = { approvedBrainHash: release.craft[0].data.arms.baseline.brainHash }
+const releaseCurrent = { brainHash: release.craft[0].data.arms.candidate.brainHash, unbuilt: [] }
+assert.deepEqual(compareRelease(releaseBoard, release, releaseCurrent).fail, [], 'the checked-in full batch passes')
+
+const reuse = { reuseCraft: true }
+const craftOnly = { routing: [], craft: release.craft }
+assert.deepEqual(compareRelease(releaseBoard, craftOnly, releaseCurrent, reuse).fail, [], 'the checked-in craft result is reusable')
+const subset = structuredClone(craftOnly)
+const subsetData = subset.craft[0].data
+subsetData.rows = subsetData.rows.filter((r) => r.case === subsetData.rows[0].case)
+assert.deepEqual(compare(releaseBoard, subset, releaseCurrent).fail, [], 'the score-only gate accepted the shared subset')
+assert.match(compareRelease(releaseBoard, subset, releaseCurrent, reuse).fail.join('\n'), /missing /)
+
+const duplicate = structuredClone(release)
+const asks = duplicate.routing[0].data.arms.candidate.results
+asks[1] = asks[0]
+assert.deepEqual(compare(releaseBoard, duplicate, releaseCurrent).fail, [], 'the score-only gate accepted the replacement')
+assert.match(compareRelease(releaseBoard, duplicate, releaseCurrent).fail.join('\n'), /duplicate .*missing /)
+
+const belowFloor = structuredClone(release)
+belowFloor.routing[0].data.arms.candidate.results.forEach((r, i) => { r.hit = i < 91 })
+assert.deepEqual(compare(releaseBoard, belowFloor, releaseCurrent).fail, [], 'the score-only gate accepted sub-floor routing on identical layers')
+assert.match(compareRelease(releaseBoard, belowFloor, releaseCurrent).fail.join('\n'), /below the 90% release floor/)
+
+const wrongModel = structuredClone(release)
+wrongModel.routing[0].data.model = 'haiku'
+assert.match(compareRelease(releaseBoard, wrongModel, releaseCurrent).fail.join('\n'), /requires sonnet/)
+assert.match(compareRelease(releaseBoard, craftOnly, releaseCurrent).fail.join('\n'), /pass exactly one sonnet result/)
+console.log('gate-check: the checked-in release and craft reuse pass; subsets, duplicates, sub-floor routing and missing or wrong models are rejected.')
+
+const build = {
+  skills: {},
+  buildAgentDoctrine: () => 'doctrine',
+  buildMcpInstructions: () => 'instructions',
+  ROUTER_NOTICE: 'notice',
+  ALL_OPERATIONS: [{ name: 'slates_list_projects', description: 'List projects' }],
+  toolDefinitions: (ops) => ops,
+}
+const approved = hashBrain(build)
+build.ALL_OPERATIONS[0].description = 'List active projects'
+const changed = hashBrain(build)
+assert.equal(changed.legacy, approved.legacy, 'the old hash missed the description edit')
+assert.equal(approvalHashRefusal(approved.current, approved.current), undefined)
+assert.match(approvalHashRefusal(changed.current, approved.current), /approval pins/, 'the publish guard refuses a description edit')
+const rehashed = { ...releaseCurrent, brainHash: changed.current }
+assert.match(compareRelease(releaseBoard, craftOnly, rehashed, reuse).fail.join('\n'), /tested brain .*working tree/)
+console.log('gate-check: a tool description edit invalidates the publish approval and old craft reuse.')

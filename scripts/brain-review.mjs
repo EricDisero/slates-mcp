@@ -10,7 +10,8 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { BOARD, ROOT, compare, currentBrain, readBoard, readResults } from './brain-eval/gate.mjs'
+import { BOARD, ROOT, compareRelease, currentBrain, readBoard, readResults } from './brain-eval/gate.mjs'
+import { brainHashes, unbuiltSkills } from './brain-eval/brain-hash.mjs'
 import { brainDir } from './brain-source.mjs'
 
 const BOARD_PATH = 'scripts/brain-eval/scoreboard.json'
@@ -23,7 +24,7 @@ const MCP_WATCHED = [
 const API_ACCESS = ['src/lib/brain.ts', 'src/lib/brain-notice.ts', 'src/lib/brain-served.ts', 'src/routes/brain.ts', 'src/routes/members.ts']
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
 const lines = (s) => s.split(/\r?\n/).filter(Boolean)
-const approvalKeys = ['approvedCommit', 'approvedApiCommit', 'approvedBrainHash']
+const approvalKeys = ['approvedCommit', 'approvedApiCommit', 'approvedBrainHash', 'approvedHashIncludesCatalog']
 const require = createRequire(import.meta.url)
 
 function jsonAt(cwd, rev, path) {
@@ -57,6 +58,31 @@ function pending(cwd, from, watched, path, board, pin, isApi = false) {
         commentOnly(git(cwd, 'show', '--format=', '-U0', commit, '--', ...watched))) return []
     return [{ label: isApi ? `slates-api ${label}` : label, pin: files.includes(path) }]
   })
+}
+
+const tscDry = (dir) => execFileSync(process.execPath, [require.resolve('typescript/bin/tsc'), '--build', 'packages/shared', '--dry'], { cwd: dir, encoding: 'utf8' })
+
+export function approvalHashRefusal(current, approved) {
+  if (current !== approved) return `this build hands agents brain ${current}, approval pins ${approved}`
+}
+
+/** Upgrade only the comparison baseline when a pin predates the tool catalog. */
+export async function releaseBaselineHash(dir, brain, board) {
+  const hashes = await brainHashes(dir, { brain })
+  if ((await unbuiltSkills(dir, { brain })).length || tscDry(dir).includes('would build project')) {
+    throw new Error('the approved baseline build is stale; rebuild it before running the release batch')
+  }
+  if (hashes.current === board.approvedBrainHash) return hashes.current
+  if (board.approvedHashIncludesCatalog || hashes.legacy !== board.approvedBrainHash) {
+    throw new Error(`the baseline build is brain ${hashes.current}, approval pins ${board.approvedBrainHash}`)
+  }
+  const paths = ['packages/shared', 'package.json', 'package-lock.json', 'tsconfig.json']
+  const pinned = git(ROOT, 'rev-parse', board.approvedCommit).trim()
+  if (git(dir, 'rev-parse', 'HEAD').trim() !== pinned ||
+      git(dir, 'status', '--porcelain', '--untracked-files=all', '--', ...paths).trim()) {
+    throw new Error(`catalog hash migration requires a clean build of approved MCP commit ${board.approvedCommit}`)
+  }
+  return hashes.current
 }
 
 async function builtBrain(dir = ROOT, brain) {
@@ -154,8 +180,7 @@ export async function buildRefusals() {
   if (current.error) refuse.push(current.error)
   else if (current.unbuilt.length) refuse.push(`the build is older than the skills on disk (${current.unbuilt.join(', ')}); npm run build first`)
   // Skill comparison alone cannot catch committed TypeScript changes made since the build.
-  const tsc = execFileSync(process.execPath, [require.resolve('typescript/bin/tsc'), '--build', 'packages/shared', '--dry'], { cwd: ROOT, encoding: 'utf8' })
-  if (tsc.includes('would build project')) refuse.push('the shared TypeScript build is stale; npm run build first')
+  if (tscDry(ROOT).includes('would build project')) refuse.push('the shared TypeScript build is stale; npm run build first')
   return { refuse, commits, current, board, pin, pinFile, api, apiHead, mcpHead }
 }
 
@@ -173,9 +198,8 @@ if (isMain && argv.includes('--check')) {
   const { refuse, commits, current, board } = await buildRefusals()
   if (!current) stop(refuse)
   if (commits.length) refuse.push(`brain commits awaiting eval approval since ${board.approvedCommit}:\n    ${commits.map((c) => c.label).join('\n    ')}`)
-  if (!current.error && current.brainHash !== board.approvedBrainHash) {
-    refuse.push(`this build hands agents brain ${current.brainHash}, approval pins ${board.approvedBrainHash}`)
-  }
+  const hashRefusal = !current.error && approvalHashRefusal(current.brainHash, board.approvedBrainHash)
+  if (hashRefusal) refuse.push(hashRefusal)
   if (refuse.length) stop([...refuse, 'Run scripts/brain-eval/release-batch.mjs, then --approve.'])
   console.log(`✓ brain approval: this build matches the approved brain (${board.approvedCommit}, brain ${current.brainHash})`)
 } else if (isMain && argv.includes('--pin-approved-hash')) {
@@ -196,6 +220,7 @@ if (isMain && argv.includes('--check')) {
   if (board.approvedBrainHash && !built.error && board.approvedBrainHash !== built.brainHash) refuse.push(`scoreboard.json already pins ${board.approvedBrainHash}; only --approve moves it`)
   if (refuse.length) stop(['approved brain hash not pinned', ...refuse])
   board.approvedBrainHash = built.brainHash
+  board.approvedHashIncludesCatalog = true
   writeFileSync(BOARD, JSON.stringify(board, null, 2) + '\n')
   console.log(`✓ brain approval: ${approved} hands agents brain ${built.brainHash}; pinned`)
 } else if (isMain && argv.includes('--approve')) {
@@ -204,15 +229,27 @@ if (isMain && argv.includes('--check')) {
   const preflight = await buildRefusals()
   const { refuse, current, board, pin, pinFile, apiHead, mcpHead } = preflight
   if (refuse.length) stop(['not approved', ...refuse])
-  const { servedHash, refusal } = checkCandidateApi(preflight)
-  if (refusal) stop(['not approved', refusal])
-  const gate = compare(board, readResults(files), current)
+  let comparisonBoard = board
+  if (!board.approvedHashIncludesCatalog || argv.includes('--baseline') || argv.includes('--baseline-brain')) {
+    const [baseline] = flagAll('baseline')
+    const [baselineBrain] = flagAll('baseline-brain')
+    if (!baseline || !baselineBrain) stop(['pass --baseline and --baseline-brain together to verify the release baseline build'])
+    try {
+      comparisonBoard = { ...board, approvedBrainHash: await releaseBaselineHash(resolve(baseline), resolve(baselineBrain), board) }
+    } catch (error) {
+      stop(['not approved', error.message])
+    }
+  }
+  const gate = compareRelease(comparisonBoard, readResults(files), current)
   if (gate.lines.length) console.log(gate.lines.join('\n'))
   if (gate.fail.length) stop(['not approved', ...gate.fail.map((f) => `gate: ${f}`)])
+  const { servedHash, refusal } = checkCandidateApi(preflight)
+  if (refusal) stop(['not approved', refusal])
 
   board.lastApproval = { from: board.approvedCommit, gate: gate.lines }
   board.approvedCommit = mcpHead
   board.approvedBrainHash = current.brainHash
+  board.approvedHashIncludesCatalog = true
   board.approvedApiCommit = apiHead
   board.approvedOn = new Date().toISOString().slice(0, 10)
   delete board.firstBaseline
@@ -233,6 +270,6 @@ if (isMain && argv.includes('--check')) {
   }
   console.log(`✓ brain approval: ${mcpHead} here and ${apiHead.slice(0, 7)} in slates-api (brain ${current.brainHash}). Rebuild the plugins and commit the scoreboard and API pin.`)
 } else if (isMain) {
-  console.error('usage: brain-review.mjs --check | --approve --craft <craft.json> --routing <routing.json> | --pin-approved-hash <checkout> [--baseline-brain <dir>]')
+  console.error('usage: brain-review.mjs --check | --approve --craft <craft.json> --routing <routing.json> [--baseline <checkout> --baseline-brain <dir>] | --pin-approved-hash <checkout> [--baseline-brain <dir>]')
   process.exit(2)
 }

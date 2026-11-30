@@ -27,6 +27,7 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { arg, runClaude, scrubHome } from '../behaviour-ab/lib.mjs'
 import { PROJECT_FACTS, scoreTrace } from '../behaviour-ab/score.mjs'
+import { craftMetrics, mean, releaseManifest } from './release-manifest.mjs'
 
 const here = import.meta.dirname
 const out = resolve(arg('out') ?? (() => { throw new Error('--out is required') })())
@@ -34,7 +35,7 @@ const judge = !process.argv.includes('--no-judge')
 const rescore = process.argv.includes('--rescore')
 const keyOf = (r) => `${r.case}/${r.arm}/${r.run}`
 const kept = rescore ? new Map(JSON.parse(readFileSync(join(out, 'craft.json'), 'utf8')).rows.map((r) => [keyOf(r), r.judge])) : null
-const { cases } = JSON.parse(readFileSync(join(here, 'craft-cases.json'), 'utf8'))
+const { cases } = releaseManifest.craft
 const arms = JSON.parse(readFileSync(join(out, 'arms.json'), 'utf8'))
 const traces = readdirSync(join(out, 'traces')).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(readFileSync(join(out, 'traces', f), 'utf8')))
 
@@ -121,7 +122,6 @@ for (const c of cases) {
   }
 }
 
-const mean = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null)
 function summarize(arm, armRows) {
   const ok = armRows.filter((r) => r.ok)
   const router = ok.map((r) => r.musts[0].pass).filter((x) => x != null)
@@ -129,15 +129,8 @@ function summarize(arm, armRows) {
     model: arms.model,
     // The brain this arm ran on (run.mjs, brain-hash.mjs); gate.mjs refuses a summary from any other.
     brainHash: arms.arms[arm]?.brainHash ?? null,
-    runs: armRows.length,
-    finished: ok.length,
-    // Counted apart from finished, so a run the judge failed on cannot leave the mean resting on the rest.
-    judged: ok.filter((r) => r.craft != null).length,
+    ...craftMetrics(armRows),
     routerOpened: router.length ? mean(router.map(Number)) : null,
-    playbookLoaded: mean(ok.map((r) => Number(r.musts[1]?.pass ?? false))),
-    readFirst: mean(ok.map((r) => Number(r.readFirst))),
-    forbiddenRuns: armRows.filter((r) => r.forbidden.length).length,
-    craft: mean(ok.map((r) => r.craft).filter((x) => x != null)),
     brainTokens: { mean: Math.round(mean(ok.map((r) => r.brainTokens)) ?? 0), max: Math.max(0, ...ok.map((r) => r.brainTokens)) },
   }
 }
