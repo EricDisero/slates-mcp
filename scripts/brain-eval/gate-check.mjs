@@ -1,10 +1,11 @@
 // Breaks the craft gate's case count and mean floor on synthetic results and checks each is caught, then checks a
-// passing batch passes. No model runs, no build read.
+// passing batch passes. The description fixture uses the built tool renderer. No model runs.
 //
 //   node scripts/brain-eval/gate-check.mjs
 
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
+import { ALL_OPERATIONS, toolDefinitions } from '@slatesvideo/shared'
 import { approvalHashRefusal } from '../brain-review.mjs'
 import { hashBrain } from './brain-hash.mjs'
 import { compare, compareRelease, readResults, signTestP } from './gate.mjs'
@@ -76,20 +77,25 @@ assert.match(compareRelease(releaseBoard, wrongModel, releaseCurrent).fail.join(
 assert.match(compareRelease(releaseBoard, craftOnly, releaseCurrent).fail.join('\n'), /pass exactly one sonnet result/)
 console.log('gate-check: the checked-in release and craft reuse pass; subsets, duplicates, sub-floor routing and missing or wrong models are rejected.')
 
+const projectList = ALL_OPERATIONS.find(op => op.id === 'slates_list_projects')
+assert(projectList, 'the catalog contains the project-list operation')
 const build = {
   skills: {},
   buildAgentDoctrine: () => 'doctrine',
   buildMcpInstructions: () => 'instructions',
   ROUTER_NOTICE: 'notice',
-  ALL_OPERATIONS: [{ name: 'slates_list_projects', description: 'List projects' }],
-  toolDefinitions: (ops) => ops,
+  ALL_OPERATIONS: [projectList],
+  toolDefinitions,
 }
 const approved = hashBrain(build)
-build.ALL_OPERATIONS[0].description = 'List active projects'
-const changed = hashBrain(build)
+const changed = hashBrain({ ...build, ALL_OPERATIONS: [{ ...projectList, description: `${projectList.description} Description edit.` }] })
 assert.equal(changed.legacy, approved.legacy, 'the old hash missed the description edit')
+assert.notEqual(changed.current, approved.current, 'a rendered tool description edit changes the brain hash')
 assert.equal(approvalHashRefusal(approved.current, approved.current), undefined)
 assert.match(approvalHashRefusal(changed.current, approved.current), /approval pins/, 'the publish guard refuses a description edit')
-const rehashed = { ...releaseCurrent, brainHash: changed.current }
-assert.match(compareRelease(releaseBoard, craftOnly, rehashed, reuse).fail.join('\n'), /tested brain .*working tree/)
+const approvedCraft = structuredClone(craftOnly)
+approvedCraft.craft[0].data.arms.candidate.brainHash = approved.current
+const forBrain = brainHash => ({ ...releaseCurrent, brainHash })
+assert.deepEqual(compareRelease(releaseBoard, approvedCraft, forBrain(approved.current), reuse).fail, [])
+assert.match(compareRelease(releaseBoard, approvedCraft, forBrain(changed.current), reuse).fail.join('\n'), /tested brain .*working tree/)
 console.log('gate-check: a tool description edit invalidates the publish approval and old craft reuse.')
