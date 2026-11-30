@@ -2,7 +2,7 @@
 
 The skills are one layered brain (second-brain `plans/2026-10-25-slates-brain.md`): the Director card and the router in `slates-start-here`, a playbook per job, the rules and model guides they link. These evals check that the layers route a job, teach the craft and stay small; `brain-lint.mjs` (in the build) holds the shape.
 
-**When to run them (Eric, 2026-10-25: a full batch is heavy plan usage, so only before a brain release).** The full batch (routing, every craft case, the behaviour A/B, both arms) runs once, right before a brain change reaches users, because `--approve` needs it. While fixing, rerun only the cases the change touches (`--cases id,id`). `tokens.mjs` and the lint are free and run in every build.
+**When to run them (Eric, 2026-10-25 & 2026-11-30 — ASK ERIC FIRST):** NEVER launch `release-batch.mjs` or a full `craft` batch automatically, even during a release. Confirm it is strictly necessary (actual brain/routing/tool-catalog behavior changed, not an unrelated release or hash-formula bump) and **ask Eric first** with the session count before starting (vault `context/decisions-log.md`, 2026-11-30). While fixing, rerun only the affected cases (`--cases id,id`). `tokens.mjs` and `brain-lint.mjs` are free and run in every build. Known follow-ups: add a no-op hash-formula migration path when brain bytes are unchanged, and fix the `film` arithmetic-sum `"unsourced figure"` false positive in `craft` scoring.
 
 | File | What it does | Cost |
 |---|---|---|
