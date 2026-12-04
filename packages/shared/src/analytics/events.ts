@@ -56,7 +56,7 @@ export const PURCHASE_CARRIED = [
   'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term',
   'ft_utm_source', 'ft_utm_medium', 'ft_utm_campaign', 'ft_utm_content', 'ft_utm_term',
   'lp_theme', 'lp_variant', 'offer_key', 'initial_pi',
-  '_fbc', '_fbp', '_ttp', 'gclid', 'endorsely_referral',
+  '_fbc', '_fbp', '_ttp', 'gclid', 'partner_slug', 'endorsely_referral',
   '$ip', '$raw_user_agent',
 ] as const;
 
