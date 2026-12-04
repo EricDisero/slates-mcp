@@ -20,7 +20,7 @@
 // Runs against the built package (npm run build -w packages/shared first).
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { desktopSource } from './desktop-source.mjs'
 import { SlatesDesktopClient, MAX_GET_URL_LENGTH } from '../packages/shared/dist/clients/desktop.js'
 import {
@@ -30,11 +30,26 @@ import {
 import { MODEL_CAPABILITIES, maxIngredientImagesFor } from '../packages/shared/dist/prompts/model-capabilities.js'
 
 // Every capability the current desktop advertises, read from its source, so a fake "current desktop"
-// is never a hand-typed list.
-const serverSrc = readFileSync(desktopSource('src/main/agent/server.ts'), 'utf8')
-const ALL_CAPS = [...(/const AGENT_CAPABILITIES = \[([\s\S]*?)\] as const/.exec(serverSrc)?.[1] ?? '').replace(/\/\/[^\r\n]*/g, '').matchAll(/'([^']+)'/g)].map((m) => m[1])
-for (const cap of ['quote-post', 'video-quote', 'edit-image-quote', 'lip-sync-quote']) {
-  assert.ok(ALL_CAPS.includes(cap), `the desktop advertises ${cap}`)
+// is never a hand-typed list. In single-repo CI (where ../slate is absent and desktopSource permits skipping),
+// fall back to the capability tokens checked by shared ops/client so every runtime assertion still executes.
+const serverPath = desktopSource('src/main/agent/server.ts')
+let ALL_CAPS
+if (existsSync(serverPath)) {
+  const serverSrc = readFileSync(serverPath, 'utf8')
+  ALL_CAPS = [...(/const AGENT_CAPABILITIES = \[([\s\S]*?)\] as const/.exec(serverSrc)?.[1] ?? '').replace(/\/\/[^\r\n]*/g, '').matchAll(/'([^']+)'/g)].map((m) => m[1])
+  for (const cap of ['quote-post', 'video-quote', 'edit-image-quote', 'lip-sync-quote']) {
+    assert.ok(ALL_CAPS.includes(cap), `the desktop advertises ${cap}`)
+  }
+} else {
+  console.warn(`quote-ops: sibling repo ../slate is not on disk — reading checked capabilities from shared sources instead of ${serverPath}`)
+  const sharedSrc = [
+    '../packages/shared/src/operations/index.ts',
+    '../packages/shared/src/clients/desktop.ts',
+  ].map((p) => readFileSync(new URL(p, import.meta.url), 'utf8')).join('\n')
+  ALL_CAPS = [...new Set([...sharedSrc.matchAll(/(?:require|has)Capability\(\s*'([^']+)'/g)].map((m) => m[1]))]
+  for (const cap of ['quote-post', 'video-quote', 'edit-image-quote', 'lip-sync-quote']) {
+    assert.ok(ALL_CAPS.includes(cap), `shared sources check ${cap}`)
+  }
 }
 
 // ── 0 (static). Every paid send of a billable op is held to the host's approval as it goes ──
