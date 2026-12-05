@@ -572,6 +572,9 @@ export function describeRouting(
     .join('\n')
 }
 
+/** The fact a registry row reads: its own, a family fact naming it in `variants`, else the longest id it extends with `-`. */
 export function getModelFact(id: string): ModelFact | undefined {
   return FACT_BY_ID.get(id)
+    ?? MODEL_FACTS.find((f) => f.variants?.includes(id))
+    ?? MODEL_FACTS.filter((f) => id.startsWith(`${f.id}-`)).sort((a, b) => b.id.length - a.id.length)[0]
 }

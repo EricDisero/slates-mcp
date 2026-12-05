@@ -31,7 +31,7 @@ const CHECK = process.argv.includes('--check')
 
 const dist = join(repoRoot, 'packages', 'shared', 'dist', 'index.js')
 const shared = await import(pathToFileURL(dist).href)
-const { ALL_OPERATIONS, VIDEO_MODELS, IMAGE_MODELS, AUDIO_MODELS, CONFIRM_CREDITS, MODEL_FACTS } = shared
+const { ALL_OPERATIONS, VIDEO_MODELS, IMAGE_MODELS, AUDIO_MODELS, CONFIRM_CREDITS, getModelFact } = shared
 // The skills an account opens: the public card and router plus the brain (slates-api brain/), every tier.
 const brain = brainDir()
 if (!brain) process.exit(0) // single-repo CI: the counts need the brain
@@ -41,7 +41,7 @@ const SKILLS = shared.brainFiles()
 /** Human names for the roster line, from MODEL_FACTS — never hand-typed. */
 function roster(ids) {
   return ids
-    .map((id) => MODEL_FACTS.find((f) => f.id === id)?.label ?? id)
+    .map((id) => getModelFact(id)?.label ?? id)
     .filter((v, i, a) => a.indexOf(v) === i)
     .join(', ')
 }
