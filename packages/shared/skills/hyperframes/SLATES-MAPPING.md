@@ -15,9 +15,9 @@ craft.
 
 | HyperFrames | In Slates |
 |---|---|
-| `render` (any quality, local or `--docker`) | Export the Cut: `slates_export_video` for one cut, `slates_export_cuts` for several cuts or delivery formats at once. HTML clips render with the cut, every frame at the timeline's rate (24, 30 or 60 fps, set with `slates_update_timeline_settings`). |
-| `preview`, `play` | The Slates player: the Cut's Viewer. Open it for the user with `slates_set_view`. |
-| `add <name>` | The registry picker in the Cut, or `slates_list_motion_blocks` then `slates_add_html_clip` with `block` set to the item's name. |
+| `render` (any quality, local or `--docker`) | Export the timeline: `slates_export_video` for one cut, `slates_export_cuts` for several cuts or delivery formats at once. HTML clips render with the cut, every frame at the timeline's rate (24, 30 or 60 fps, set with `slates_update_timeline_settings`). |
+| `preview`, `play` | The Slates player: the timeline's Viewer. Open it for the user with `slates_set_view`. |
+| `add <name>` | The registry picker on the timeline, or `slates_list_motion_blocks` then `slates_add_html_clip` with `block` set to the item's name. |
 | `catalog --query` | `slates_list_motion_blocks` with `query`. It reads the registry at the HyperFrames version Slates runs; there is no on-device tier to offer. |
 | `lint`, `check` (and the old `validate`, `inspect`, `layout`) | `slates_check_composition`. The same check runs on every `slates_add_html_clip` and `slates_update_html_clip`, and its findings come back in the result: fix every error before moving on. |
 | `timeline --json` | `slates_get_timeline`: tracks, clips, their frames and the frame rate. |
@@ -39,8 +39,8 @@ craft.
 | The caption track | The track `slates_add_captions` makes, or an overlay track you name. |
 | The current selection (`preview --context`) | `slates_get_selection`. |
 | The project's `assets/` folder | The Slates project's own folder. A composition loads its pictures, SVGs and fonts by their path there (`images/logo.svg`, `fonts/Brand.woff2`; the folder is the projects folder from `slates_get_app_settings`, then the project id) and nothing outside it. A picture can also be a declared variable of type image, given a project picture's asset id. On export a declared font that does not load fails the export by name. |
-| Safe zones | Show safe area in the Cut. |
-| The final preview before render | The Cut's Viewer; export only once the user approves, as the skills say. |
+| Safe zones | Show safe area on the timeline. |
+| The final preview before render | The timeline's Viewer; export only once the user approves, as the skills say. |
 
 ## What Slates lacks (the build list)
 
