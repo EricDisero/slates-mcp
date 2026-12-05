@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { APP_MANUAL, appManualIndex, appManualSections, ALL_OPERATIONS, brainFiles, useBrainSource } from '../packages/shared/dist/index.js'
+import { APP_MANUAL, appManualIndex, appManualSections, ALL_OPERATIONS, brainFiles, toolDefinition, useBrainSource } from '../packages/shared/dist/index.js'
 import { brainOrSkip } from './brain-source.mjs'
 import { desktopSource } from './desktop-source.mjs'
 
@@ -92,4 +92,23 @@ for (const file of skillFiles) {
   }
 }
 assert.deepEqual(broken, [], `Skill text names what the package lacks:\n  ${broken.join('\n  ')}`)
-console.log(`Agent text: ${ALL_OPERATIONS.length} ops described; ${skillFiles.length} skill files name only real tools and guides.`)
+
+// The tool definitions an agent reads (description and schema) hold to the same bar, and never name a
+// retired seat by id or label: the schema is where a stale model name costs a refused call.
+const retired = await import(new URL('../packages/shared/dist/prompts/retired-models.js', import.meta.url).href)
+const retiredNames = [...new Set([
+  ...Object.entries(retired.RETIRED_SEATS).flatMap(([id, seat]) => [id, seat.label]),
+  ...Object.entries(retired.HISTORY_MODEL_LABELS ?? {}).flat(),
+].filter(Boolean))]
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const retiredRe = new RegExp(`(?<![\\w.-])(?:${retiredNames.map(escapeRe).join('|')})(?![\\w-]|\\.\\d)`, 'g')
+const toolText = []
+for (const op of ALL_OPERATIONS) {
+  const text = JSON.stringify(toolDefinition(op))
+  for (const id of new Set(text.match(/\bslates_[a-z0-9_]+/g) ?? [])) {
+    if (!/_$/.test(id) && !opIds.has(id)) toolText.push(`${op.id}: tool ${id}`)
+  }
+  for (const name of new Set(text.match(retiredRe) ?? [])) toolText.push(`${op.id}: retired model ${name}`)
+}
+assert.deepEqual(toolText, [], `Tool definitions name what the package lacks:\n  ${toolText.join('\n  ')}`)
+console.log(`Agent text: ${ALL_OPERATIONS.length} ops described, naming only real tools and no retired model; ${skillFiles.length} skill files name only real tools and guides.`)

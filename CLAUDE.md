@@ -56,7 +56,7 @@ slates-mcp/
   - **No camera-move library, ever.** Camera work is `bpy` written by the agent against the Blender docs the add-on ships, steered by the `slates-previs-blocking` / `slates-camera-language` skills. A fixed menu of moves caps the workflow at whatever we thought of; the skills are where this evolves, and they cost nothing to change.
   - **Verified against a real Blender (5.2.1, 2026-08-28); receipts in `slates-blender/CLAUDE.md`.** `https://slates.video/blender` serves the add-on, so `BLENDER_SETUP_HINT` promises no 404. The six ops are the `blender` tier group: the desktop sends them only when `slates_load_tools` asks. They stay last in `ALL_OPERATIONS`, because registry order is the reading order on the MCP surface.
   - **The blocking clip is just a video asset.** `slates_blender_render_blocking` imports through the same `/agent/assets/upload` route as `slates_upload_reference_image`, and its asset id goes into `slates_generate_video`'s existing `videoReferenceAssetIds`. No bespoke generation path — if you find yourself adding one, the design has drifted.
-- **A Slates feature ships → the manual first (slate's `.claude/rules/llm-manual.md`), then the skills and tool descriptions that cover it, in the same release.** `check:app-manual` fails on an undescribed tool and on a skill naming a tool or guide the package lacks.
+- **A Slates feature ships → the manual first (slate's `.claude/rules/llm-manual.md`), then the skills and tool descriptions that cover it, in the same release.** `check:app-manual` fails on an undescribed tool, on a skill naming a tool or guide the package lacks, and on a tool definition naming a missing tool or a retired model.
 
 ## Build
 
