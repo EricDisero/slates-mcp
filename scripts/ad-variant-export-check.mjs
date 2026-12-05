@@ -37,7 +37,7 @@ export async function mcpFixture(connection) {
   const preload = join(home, 'offline.mjs')
   const allowedPaths = ['/agent/healthz', '/agent/timeline/export-cuts', '/agent/timeline/export-cuts/status',
     '/agent/timeline/export-cuts/cancel', '/agent/timeline/export-batches', '/agent/timeline/variant-grid',
-    '/agent/timeline/reframe', '/agent/timeline/reframe-report']
+    '/agent/timeline/reframe', '/agent/timeline/reframe-report', '/agent/google-ads-editor/export']
   await writeFile(preload, `import { register } from 'node:module';
     register(${JSON.stringify(pathToFileURL(loader).href)});
     const original = globalThis.fetch;
@@ -224,20 +224,32 @@ async function fastCheck() {
 
   // Real stdio MCP -> desktop client -> authenticated loopback HTTP. The fast
   // fixture proves routing only; it is not evidence of long-render safety.
+  const editorCsv = 'slates_export_google_ads_editor_csv'
+  const csvInput = { outputPath: 'C:/fixture/search.csv', campaigns: [{ name: 'Sale', dailyBudget: 10, bidStrategy: 'Maximize clicks' }] }
+  const csvReceipt = { outputPath: csvInput.outputPath, rowCounts: { campaigns: 1, adGroups: 0, keywords: 0, ads: 0 },
+    editorSteps: ['Account > Import > From file…', 'Review imported changes', 'Keep proposed changes', 'Post'] }
   for (const capable of [false, true]) {
     const requests = []
     const server = createServer(async (req, res) => {
       const url = new URL(req.url, 'http://127.0.0.1')
       requests.push([req.method, url.pathname])
       let payload
-      if (url.pathname === '/agent/healthz') payload = { agentApiVersion: 2, capabilities: capable ? ['named-cuts', 'ad-variant-export'] : ['named-cuts'] }
+      if (url.pathname === '/agent/healthz') payload = { agentApiVersion: 2, capabilities: capable ? ['named-cuts', 'ad-variant-export', 'google-ads-editor-export'] : ['named-cuts'] }
       else {
         assert.equal(req.headers.authorization, 'Bearer fixture-token')
-        assert(['/agent/timeline/export-cuts', '/agent/timeline/export-cuts/status', '/agent/timeline/export-batches'].includes(url.pathname), 'unexpected generation/billing request')
-        if (url.searchParams.get('batchId') === 'probe-missing') {
-          res.writeHead(404, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'Export batch not found' })); return
+        if (url.pathname === '/agent/google-ads-editor/export') {
+          let body = ''
+          for await (const chunk of req) body += chunk
+          assert.equal(req.method, 'POST')
+          assert.deepEqual(JSON.parse(body), csvInput)
+          payload = csvReceipt
+        } else {
+          assert(['/agent/timeline/export-cuts', '/agent/timeline/export-cuts/status', '/agent/timeline/export-batches'].includes(url.pathname), 'unexpected generation/billing request')
+          if (url.searchParams.get('batchId') === 'probe-missing') {
+            res.writeHead(404, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'Export batch not found' })); return
+          }
+          payload = url.pathname.endsWith('export-batches') ? { batches: [receipt] } : receipt
         }
-        payload = url.pathname.endsWith('export-batches') ? { batches: [receipt] } : receipt
       }
       res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(payload))
     })
@@ -267,13 +279,23 @@ async function fastCheck() {
             'run', 'slates_export_cuts', '--input-file', inputFile, '--json'], { env: fixture.env, timeout: 5000 })
           assert.deepEqual(JSON.parse(cli.stdout).data, receipt, 'CLI must return the same receipt')
         }
+        const exported = await promptCall(client, editorCsv, csvInput)
+        const csvPosts = requests.filter(([, path]) => path === '/agent/google-ads-editor/export')
+        assert.deepEqual(csvPosts, capable ? [['POST', '/agent/google-ads-editor/export']] : [])
+        if (capable) {
+          assert.deepEqual(exported.structuredContent, csvReceipt)
+          assert.match(textOf(exported), /Review imported changes[\s\S]+Keep proposed changes[\s\S]+Post/)
+        } else {
+          assert.equal(exported.isError, true)
+          assert.match(textOf(exported), /Update Slates/)
+        }
         await client.callTool({ name: 'slates_load_tools', arguments: { names: featureIds } })
         assert.deepEqual((await client.listTools()).tools, listed, 'MCP list must stay fixed')
       })
     } finally { await new Promise(done => server.close(done)) }
   }
   assert.equal(toolDefinitions(ALL_OPERATIONS, { surface: 'mcp' }).length, ALL_OPERATIONS.length)
-  console.log('ad-variant-export: schemas, legacy forwarding, receipts, verbs, capability refusal, annotations, fixed real MCP listing; zero billable calls passed')
+  console.log('ad-variant and Google Ads Editor exports: schemas, forwarding, receipts, verbs, capability refusal, annotations, fixed real MCP listing; zero billable calls passed')
 }
 
 async function longBatch() {

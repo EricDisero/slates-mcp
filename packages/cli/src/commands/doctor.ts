@@ -71,6 +71,7 @@ const REQUIRED_CAPABILITIES: Array<[token: string, what: string, fallback?: stri
   ['html-clips', 'HTML motion layers and the motion block library'],
   ['export', 'video and XML export'],
   ['ad-variant-export', 'variant batch export, grid, delivery framing and selection'],
+  ['google-ads-editor-export', 'paused Search campaign CSV for Google Ads Editor'],
   ['reframe-follow', 'follow face: a clip focus keyed to the face'],
   ['chatgpt-image-generation', 'connected ChatGPT images'],
   ['external-image-metadata', 'saving an external image with its generation record'],

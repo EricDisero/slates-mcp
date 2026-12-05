@@ -295,6 +295,7 @@ export const OPERATION_GROUPS: Record<OperationGroup, readonly string[]> = {
   ],
   ads: [
     'slates_get_client_ad_report',
+    'slates_export_google_ads_editor_csv',
     'slates_get_ad_winners',
     'slates_set_recipe_verdict',
     'slates_more_like_this',
@@ -342,7 +343,7 @@ export const GROUP_SUMMARY: Record<OperationGroup, string> = {
   library: 'folders, favorites, pins, the Library (user-named categories of saved references: characters, locations, products, looks) and styles, templates (list, export, import), exporting original asset files, moving and copying assets and Library items between projects, moving a project into the current projects folder, revealing files on disk',
   script: 'rich script documents, anchored sections and their saved versions, reusable passages, variations and take input history',
   timeline: 'named cuts and exporting several at once, what made an exported ad (its recipe ID); the timeline (tracks, clips, markers, settings), text, picture and HTML motion layers, captions, video export and FCP7 XML export for DaVinci Resolve or Premiere, clip trimming',
-  ads: 'ad accounts, split tests and winning ads',
+  ads: 'ad accounts, Google Ads Editor CSV export, split tests and winning ads',
   admin: 'rename / delete / reorder for projects, characters, locations, looks, boards, scenes and frames; shot duplicate, split and merge; spend limits',
   blender: 'the Blender previs bridge — scene inspection, bpy execution, API docs, grey-box render',
 }

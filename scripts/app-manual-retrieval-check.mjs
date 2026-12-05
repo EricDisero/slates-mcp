@@ -34,6 +34,7 @@ const QUESTIONS = [
   ['change the font of my title to bebas neue', ["a text clip's font, picture and line"]],
   ['put the blender logo next to the words in one centred line', ["a text clip's font, picture and line", 'an agent sets a text clip']],
   ['send my edit to davinci resolve to color grade', ['Timeline: export for DaVinci']],
+  ['how do I import a paused Search campaign CSV into Google Ads Editor', ['Google Ads Editor: export a paused Search campaign CSV']],
   ['cut the song from one downbeat to the next with a 10 ms crossfade', ['a music edit between frames']],
   ['set the audio bitrate of my export to 320 kbps', ['settings button', 'export an MP4']],
   ['is my mix loud enough for tiktok, what are its lufs', ['Timeline: loudness meter']],

@@ -8377,6 +8377,54 @@ export const getClientAdReport: Operation<ClientAdReportInput> = {
   },
 }
 
+const googleAdsEditorInput = z.object({
+  outputPath: localFile('outputPath', ['csv']).describe('Absolute local path for the Google Ads Editor .csv file.'),
+  overwrite: z.boolean().optional().describe('Set true only when the user wants to replace the existing file.'),
+  campaigns: z.array(z.object({
+    name: z.string().min(1).describe('Name of the Search campaign. Editor can match an existing campaign by name.'),
+    dailyBudget: z.number().finite().positive().describe('Daily budget in the Google Ads account currency.'),
+    bidStrategy: z.enum([
+      'Manual CPC', 'Maximize clicks', 'Maximize conversions', 'Maximize conversion value',
+      'Target CPA', 'Target ROAS', 'Target impression share',
+    ]),
+    targetCpa: z.number().finite().positive().optional().describe('Target cost per action in the account currency, if applicable.'),
+    targetRoasPercent: z.number().finite().positive().optional().describe('Target return on ad spend as a percent, e.g. 300 for 300%.'),
+    maximumCpcBidLimit: z.number().finite().positive().optional().describe('Campaign maximum CPC bid limit, if applicable.'),
+    negativeKeywords: z.array(z.string().min(1)).optional().describe('Campaign-level negative keywords as plain text, without a leading minus.'),
+    adGroups: z.array(z.object({
+      name: z.string().min(1),
+      maxCpc: z.number().finite().positive().optional().describe('Default maximum cost per click in the account currency.'),
+      keywords: z.array(z.object({
+        text: z.string().min(1).describe('Plain keyword text. Set matchType separately.'),
+        matchType: z.enum(['Broad', 'Phrase', 'Exact', 'Negative', 'Negative Broad', 'Negative Phrase', 'Negative Exact']),
+        maxCpc: z.number().finite().positive().optional().describe('Maximum cost per click for a positive keyword.'),
+      }).strict()).optional(),
+      ads: z.array(z.object({
+        headlines: z.array(z.string().min(1)).min(3).max(15).describe('3–15 headlines, up to 30 characters each. Double-width characters count as two.'),
+        descriptions: z.array(z.string().min(1)).min(2).max(4).describe('2–4 descriptions, up to 90 characters each. Double-width characters count as two.'),
+        path1: z.string().min(1).optional().describe('First display URL segment, up to 15 characters. Double-width characters count as two.'),
+        path2: z.string().min(1).optional().describe('Second display URL segment, up to 15 characters. Double-width characters count as two.'),
+        finalUrl: z.string().url().describe('An HTTP(S) landing page URL written as text in the CSV.'),
+      }).strict()).optional().describe('Responsive search ads.'),
+    }).strict()).optional(),
+  }).strict()).min(1),
+}).strict()
+
+export const exportGoogleAdsEditorCsv: Operation<z.infer<typeof googleAdsEditorInput>> = {
+  id: 'slates_export_google_ads_editor_csv',
+  description: 'Write a local Google Ads Editor CSV for Search campaigns, daily budgets, bids, ad groups, keywords and responsive search ads. Every row carries Paused. Google Ads Editor handles negative keywords as exclusions under the paused campaign or ad group. The user signs into Editor, imports the file, reviews and presses Post themselves. Slates never reads or changes the account. Check headers on import, including the responsive search ad layout and daily budget. Set asset pinning and shared budgets in Editor if needed. The result includes row counts and exact import steps. Use a destination the user approves and only replace an existing file at their request. No credits used.',
+  billable: false,
+  input: googleAdsEditorInput,
+  async run(input, ctx) {
+    const desktop = ctx.desktop()
+    await desktop.requireCapability('google-ads-editor-export', 'Google Ads Editor CSV export')
+    const r = await desktop.post<{ outputPath: string; rowCounts: Record<string, number>; editorSteps: string[] }>(
+      '/agent/google-ads-editor/export', input,
+    )
+    return ok(r, [`Exported a paused Google Ads Editor CSV to ${r.outputPath}.`, ...r.editorSteps].join('\n'))
+  },
+}
+
 export const getAdWinners: Operation<{ projectId?: string }> = {
   id: 'slates_get_ad_winners',
   description:
@@ -13525,6 +13573,7 @@ export const ALL_OPERATIONS: ReadonlyArray<Operation<unknown>> = [
   resolveReviewNote as unknown as Operation<unknown>,
   getAdWinners as unknown as Operation<unknown>,
   getClientAdReport as unknown as Operation<unknown>,
+  exportGoogleAdsEditorCsv as unknown as Operation<unknown>,
   setRecipeVerdict as unknown as Operation<unknown>,
   moreLikeThis as unknown as Operation<unknown>,
   planSplitTest as unknown as Operation<unknown>,

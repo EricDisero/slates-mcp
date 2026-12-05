@@ -644,11 +644,15 @@ console.log('agent-surface-lockstep-check')
       )
     }
   }
-  for (const id of ['slates_export_cuts', 'slates_get_export_batch', 'slates_cancel_export_batch', 'slates_get_variant_grid', 'slates_reframe_clip', 'slates_get_reframe_report']) {
+  for (const id of ['slates_export_cuts', 'slates_get_export_batch', 'slates_cancel_export_batch', 'slates_get_variant_grid', 'slates_reframe_clip', 'slates_get_reframe_report', 'slates_export_google_ads_editor_csv']) {
     const op = ALL_OPERATIONS.find(o => o.id === id)
     if (!op || op.billable !== false || op.annotations.openWorldHint) {
       fail(CHECK, `${id} must exist and explicitly remain non-billable and local; export/retry never generates media.`)
     }
+  }
+  const editorCsv = ALL_OPERATIONS.find(o => o.id === 'slates_export_google_ads_editor_csv')
+  if (editorCsv?.tier !== 'extended' || editorCsv.group !== 'ads') {
+    fail(CHECK, 'The Google Ads Editor export must be available in the deferred ads group.')
   }
   if (missing === 0 && !failures.some((f) => f.startsWith(`[${CHECK}]`))) {
     const reads = ALL_OPERATIONS.filter((o) => o.annotations.readOnlyHint).length
