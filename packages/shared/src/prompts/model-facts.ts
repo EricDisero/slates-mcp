@@ -572,9 +572,10 @@ export function describeRouting(
     .join('\n')
 }
 
-/** The fact a registry row reads: its own, a family fact naming it in `variants`, else the longest id it extends with `-`. */
+/**
+ * The fact a registry row reads: its own, or a family fact naming it in `variants`. Never a prefix guess:
+ * an edit model's key (`seedance-2-5-edit`) extends a generation model's id and would read as that model.
+ */
 export function getModelFact(id: string): ModelFact | undefined {
-  return FACT_BY_ID.get(id)
-    ?? MODEL_FACTS.find((f) => f.variants?.includes(id))
-    ?? MODEL_FACTS.filter((f) => id.startsWith(`${f.id}-`)).sort((a, b) => b.id.length - a.id.length)[0]
+  return FACT_BY_ID.get(id) ?? MODEL_FACTS.find((f) => f.variants?.includes(id))
 }
