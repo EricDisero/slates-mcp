@@ -3,11 +3,53 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { APP_MANUAL, appManualIndex, appManualSections, ALL_OPERATIONS, brainFiles, toolDefinition, useBrainSource } from '../packages/shared/dist/index.js'
-import { brainOrSkip } from './brain-source.mjs'
+import { brainDir } from './brain-source.mjs'
 import { desktopSource } from './desktop-source.mjs'
 
+// Every op the manual, a skill or a tool definition may name. `present_plan` is the Studio Agent's loop
+// tool, not an op.
+const opIds = new Set([...ALL_OPERATIONS.map((o) => o.id), 'present_plan'])
+
+// The tool definitions an agent reads (description and schema) name only real tools, and never a retired
+// seat by id, label or spelling: the schema is where a stale model name costs a refused call. It reads no
+// brain, so it also runs where the brain is absent (single-repo CI).
+async function checkToolDefinitions() {
+  const retired = await import(new URL('../packages/shared/dist/prompts/retired-models.js', import.meta.url).href)
+  const retiredNames = [...new Set([
+    ...Object.entries(retired.RETIRED_SEATS).flatMap(([id, seat]) => [id, seat.label, seat.oldGuide]),
+    ...Object.entries(retired.HISTORY_MODEL_LABELS ?? {}).flat(),
+  ].filter(Boolean))]
+  const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const retiredRe = new RegExp(`(?<![\\w.-])(?:${retiredNames.map(escapeRe).join('|')})(?![\\w-]|\\.\\d)`, 'gi')
+  const retiredTerms = [...new Set(Object.values(retired.RETIRED_SEATS).flatMap((seat) => seat.terms))]
+  // Every key and string of a definition, one per line. JSON.stringify would write a line break as `\n`,
+  // and that `n` hides the name that starts the next line from both patterns below.
+  const strings = (v) => typeof v === 'string' ? [v]
+    : v && typeof v === 'object' ? Object.entries(v).flatMap(([k, x]) => [...(Array.isArray(v) ? [] : [k]), ...strings(x)]) : []
+  const toolText = []
+  for (const op of ALL_OPERATIONS) {
+    const text = strings(toolDefinition(op)).join('\n')
+    for (const id of new Set(text.match(/\bslates_[a-z0-9_]+/g) ?? [])) {
+      // `slates_sk_…` is the key prefix, and a name ending in `_` is a family written as a pattern.
+      if (!/_$/.test(id) && !id.startsWith('slates_sk_') && !opIds.has(id)) toolText.push(`${op.id}: tool ${id}`)
+    }
+    for (const name of new Set(text.match(retiredRe) ?? [])) toolText.push(`${op.id}: retired model ${name}`)
+    for (const term of retiredTerms) {
+      const hit = text.match(new RegExp(term.source, term.flags.replace('g', '')))
+      if (hit) toolText.push(`${op.id}: retired model ${hit[0]}`)
+    }
+  }
+  assert.deepEqual([...new Set(toolText)], [], `Tool definitions name what the package lacks:\n  ${toolText.join('\n  ')}`)
+}
+
 // The guides a skill may name: the card and router plus the brain (slates-api brain/), every tier.
-useBrainSource(brainOrSkip('app-manual'))
+const brain = brainDir()
+if (!brain) {
+  await checkToolDefinitions()
+  console.error(`[app-manual] ${ALL_OPERATIONS.length} tool definitions checked; the manual and skill checks skipped: they read the brain, which single-repo CI does not have`)
+  process.exit(0)
+}
+useBrainSource(brain)
 const SKILLS = brainFiles()
 
 // slates-web may pin the docs to a slate commit that buyers have (scripts/llm-docs/desktop-docs-ref.json,
@@ -50,8 +92,7 @@ for (const [topic, depth] of [['slates-prompting-minimax-h3', 'full'], ['slates-
 }
 // Every op the manual names exists. The manual tells an agent which op does what a control does; an
 // op name that is not in the registry sends it to call a tool that is not there (1.6.1: a draft cited
-// `slates_get_asset` before it was built). `present_plan` is the Studio Agent's loop tool, not an op.
-const opIds = new Set([...ALL_OPERATIONS.map((o) => o.id), 'present_plan'])
+// `slates_get_asset` before it was built).
 // `<slates_reference>` is the manual's own wrapper tag, not an op.
 const cited = [...new Set(APP_MANUAL.match(/(?<![</])\bslates_[a-z0-9_]+/g) ?? [])].filter((id) => !/_$/.test(id))
 const unknownOps = cited.filter((id) => !opIds.has(id))
@@ -93,22 +134,6 @@ for (const file of skillFiles) {
 }
 assert.deepEqual(broken, [], `Skill text names what the package lacks:\n  ${broken.join('\n  ')}`)
 
-// The tool definitions an agent reads (description and schema) hold to the same bar, and never name a
-// retired seat by id or label: the schema is where a stale model name costs a refused call.
-const retired = await import(new URL('../packages/shared/dist/prompts/retired-models.js', import.meta.url).href)
-const retiredNames = [...new Set([
-  ...Object.entries(retired.RETIRED_SEATS).flatMap(([id, seat]) => [id, seat.label]),
-  ...Object.entries(retired.HISTORY_MODEL_LABELS ?? {}).flat(),
-].filter(Boolean))]
-const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-const retiredRe = new RegExp(`(?<![\\w.-])(?:${retiredNames.map(escapeRe).join('|')})(?![\\w-]|\\.\\d)`, 'g')
-const toolText = []
-for (const op of ALL_OPERATIONS) {
-  const text = JSON.stringify(toolDefinition(op))
-  for (const id of new Set(text.match(/\bslates_[a-z0-9_]+/g) ?? [])) {
-    if (!/_$/.test(id) && !opIds.has(id)) toolText.push(`${op.id}: tool ${id}`)
-  }
-  for (const name of new Set(text.match(retiredRe) ?? [])) toolText.push(`${op.id}: retired model ${name}`)
-}
-assert.deepEqual(toolText, [], `Tool definitions name what the package lacks:\n  ${toolText.join('\n  ')}`)
+// The tool definitions hold to the same bar (checkToolDefinitions, above).
+await checkToolDefinitions()
 console.log(`Agent text: ${ALL_OPERATIONS.length} ops described, naming only real tools and no retired model; ${skillFiles.length} skill files name only real tools and guides.`)
