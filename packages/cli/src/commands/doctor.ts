@@ -157,6 +157,7 @@ const REQUIRED_CAPABILITIES: Array<[token: string, what: string, fallback?: stri
   ['adjustment-and-compound', 'adjustment layers over the cut and compound clips'],
   ['motion-effects', 'motion blur and camera shake on a clip'],
   ['pro-audio', 'voice isolation, and the compressor, limiter, de-esser and stereo pan'],
+  ['retiming-and-headless', 'smooth slow motion, and exports that leave the window alone'],
   ['editor-superpowers', 'WYSIWYG frame capture, audio event analysis, timeline checkpoints, editing parity and post-export verification'],
 ]
 

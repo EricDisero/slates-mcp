@@ -10119,6 +10119,7 @@ export const updateOverlayClip: Operation<{
 
 const MOTION_EFFECTS = 'motion blur and camera shake'
 const PRO_AUDIO = 'voice isolation, the compressor, limiter, de-esser and stereo pan'
+const RETIMING_AND_HEADLESS = 'smooth slow motion and background export'
 
 const KEYFRAME_PROPERTY_IDS = ['positionX', 'positionY', 'scale', 'rotation', 'opacity', 'cropLeft', 'cropTop', 'cropRight', 'cropBottom', 'focusX', 'focusY', 'zoom',
   'saturation', 'grain', 'exposure', 'contrast', 'temperature', 'tint', 'highlights', 'shadows',
@@ -10465,11 +10466,12 @@ export const exportVideo: Operation<{
   audioBitrate?: typeof AUDIO_BITRATES[number]
   verify?: boolean
   verifyIncludeFrames?: boolean
+  headless?: boolean
 } & z.infer<typeof exportEncodingInput>> = {
   id: 'slates_export_video',
   billable: false,
   description:
-    "Render the project's timeline to a video file on disk through the desktop app's timeline engine, the renderer its monitor shows, so the file matches the preview (H.264 + AAC by default, every video lane composited with its transitions, fades and keyframes, gaps rendered as black; the Slates window must be open, and the export opens the timeline's project there first, answering openedProject: true when it did). No dialogs — pass an absolute outputPath ending in .mp4 (.mov for codec prores). presetId exports for a platform (tiktok, reels, meta-feed, stories, shorts, youtube: its bitrate, frame-rate ceiling and sound); codec, videoBitrateMbps and fps override it, or the cut's own encoding, for this file. Fails if the file exists unless overwrite=true. Blocks until encoding finishes (can take minutes for long timelines) and returns the real file size and probed duration. Pass verify: true to self-verify the rendered file (its length, LUFS loudness, silence, A/V drift, unreadable, black or frozen frames; verifyIncludeFrames: true also returns sampled frames inline). After success, consider slates_reveal_file to show the file to the user. Requires at least one video clip on the timeline. The sound is AAC at the timeline's Sound bitrate (slates_update_timeline_settings audioBitrate; default 320 kb/s) unless audioBitrate names one for this file. Pass exactly one of projectId (the project's default timeline) or timelineId (a named cut).",
+    "Render the project's timeline to a video file on disk through the desktop app's timeline engine, the renderer its monitor shows, so the file matches the preview (H.264 + AAC by default, every video lane composited with its transitions, fades and keyframes, gaps rendered as black). It renders in the Slates window, opening the timeline's project there first and answering openedProject: true when it did; headless: true renders out of sight instead and leaves the window as it is, for another project's timeline or while the user is working. Camera files (ProRes, DNxHR, 10-bit or 4:2:2) need no converting first: decoded names the ones Slates converted. No dialogs — pass an absolute outputPath ending in .mp4 (.mov for codec prores). presetId exports for a platform (tiktok, reels, meta-feed, stories, shorts, youtube: its bitrate, frame-rate ceiling and sound); codec, videoBitrateMbps and fps override it, or the cut's own encoding, for this file. Fails if the file exists unless overwrite=true. Blocks until encoding finishes (can take minutes for long timelines) and returns the real file size and probed duration. Pass verify: true to self-verify the rendered file (its length, LUFS loudness, silence, A/V drift, unreadable, black or frozen frames; verifyIncludeFrames: true also returns sampled frames inline). After success, consider slates_reveal_file to show the file to the user. Requires at least one video clip on the timeline. The sound is AAC at the timeline's Sound bitrate (slates_update_timeline_settings audioBitrate; default 320 kb/s) unless audioBitrate names one for this file. Pass exactly one of projectId (the project's default timeline) or timelineId (a named cut).",
   input: z
     .object({
       projectId: z.string().uuid().optional(),
@@ -10481,6 +10483,7 @@ export const exportVideo: Operation<{
       audioBitrate: audioBitrateInput.optional().describe(`This file's AAC sound in kb/s (${AUDIO_BITRATES.join(', ')}); omit for the timeline's Sound bitrate.`),
       verify: z.boolean().optional().describe('When true, inspects the rendered file for its length, LUFS loudness, silence, A/V drift, and unreadable, black or frozen frames. Requires editor-superpowers.'),
       verifyIncludeFrames: z.boolean().optional().describe('Also returns sampled output frames inline as images; turns verify on.'),
+      headless: z.boolean().optional().describe('true renders out of sight: the window keeps the project and timeline it shows. Requires retiming-and-headless.'),
       ...exportEncodingShape,
     })
     .refine((d) => !!d.projectId !== !!d.timelineId, {
@@ -10501,6 +10504,8 @@ export const exportVideo: Operation<{
     }
     if (input.aspect !== undefined) await desktop.requireCapability('ad-variant-export', 'single video delivery export')
     if (input.audioBitrate !== undefined) await requireSoundPrecision(desktop)
+    // An older desktop ignores headless and would move the window.
+    if (input.headless) await desktop.requireCapability('retiming-and-headless', RETIMING_AND_HEADLESS)
     const r = await desktop.post<{
       success: boolean
       outputPath?: string
@@ -10524,6 +10529,7 @@ export const exportVideo: Operation<{
       fps: input.fps,
       verify,
       verifyIncludeFrames: input.verifyIncludeFrames,
+      headless: input.headless,
     })
     const mb = r.fileSizeBytes != null ? (r.fileSizeBytes / (1024 * 1024)).toFixed(1) : '?'
     const images = (r.verification?.frames ?? [])
@@ -11150,6 +11156,28 @@ export const isolateVoice: Operation<{
   async run(input, ctx) {
     await ctx.desktop().requireCapability('pro-audio', PRO_AUDIO)
     return ok(await ctx.desktop().post('/agent/timeline/isolate-voice', input))
+  },
+}
+
+// ── Smooth slow motion (routes-retiming.ts) ─
+
+export const setOpticalFlow: Operation<{
+  projectId?: string; timelineId?: string; clipId: string; mode: 'nearest' | 'optical-flow'; engine?: 'auto' | 'neural' | 'flow'
+}> = {
+  id: 'slates_set_optical_flow',
+  billable: false,
+  description:
+    "Smooth a slowed video clip: fill its slow motion with new in-between frames that follow how the picture moves, as the Inspector's Smooth slow-mo does, so it glides instead of holding each frame. Slow the clip first (slates_update_clip speed below 0.75, or a speedRamp that slows anywhere below 1); a clip its file already has enough frames for is refused. It runs on this machine, from a few seconds to a few minutes for a long or large clip, and the original file is untouched; the preview, stills and the export then play the new frames, and the sound stays the clip's own. Asking again for the same clip runs nothing, so call again if a long one timed out. Call again after slowing it further or trimming it longer (needsAnotherRun; in slates_get_timeline, a retiming whose playing is false). Fast or crossing motion can bend between frames: look at one with slates_render_timeline_frames. mode 'nearest' goes back to held frames. Returns the clip, slowestSpeed, engineUsed, frameRate, cachePath and needsAnotherRun. Undo restores it. Free.",
+  input: z.object({
+    projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
+    timelineId: z.string().min(1).optional().describe("Defaults to the clip's own timeline."),
+    clipId: z.string().min(1).describe('A slowed video clip (slates_get_timeline).'),
+    mode: z.enum(['nearest', 'optical-flow']).describe('optical-flow makes the frames between; nearest holds each frame.'),
+    engine: z.enum(['auto', 'neural', 'flow']).optional().describe('auto (default) takes the best that runs well on this machine. neural is the best, downloading a small model once; flow needs no download.'),
+  }).strict(),
+  async run(input, ctx) {
+    await ctx.desktop().requireCapability('retiming-and-headless', RETIMING_AND_HEADLESS)
+    return ok(await ctx.desktop().post('/agent/timeline/set-optical-flow', input))
   },
 }
 
@@ -14809,6 +14837,7 @@ export const ALL_OPERATIONS: ReadonlyArray<Operation<unknown>> = [
   setMotionBlur as unknown as Operation<unknown>,
   setCameraShake as unknown as Operation<unknown>,
   isolateVoice as unknown as Operation<unknown>,
+  setOpticalFlow as unknown as Operation<unknown>,
   exportTimelineXml as unknown as Operation<unknown>,
   revealFile as unknown as Operation<unknown>,
   updateProject as unknown as Operation<unknown>,
