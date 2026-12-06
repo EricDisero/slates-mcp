@@ -283,6 +283,11 @@ export const OPERATION_GROUPS: Record<OperationGroup, readonly string[]> = {
     'slates_list_motion_tracks',
     'slates_delete_motion_track',
     'slates_pin_clip_to_track',
+    'slates_add_adjustment_layer',
+    'slates_create_compound_clip',
+    'slates_decompose_compound_clip',
+    'slates_set_motion_blur',
+    'slates_set_camera_shake',
   ],
   // Rename, delete, reorder. The 63-op CRUD tail the review measured at 39.5 KB.
   admin: [

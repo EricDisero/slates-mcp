@@ -10112,11 +10112,13 @@ export const updateOverlayClip: Operation<{
   },
 }
 
+const MOTION_EFFECTS = 'motion blur and camera shake'
+
 const KEYFRAME_PROPERTY_IDS = ['positionX', 'positionY', 'scale', 'rotation', 'opacity', 'cropLeft', 'cropTop', 'cropRight', 'cropBottom', 'focusX', 'focusY', 'zoom',
   'saturation', 'grain', 'exposure', 'contrast', 'temperature', 'tint', 'highlights', 'shadows',
   'lutIntensity', 'matteFeather', 'chromaTolerance', 'chromaSoftness', 'chromaSpill',
   'pitch', 'yaw', 'perspective', 'radius', 'shadowX', 'shadowY', 'shadowBlur', 'shadowOpacity', 'borderWidth', 'borderOpacity',
-  'shadowRed', 'shadowGreen', 'shadowBlue', 'borderRed', 'borderGreen', 'borderBlue', 'blur'] as const
+  'shadowRed', 'shadowGreen', 'shadowBlue', 'borderRed', 'borderGreen', 'borderBlue', 'blur', 'shakeIntensity'] as const
 /** The keys a desktop before layers and panels refuses. */
 const PANEL_KEY_IDS = new Set<string>(KEYFRAME_PROPERTY_IDS.slice(KEYFRAME_PROPERTY_IDS.indexOf('saturation')))
 /** A panel colour's channels, which a desktop before panel colour keys refuses. */
@@ -10143,7 +10145,7 @@ export const setClipKeyframes: Operation<{
 }> = {
   id: 'slates_set_clip_keyframes',
   description:
-    "Animate or set a timeline clip's transform with keyframes: a punch-in, a slow push, a Ken Burns move, a slide, a spin, a fade, a crop. Each property you name gets exactly the keys you send ([] clears it back to its static value); properties you leave out keep theirs, and all of them land in one transaction. One key holds a value for the whole clip. Frames count from the clip's start and may fall between frames (110.4), read at that exact time. Units: positionX/positionY move the picture's centre in frame widths/heights (0.1 = a tenth of the frame right or down, -4..4); scale multiplies the framed size about the frame's centre (1 = as framed, 0.01..20); rotation is degrees clockwise; opacity 0..1; cropLeft/Top/Right/Bottom remove that fraction of the source from its side (0..0.99); focusX/focusY (0..1) and zoom (1..20) animate the clip's reframe for the aspect being exported. The look and the panel key too, each key replacing the clip's own value: saturation 0..2 (1 as shot), grain 0..1, exposure -4..4 stops; pitch and yaw -85..85 degrees, perspective 0..1; radius 0..0.5, shadowX and shadowY -0.5..0.5, shadowBlur 0..0.25 and borderWidth 0..0.05, all in frame heights; shadowOpacity and borderOpacity 0..1 (a key above 0 draws a shadow or border the clip has none of); a shadow or border colour keys as its red, green and blue, each 0..1 (shadowRed, shadowGreen, shadowBlue; borderRed, borderGreen, borderBlue), keyed on the same frames so the colour eases from key to key; blur 0..1. Drawn by the timeline's monitor and its export alike, both the timeline engine. Returns the clip's keys; slates_get_timeline lists every clip's keys in timeline.keyframes. Requires timeline-keyframes; update Slates on capability refusal.",
+    "Animate or set a timeline clip's transform with keyframes: a punch-in, a slow push, a Ken Burns move, a slide, a spin, a fade, a crop. Each property you name gets exactly the keys you send ([] clears it back to its static value); properties you leave out keep theirs, and all of them land in one transaction. One key holds a value for the whole clip. Frames count from the clip's start and may fall between frames (110.4), read at that exact time. Units: positionX/positionY move the picture's centre in frame widths/heights (0.1 = a tenth of the frame right or down, -4..4); scale multiplies the framed size about the frame's centre (1 = as framed, 0.01..20); rotation is degrees clockwise; opacity 0..1; cropLeft/Top/Right/Bottom remove that fraction of the source from its side (0..0.99); focusX/focusY (0..1) and zoom (1..20) animate the clip's reframe for the aspect being exported. The look and the panel key too, each key replacing the clip's own value: saturation 0..2 (1 as shot), grain 0..1, exposure -4..4 stops; pitch and yaw -85..85 degrees, perspective 0..1; radius 0..0.5, shadowX and shadowY -0.5..0.5, shadowBlur 0..0.25 and borderWidth 0..0.05, all in frame heights; shadowOpacity and borderOpacity 0..1 (a key above 0 draws a shadow or border the clip has none of); a shadow or border colour keys as its red, green and blue, each 0..1 (shadowRed, shadowGreen, shadowBlue; borderRed, borderGreen, borderBlue), keyed on the same frames so the colour eases from key to key; blur 0..1; shakeIntensity 0..1 (how hard a clip's slates_set_camera_shake shakes it). Drawn by the timeline's monitor and its export alike, both the timeline engine. Returns the clip's keys; slates_get_timeline lists every clip's keys in timeline.keyframes. Requires timeline-keyframes; update Slates on capability refusal.",
   input: z.object({
     projectId: z.string().uuid(),
     timelineId: z.string().uuid(),
@@ -10159,6 +10161,7 @@ export const setClipKeyframes: Operation<{
     await desktop.requireCapability('timeline-keyframes', 'clip keyframes')
     if (Object.keys(input.properties).some((id) => PANEL_KEY_IDS.has(id))) await desktop.requireCapability('clip-panels', "keys on a clip's look, 3D, panel and blur")
     if (Object.keys(input.properties).some((id) => PANEL_COLOUR_KEY_IDS.has(id))) await desktop.requireCapability('panel-colour-keys', "keys on a panel's shadow and border colours")
+    if (input.properties.shakeIntensity) await desktop.requireCapability('motion-effects', MOTION_EFFECTS)
     if (Object.keys(input.properties).some((id) => GRADE_MASK_KEY_IDS.has(id))) await desktop.requireCapability('grade-mask-keys', 'keys on grade, LUT strength and mask amounts')
     await requireKeysBetweenFrames(desktop, ...Object.values(input.properties))
     return ok(await desktop.post('/agent/timeline/keyframes', input))
@@ -10971,6 +10974,150 @@ export const pinClipToTrack: Operation<{
   async run(input, ctx) {
     await ctx.desktop().requireCapability('motion-tracking', MOTION_TRACKING)
     return ok(await ctx.desktop().post('/agent/timeline/pin-to-track', input))
+  },
+}
+
+// ── Adjustment layers and compound clips (routes-compound.ts) ─
+
+const ADJUSTMENT_COMPOUND = 'adjustment layers and compound clips'
+
+export const addAdjustmentLayer: Operation<{
+  projectId?: string
+  timelineId?: string
+  startFrame: number
+  endFrame: number
+  trackId?: string
+  name?: string
+  look?: z.infer<typeof clipLookInput>
+  blur?: { amount: number }
+  opacity?: number
+}> = {
+  id: 'slates_add_adjustment_layer',
+  billable: false,
+  description:
+    'Add an adjustment layer: a clip with no picture of its own that grades or blurs every video, picture and title on the lanes under it from startFrame up to endFrame. One look or LUT over a scene or the whole cut, a blur behind a title. Without trackId it goes on the overlay lane just above the video, made if there is none free, so titles above it stay as they are. opacity is how much of it shows. Returns the clip and its track; change it with slates_update_clip (look, blur, matte for a shape, fades), key it with slates_set_clip_keyframes, take it off with slates_remove_clip, and check a frame with slates_render_timeline_frames. Free. Requires adjustment-and-compound; update Slates on capability refusal.',
+  input: z.object({
+    projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
+    timelineId: z.string().min(1).optional().describe("Defaults to the project's default timeline."),
+    startFrame: z.number().int().min(0).describe('First timeline frame it changes.'),
+    endFrame: z.number().int().min(1).describe('The timeline frame it stops before.'),
+    trackId: z.string().min(1).optional().describe('A video or overlay track with room there; only lanes under it change.'),
+    name: z.string().min(1).max(120).optional().describe('Its name on the timeline. Default "Adjustment layer".'),
+    look: clipLookInput.optional().describe('The grade, as slates_update_clip takes it, laid over the picture as it already is.'),
+    blur: z.object({ amount: z.number().min(0).max(1).describe('0 sharp to 1 very soft.') }).strict().optional().describe('A lens blur over everything under it.'),
+    opacity: z.number().min(0).max(1).optional().describe('How much of it shows. Default 1, all of it.'),
+  }).strict(),
+  async run(input, ctx) {
+    if (input.endFrame <= input.startFrame) throw new Error('endFrame must be after startFrame')
+    await ctx.desktop().requireCapability('adjustment-and-compound', ADJUSTMENT_COMPOUND)
+    return ok(await ctx.desktop().post('/agent/timeline/add-adjustment-layer', input))
+  },
+}
+
+export const createCompoundClip: Operation<{ projectId?: string; timelineId?: string; clipIds: string[]; name?: string; linked?: boolean }> = {
+  id: 'slates_create_compound_clip',
+  billable: false,
+  description:
+    'Group clips on any lanes into one compound clip in their place, to move, trim, grade, fade or mute whole. They move onto a timeline of their own (compoundTimelineId in the answer) under new IDs: pass that as timelineId to read or edit inside, and every compound clip playing it follows. Set the whole with slates_update_clip on the returned clip. Clips linked to the named ones come along. Compound clips can hold compound clips, four deep. slates_decompose_compound_clip takes one apart. Save slates_timeline_checkpoint first if it might be undone. Free. Requires adjustment-and-compound; update Slates on capability refusal.',
+  input: z.object({
+    projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
+    timelineId: z.string().min(1).optional().describe("Defaults to the clips' own timeline."),
+    clipIds: z.array(z.string().min(1)).min(1).max(500).describe('The clips to group, all on one timeline.'),
+    name: z.string().min(1).max(120).optional().describe('Default "Compound clip 1" and so on.'),
+    linked: z.boolean().optional().describe('false leaves the clips linked to these where they are. Default true.'),
+  }).strict(),
+  async run(input, ctx) {
+    await ctx.desktop().requireCapability('adjustment-and-compound', ADJUSTMENT_COMPOUND)
+    return ok(await ctx.desktop().post('/agent/timeline/create-compound-clip', input))
+  },
+}
+
+export const decomposeCompoundClip: Operation<{ projectId?: string; timelineId?: string; clipId: string }> = {
+  id: 'slates_decompose_compound_clip',
+  billable: false,
+  description:
+    "Take a compound clip apart: its clips go back on the timeline where it played them, trimmed as it was, on free lanes or new ones that keep their stacking, under new IDs (clipIds in the answer). Its volume and mute carry over; its own look, transform, fades and keys go. Free. Requires adjustment-and-compound; update Slates on capability refusal.",
+  input: z.object({
+    projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
+    timelineId: z.string().min(1).optional().describe("Defaults to the clip's own timeline."),
+    clipId: z.string().min(1).describe('The compound clip (kind "compound" in slates_get_timeline).'),
+  }).strict(),
+  async run(input, ctx) {
+    await ctx.desktop().requireCapability('adjustment-and-compound', ADJUSTMENT_COMPOUND)
+    return ok(await ctx.desktop().post('/agent/timeline/decompose-compound-clip', input))
+  },
+}
+
+// ── Motion blur and camera shake (routes-motion-effects.ts) ─
+
+export const setMotionBlur: Operation<{ projectId?: string; timelineId?: string; clipId: string; enabled: boolean; shutterAngle?: number; samples?: number }> = {
+  id: 'slates_set_motion_blur',
+  billable: false,
+  description:
+    "Turn a clip's motion blur on or off: a video, picture, title, graphic or compound clip streaks by how far its own keys, motion track pin and camera shake move it while the shutter is open. It blurs the clip's move, never what moves inside its footage, so key or shake it first. shutterAngle is the streak's length. Drawn alike in the monitor, slates_render_timeline_frames and the export. Returns the clip. Free. Requires motion-effects; update Slates on capability refusal.",
+  input: z.object({
+    projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
+    timelineId: z.string().min(1).optional().describe("Defaults to the clip's own timeline."),
+    clipId: z.string().min(1).describe('A clip on a video or overlay track (slates_get_timeline).'),
+    enabled: z.boolean(),
+    shutterAngle: z.number().min(0).max(360).optional().describe("Degrees the shutter is open: 180 (default) is film's own, 360 the longest streak."),
+    samples: z.number().int().min(5).max(17).refine((n) => n % 2 === 1, { message: 'samples must be odd' }).optional().describe('The fewest pictures blended, an odd number; default 9. A long streak blends more by itself.'),
+  }).strict(),
+  async run(input, ctx) {
+    await ctx.desktop().requireCapability('motion-effects', MOTION_EFFECTS)
+    return ok(await ctx.desktop().post('/agent/timeline/set-motion-blur', input))
+  },
+}
+
+const SHAKE_PRESET_IDS = ['handheld', 'punch-hit', 'bass-thump', 'earthquake', 'whip-jolt'] as const
+const shakeHit = z.object({
+  frame: z.number().min(0).describe('A timeline frame.'),
+  strength: z.number().min(0).max(1).optional().describe('Default 1.'),
+  decayFrames: z.number().min(1).max(600).optional().describe('Timeline frames it takes to die away.'),
+}).strict()
+
+export const setCameraShake: Operation<{
+  projectId?: string
+  timelineId?: string
+  clipId: string
+  preset: (typeof SHAKE_PRESET_IDS)[number] | null
+  intensity?: number
+  frequency?: number
+  rotation?: number
+  zoom?: number
+  seed?: number
+  edgeOverscan?: boolean
+  hits?: Array<z.infer<typeof shakeHit>>
+  syncTo?: 'beats' | 'transients'
+  syncStrength?: number
+  syncDecayFrames?: number
+  syncMaxHits?: number
+}> = {
+  id: 'slates_set_camera_shake',
+  billable: false,
+  description:
+    "Shake a clip like a camera, or stop (preset null). handheld sways and earthquake trembles all the time; punch-hit (a hard jolt and zoom), bass-thump (a soft push in) and whip-jolt (a sideways snap) jolt on hits. Put the hits where they belong: syncTo transients finds the drums, booms and slams heard while the clip plays, syncTo beats uses the music's beat grid (slates_find_beats first) and markers named Beat, or send hits yourself; with none they come at frequency a second from the clip's start. Fields left out keep what the clip has. A clip that fills the frame is scaled up just enough that no edge shows (edgeOverscan false stops that). On an adjustment layer it shakes everything under it. Ride it with shakeIntensity keys in slates_set_clip_keyframes, and add slates_set_motion_blur so the jolts streak. Returns the clip and hitCount. Free. Requires motion-effects; update Slates on capability refusal.",
+  input: z.object({
+    projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
+    timelineId: z.string().min(1).optional().describe("Defaults to the clip's own timeline."),
+    clipId: z.string().min(1).describe('A clip on a video or overlay track (slates_get_timeline).'),
+    preset: z.enum(SHAKE_PRESET_IDS).nullable().describe('null takes the shake off.'),
+    intensity: z.number().min(0).max(1).optional().describe('How hard. Default 0.5.'),
+    frequency: z.number().min(0.5).max(30).optional().describe('Hz. handheld and earthquake: how fast it moves. The others: hits a second, when they have no hits.'),
+    rotation: z.number().min(0).max(1).optional().describe("How much it turns. Default the preset's."),
+    zoom: z.number().min(0).max(1).optional().describe("How much it zooms. Default the preset's."),
+    seed: z.number().int().optional().describe('Another whole number shakes another way; the same one always shakes the same.'),
+    edgeOverscan: z.boolean().optional().describe('Default true: no edge ever shows.'),
+    hits: z.array(shakeHit).max(500).optional().describe('punch-hit, bass-thump and whip-jolt only. They move with the clip; [] clears them.'),
+    syncTo: z.enum(['beats', 'transients']).optional().describe('Finds the hits for you, in place of hits.'),
+    syncStrength: z.number().min(0).max(1).optional().describe("The strongest found hit's strength. Default 1."),
+    syncDecayFrames: z.number().min(1).max(600).optional().describe('How long each found hit takes to die away.'),
+    syncMaxHits: z.number().int().min(1).max(250).optional().describe('Keeps only the strongest. Default 60 for transients, every beat for beats.'),
+  }).strict(),
+  async run(input, ctx) {
+    if (input.syncTo && input.hits) throw new Error('Send hits or syncTo, not both')
+    await ctx.desktop().requireCapability('motion-effects', MOTION_EFFECTS)
+    return ok(await ctx.desktop().post('/agent/timeline/set-camera-shake', input))
   },
 }
 
@@ -14624,6 +14771,11 @@ export const ALL_OPERATIONS: ReadonlyArray<Operation<unknown>> = [
   listMotionTracks as unknown as Operation<unknown>,
   deleteMotionTrack as unknown as Operation<unknown>,
   pinClipToTrack as unknown as Operation<unknown>,
+  addAdjustmentLayer as unknown as Operation<unknown>,
+  createCompoundClip as unknown as Operation<unknown>,
+  decomposeCompoundClip as unknown as Operation<unknown>,
+  setMotionBlur as unknown as Operation<unknown>,
+  setCameraShake as unknown as Operation<unknown>,
   exportTimelineXml as unknown as Operation<unknown>,
   revealFile as unknown as Operation<unknown>,
   updateProject as unknown as Operation<unknown>,
