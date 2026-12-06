@@ -241,7 +241,7 @@ assert.equal(op('slates_blender_scene').annotations.readOnlyHint, true)
 
 // ── F3 ───────────────────────────────────────────────────────
 // A fake desktop and registry: `quoted` is every cost key looked up, `posted` every route that would spend.
-const fakeHost = (credits, assets = []) => {
+const fakeHost = (credits, assets = [], { items = [], lacks = [] } = {}) => {
   const quoted = []
   const posted = []
   return {
@@ -249,8 +249,8 @@ const fakeHost = (credits, assets = []) => {
     posted,
     ctx: {
       desktop: () => ({
-        ...clientCalls, requireCapability: async () => {},
-        get: async () => ({ assets }),
+        ...clientCalls, requireCapability: async (cap) => { if (lacks.includes(cap)) throw new Error(`lacks ${cap}`) },
+        get: async () => ({ assets, items }),
         post: async (path) => { posted.push(path); return { ok: true } },
       }),
       cloud: () => ({
@@ -276,9 +276,9 @@ for (const [id, input, route] of sheets) {
   assert.equal(quote.data.estimated_credits, 10)
   assert.match(quote.text, /10 credits/)
   assert.deepEqual(asked.posted, [], `${id} spends nothing on the quote`)
-  // The key sheet-render.ts bills: the sheet's framing and tier, never the image op's defaults.
+  // The key sheet-render.ts bills: the sheet's framing and tier, never the image op's defaults, and the one input image.
   const seat = toolModelFor(id.includes('character') ? 'character-sheet' : 'environment-plate')
-  assert.deepEqual(asked.quoted, [operations.imageCostKey(seat, defaultImageResolutionFor(seat), SHEET_TOOL_GPT_QUALITY, SHEET_TOOL_ASPECT_RATIO)], `${id} quotes what the desktop bills`)
+  assert.deepEqual(asked.quoted, [operations.imageCostKey(seat, defaultImageResolutionFor(seat), SHEET_TOOL_GPT_QUALITY, SHEET_TOOL_ASPECT_RATIO, 1)], `${id} quotes what the desktop bills`)
   const confirmed = fakeHost(10)
   await op(id).run({ ...input, confirm: true }, confirmed.ctx)
   assert.deepEqual(confirmed.posted, [route], `${id} runs on confirm`)
@@ -291,6 +291,27 @@ for (const [id, input, route] of sheets) {
   const host = fakeHost(10)
   await op(sheets[0][0]).run({ ...sheets[0][1], model }, host.ctx)
   assert.deepEqual(host.quoted, [operations.imageCostKey(model, defaultImageResolutionFor(model), SHEET_TOOL_GPT_QUALITY, SHEET_TOOL_ASPECT_RATIO)], 'a GPT seat is quoted at the sheet framing and tier')
+}
+{
+  // Seedream 5.5 bills each input image, and a re-roll also sends the item's current picture and first source.
+  const [id, input, route] = sheets[0]
+  const reroll = fakeHost(10, [], { items: [{ id: input.characterId, canonicalAssetId: 'sheet', sourceAssetId: 'first' }] })
+  await op(id).run(input, reroll.ctx)
+  assert.deepEqual(reroll.quoted, ['seedream-5-5-3k-ref3'], 'every picture the render sends is quoted')
+  const same = fakeHost(10, [], { items: [{ id: input.characterId, canonicalAssetId: input.baseAssetId, sourceAssetId: input.baseAssetId }] })
+  await op(id).run(input, same.ctx)
+  assert.deepEqual(same.quoted, ['seedream-5-5-3k-ref1'], 'one picture in two roles is sent once')
+  // A desktop without Seedream sheets picks Sunburst itself, so that is the quote; naming Seedream there runs nothing.
+  const older = { lacks: ['sheet-tool-seedream'] }
+  for (const [sheet, args] of sheets) {
+    const host = fakeHost(10, [], older)
+    const quote = await op(sheet).run(args, host.ctx)
+    assert.equal(quote.data.model, 'gpt-image-2-6-sunburst', `${sheet} quotes the seat an older desktop renders`)
+    assert.match(quote.text, /Update Slates/)
+  }
+  const named = fakeHost(10, [], older)
+  await assert.rejects(op(id).run({ ...input, model: 'seedream-5-5', confirm: true }, named.ctx), /lacks sheet-tool-seedream/)
+  assert.deepEqual(named.posted, [], `${route} is never reached`)
 }
 {
   const [id, input, route] = sheets[1]

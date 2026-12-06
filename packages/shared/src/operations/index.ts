@@ -3799,7 +3799,7 @@ export const generateCharacterIdentity: Operation<{
   projectId: string
   baseAssetId: string
   userNotes?: string
-  model?: 'nano-banana-2-1' | 'gpt-image-2-6-flare' | 'gpt-image-2-6-sunburst'
+  model?: 'nano-banana-2-1' | 'gpt-image-2-6-flare' | 'gpt-image-2-6-sunburst' | 'seedream-5-5'
   confirm?: boolean
 }> = {
   id: 'slates_generate_character_identity',
@@ -3813,7 +3813,7 @@ export const generateCharacterIdentity: Operation<{
     baseAssetId: z.string().uuid().describe('The base portrait asset the identity is generated from. ' + ASSET_UUID_ONLY),
     userNotes: z.string().optional().describe('Extra instruction, e.g. "use the woman on the left".'),
     model: z
-      .enum(['nano-banana-2-1', 'gpt-image-2-6-flare', 'gpt-image-2-6-sunburst'])
+      .enum(['nano-banana-2-1', 'gpt-image-2-6-flare', 'gpt-image-2-6-sunburst', 'seedream-5-5'])
       .optional()
       .describe(`Image model for the sheet. Omit for the sheet tool's seat (${toolModelFor('character-sheet')}), which is what the app's own button uses. Pass another only to compare seats side by side.`),
     confirm: z.boolean().optional().describe(CONFIRM_PARAM),
@@ -3837,7 +3837,8 @@ export const generateCharacterIdentity: Operation<{
     if (!input.model || isGptImageModel(input.model)) {
       await ctx.desktop().requireCapability('sheet-tool-seats', 'sheet tools on the default image seat')
     }
-    const quote = await sheetConfirmGate(ctx, input, (input.model ?? toolModelFor('character-sheet')) as ImageModelId)
+    const seat = await sheetSeatFor(ctx.desktop(), 'character-sheet', input.model)
+    const quote = await sheetConfirmGate(ctx, input, seat, () => characterSheetInputCount(ctx, input))
     if (quote) return quote
     approvedSpend(ctx)
     const made = await ctx.desktop().post('/agent/characters/generate-identity', {
@@ -3847,7 +3848,7 @@ export const generateCharacterIdentity: Operation<{
       userNotes: input.userNotes,
       model: sentModel,
     })
-    const substitution = input.model && sentModel ? gptImageSubstitution(input.model, sentModel) : ''
+    const substitution = input.model && sentModel ? gptImageSubstitution(input.model, sentModel) : seat.note
     return ok(made, substitution ? `${substitution} ${JSON.stringify(made)}` : undefined)
   },
 }
@@ -3879,17 +3880,18 @@ export const generateEnvironmentPlate: Operation<{
     requireGuideRead(ctx, toolModelFor('environment-plate'))
     // 1.5.8 always renders the plate on Nano Banana 2 at 2k, never the seat quoted.
     await ctx.desktop().requireCapability('sheet-tool-seats', 'sheet tools on the default image seat')
-    const quote = await sheetConfirmGate(ctx, input, toolModelFor('environment-plate') as ImageModelId)
+    const seat = await sheetSeatFor(ctx.desktop(), 'environment-plate', undefined)
+    // The plate's render sends the base image and nothing else.
+    const quote = await sheetConfirmGate(ctx, input, seat, async () => (input.baseAssetId ? 1 : 0))
     if (quote) return quote
     approvedSpend(ctx)
-    return ok(
-      await ctx.desktop().post('/agent/environments/generate-plate', {
-        environmentId: input.environmentId,
-        projectId: input.projectId,
-        baseAssetIds: input.baseAssetId ? [input.baseAssetId] : [],
-        userNotes: input.userNotes,
-      })
-    )
+    const made = await ctx.desktop().post('/agent/environments/generate-plate', {
+      environmentId: input.environmentId,
+      projectId: input.projectId,
+      baseAssetIds: input.baseAssetId ? [input.baseAssetId] : [],
+      userNotes: input.userNotes,
+    })
+    return ok(made, seat.note ? `${seat.note} ${JSON.stringify(made)}` : undefined)
   },
 }
 
@@ -4090,17 +4092,63 @@ async function previewAsset(
   }
 }
 
+/** The sheet tools' seat before they followed the default image model (2026-12-06). */
+const PREVIOUS_SHEET_MODEL = 'gpt-image-2-6-sunburst' satisfies ImageModelId
+
+/**
+ * The seat a sheet call runs on, on this desktop. Only a desktop advertising
+ * `sheet-tool-seedream` renders a sheet on Seedream 5.5. An older one picks its
+ * own previous seat for an unnamed call, so that is what gets quoted; a call
+ * that names Seedream 5.5 is refused with the update message.
+ */
+async function sheetSeatFor(
+  desktop: Pick<SlatesDesktopClient, 'requireCapability' | 'hasCapability'>,
+  tool: 'character-sheet' | 'environment-plate',
+  named: ImageModelId | undefined
+): Promise<{ model: ImageModelId; note: string }> {
+  const model = named ?? (toolModelFor(tool) as ImageModelId)
+  if (model !== 'seedream-5-5') return { model, note: '' }
+  if (named) {
+    await desktop.requireCapability('sheet-tool-seedream', 'Seedream 5.5 sheets')
+    return { model, note: '' }
+  }
+  if (await desktop.hasCapability('sheet-tool-seedream')) return { model, note: '' }
+  return {
+    model: PREVIOUS_SHEET_MODEL,
+    note: `${PREVIOUS_SHEET_MODEL} renders this sheet: this Slates desktop predates Seedream 5.5 sheets. Update Slates to run them.`,
+  }
+}
+
+/**
+ * How many input images a character sheet sends, as slate's character-sheets.ts
+ * assembles them: the item's current picture, the base image and the source it
+ * was first made from, each once.
+ */
+async function characterSheetInputCount(
+  ctx: OperationContext,
+  input: { characterId: string; projectId: string; baseAssetId: string }
+): Promise<number> {
+  const library = await ctx.desktop().get<{
+    items?: Array<{ id: string; canonicalAssetId?: string | null; sourceAssetId?: string | null }>
+  }>('/agent/library', { projectId: input.projectId })
+  const item = library.items?.find((i) => i.id === input.characterId)
+  return new Set([item?.canonicalAssetId, input.baseAssetId, item?.sourceAssetId].filter(Boolean)).size
+}
+
 /**
  * The confirm gate both sheet ops share, the same two triggers as `slates_generate_image`. It quotes the key
- * slate's sheet-render.ts bills. Returns the quote to send back, or null when the op may run.
+ * slate's sheet-render.ts bills, input images included on a seat that bills each one. Returns the quote to
+ * send back, or null when the op may run.
  */
 async function sheetConfirmGate(
   ctx: OperationContext,
   input: { baseAssetId?: string; confirm?: boolean },
-  model: ImageModelId
+  { model, note }: { model: ImageModelId; note: string },
+  inputImageCount: () => Promise<number>
 ): Promise<OperationResult | null> {
   if (input.confirm) return null
-  const costKey = imageCostKey(model, defaultImageResolutionFor(model), SHEET_TOOL_GPT_QUALITY, SHEET_TOOL_ASPECT_RATIO)
+  const inputImages = billsEachInputImage(model) ? await inputImageCount() : 0
+  const costKey = imageCostKey(model, defaultImageResolutionFor(model), SHEET_TOOL_GPT_QUALITY, SHEET_TOOL_ASPECT_RATIO, inputImages)
   const cloud = ctx.cloud()
   const registry = await cloud.get<ModelRegistryResponse>('/api/agent/models')
   const entry = registry.models.find((m) => m.model === costKey) ??
@@ -4113,6 +4161,8 @@ async function sheetConfirmGate(
     text:
       `Pre-flight for ${model} (${costKey}): ${fmtCredits(credits)}.` +
       (previews.length ? ` Base image attached above: ${previews[0].ref}.` : '') +
+      (inputImages > 1 ? ` The price counts ${inputImages} input images: this item's own pictures are sent with the base image.` : '') +
+      (note ? ` ${note}` : '') +
       ` Re-call with confirm=true once the user has OK'd this spend.`,
     images: previews.flatMap((p) => p.images),
     data: {

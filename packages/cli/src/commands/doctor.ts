@@ -44,6 +44,7 @@ const REQUIRED_CAPABILITIES: Array<[token: string, what: string, fallback?: stri
   ['image-models-v4', 'nano-banana-2-1 / flux-3'],
   ['image-models-v5', 'gpt-image-2-6-flare / gpt-image-2-6-sunburst', 'GPT Image 2.5 runs in their place, at the same price, until Slates updates'],
   ['image-models-v6', 'seedream-5-5', 'a call naming no model runs gpt-image-2-6-sunburst, the previous default, until Slates updates'],
+  ['sheet-tool-seedream', 'character sheets and establishing images on seedream-5-5', 'they render on gpt-image-2-6-sunburst, the previous sheet model, until Slates updates'],
   ['edit-image', 'image edits'],
   ['edit-video', 'video edits'],
   ['lip-sync-quote', 'lip-sync on uploaded audio, and lip-sync or motion transfer on a clip with no recorded length'],

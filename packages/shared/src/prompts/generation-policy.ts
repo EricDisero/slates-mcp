@@ -31,13 +31,12 @@ export const BUILT_IN_TOOLS = ['character-sheet', 'environment-plate', 'grid-ext
 export type BuiltInTool = typeof BUILT_IN_TOOLS[number]
 export const DEFAULT_IMAGE_SEAT = 'default-image' as const
 export const TOOL_SEAT: Record<BuiltInTool, typeof DEFAULT_IMAGE_SEAT | string> = {
-  // Pinned to the seat they ran on when Seedream 5.5 became the default image
-  // model (2026-11-16). A sheet is a panelled identity frame built from one base
-  // image, the layout work GPT Image is routed for, and on Seedream 5.5 every
-  // input image bills on its own; moving the sheets is a pick with a side-by-side
-  // of its own, not a side effect of the default changing.
-  'character-sheet': 'gpt-image-2-6-sunburst',
-  'environment-plate': 'gpt-image-2-6-sunburst',
+  // Follow the default image model (Eric, 2026-12-06: Seedream 5.5 is the better
+  // model for frames; GPT Image is too unreliable, with AI noise artifacts).
+  // Until then both were pinned to GPT Image 2.6 Sunburst. Seedream 5.5 bills
+  // every input image, so a sheet's quote counts the pictures its render sends.
+  'character-sheet': DEFAULT_IMAGE_SEAT,
+  'environment-plate': DEFAULT_IMAGE_SEAT,
   // Pinned: the image viewer offers grid extraction a fixed short list of seats,
   // and the cell-extraction prompt has a variant per seat family. Moving it is a
   // picker and a prompt change first.

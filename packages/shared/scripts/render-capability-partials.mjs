@@ -100,12 +100,18 @@ const sheetLine = (tool, label) => {
   const usesQuality = shared.operations.isGptImageModel(model)
   return `- **${label}:** \`${model}\` at ${shared.MODEL_CAPABILITIES[model].defaultImageResolution}${usesQuality ? `, quality \`${SHEET_TOOL_GPT_QUALITY}\`` : ''}, one ${SHEET_TOOL_ASPECT_RATIO} image.`
 }
+// A seat whose key moves with the input count (read from the key builder itself).
+const billsInputs = ['character-sheet', 'environment-plate'].some((tool) => {
+  const model = toolModelFor(tool)
+  const rung = shared.MODEL_CAPABILITIES[model].defaultImageResolution
+  return shared.operations.imageCostKey(model, rung, undefined, undefined, 1) !== shared.operations.imageCostKey(model, rung)
+})
 const sheetToolDefaults = `**What the sheet tools render on** (you do not pick these; omit \`model\`):
 
 ${sheetLine('character-sheet', 'Character identity sheet')}
 ${sheetLine('environment-plate', 'Establishing image')}
 
-Price a sheet for that model at ${SHEET_TOOL_ASPECT_RATIO}, with resolution and quality left at their defaults. **Never 4K** — no identity gain at sheet scale, wasted spend.`
+Price a sheet for that model at ${SHEET_TOOL_ASPECT_RATIO}, with resolution and quality left at their defaults.${billsInputs ? ' Every input image bills: pass `referenceImages` (the base image, plus the item\'s current picture and original source when they differ), or take the quote the sheet tool returns without `confirm`.' : ''} **Never 4K** — no identity gain at sheet scale, wasted spend.`
 const modelRouting = ['**Current model routing, generated from the operation routing source:**', ...[['image', 'generate'], ['video', 'generate'], ['video', 'edit'], ['audio', 'generate']].map(([kind, route]) => `### ${kind} ${route}\n\n${shared.describeRouting(kind, route)}`)].join('\n\n')
 const files = { 'thresholds.md': thresholds, 'image-defaults.md': imageDefaults, 'sheet-tool-defaults.md': sheetToolDefaults, 'model-routing.md': modelRouting }
 

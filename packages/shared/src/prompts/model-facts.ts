@@ -85,11 +85,11 @@ export interface ModelFact {
    * performance and lip-sync work and the only engine behind Motion Transfer and
    * Lip Sync. Recorded in the vault's prompting-ssot.md the same day.
    *
-   * IMAGE (Eric, 2026-09-15; 2.6 since 2026-11-10): GPT IMAGE SUNBURST IS THE DEFAULT IMAGE MODEL, at
-   * `high` and 3k, in agent routing as it has been in the app picker since
-   * 2026-09-09. Nano Banana 2.1 keeps the only headless path, so an image call
-   * with no project still runs there. Changing the
-   * default lives in this tier field; quality/resolution live in model-capabilities.ts.
+   * IMAGE (Eric, 2026-11-16, superseding 2026-09-15): SEEDREAM 5.5 IS THE
+   * DEFAULT IMAGE MODEL, in the app picker and in agent routing. The two sheet
+   * tools follow it too since 2026-12-06 (`TOOL_SEAT`). Nano Banana 2.1 keeps
+   * the only headless path, so an image call with no project still runs there.
+   * Changing the default lives in this tier field; quality/resolution live in model-capabilities.ts.
    * Consumers and generated skill partials derive them. slates-web reads this to order its model lineup
    * and to fail its build when a niche seat is named more often than the default.
    */
@@ -262,7 +262,7 @@ export const MODEL_FACTS: ModelFact[] = [
     label: 'GPT Image 2.6 Flare',
     kind: 'image',
     ...caps('gpt-image-2-6-flare'),
-    notes: 'THE FAST GPT IMAGE SEAT — OpenAI\'s small model, optimized for SPEED. Route here when speed matters: drafts, exploration, volume. TEXT / DIAGRAM / PANEL work — character sheets, shot grids, text-bearing panels. When quality outranks speed, escalate to Sunburst. Own content filter, distinct from Gemini\'s. Killed by a head-to-head at the intended crop going the other way.',
+    notes: 'THE FAST GPT IMAGE SEAT — OpenAI\'s small model, optimized for SPEED. Route here when speed matters: drafts, exploration, volume. TEXT / DIAGRAM / PANEL work — shot grids, text-bearing panels. When quality outranks speed, escalate to Sunburst. Own content filter, distinct from Gemini\'s. Killed by a head-to-head at the intended crop going the other way.',
   },
   {
     id: 'gpt-image-2-6-sunburst',
