@@ -260,6 +260,28 @@ export function moreRoutes({ projects, assets, openProject, defaultTimelines, fe
       namedTimeline(projectId, q.get('timelineId'))
       return { timelineId: defaultTimelines[projectId], runs: [] }
     },
+    // routes-editor-superpowers.ts: checkpoints, audio analysis, and WYSIWYG frame capture.
+    'GET /agent/timeline/checkpoints': (q) => {
+      const projectId = requireProject(q.get('projectId'), { fallbackToOpen: true })
+      namedTimeline(projectId, q.get('timelineId'))
+      return { timelineId: defaultTimelines[projectId], checkpoints: [] }
+    },
+    // routes-motion-track.ts: the cut is empty, so it has no tracks and no clip to track or pin.
+    'GET /agent/timeline/motion-tracks': (q) => {
+      const projectId = requireProject(q.get('projectId'), { fallbackToOpen: true })
+      namedTimeline(projectId, q.get('timelineId'))
+      return { timelineId: defaultTimelines[projectId], tracks: [] }
+    },
+    'POST /agent/timeline/render-frames': (_q, b) => {
+      const projectId = requireProject(b?.projectId, { fallbackToOpen: true })
+      namedTimeline(projectId, b?.timelineId)
+      return { timelineId: defaultTimelines[projectId], fps: CUT.frameRate, width: 320, height: 180, renderer: 'fallback', frames: [] }
+    },
+    'POST /agent/timeline/audio-analysis': (_q, b) => {
+      const projectId = requireProject(b?.projectId, { fallbackToOpen: true })
+      namedTimeline(projectId, b?.timelineId)
+      return { target: 'timeline', timelineId: defaultTimelines[projectId], fromSec: 0, durationSec: 0, binsPerSec: 10, peakDb: -100, rmsDb: -100, silentFraction: 1, peaksDb: [], rmsDbSeries: [], silences: [], transients: [] }
+    },
     // routes-v2v.ts over v2vTimeline (src/main/editor/v2vEdits.ts).
     'GET /agent/timeline/v2v': (q) => {
       const projectId = q.get('projectId')?.trim()

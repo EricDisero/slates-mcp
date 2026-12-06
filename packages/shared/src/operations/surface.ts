@@ -65,6 +65,8 @@ const READ_ONLY_PREFIXES = [
   'slates_find_winning_ads',
   // Prices stacked video edits; it POSTs because the pass list is the payload, and spends nothing.
   'slates_quote_v2v_passes',
+  // Renders timeline frames for inspection; POSTs because frames/timesSec arrays are payload, writes nothing.
+  'slates_render_timeline_frames',
 ]
 
 /**
@@ -102,6 +104,7 @@ const DESTRUCTIVE_IDS = new Set([
   'slates_edit_asset_transcript',
   'slates_blender_execute',
   'slates_export_template',
+  'slates_timeline_restore',
 ])
 
 /** Same input, same end state — `update`/`set`/`reorder`/`rename` all overwrite
@@ -266,6 +269,20 @@ export const OPERATION_GROUPS: Record<OperationGroup, readonly string[]> = {
     'slates_quote_v2v_passes',
     'slates_run_v2v_passes',
     'slates_v2v_passes_to_variants',
+    'slates_render_timeline_frames',
+    'slates_get_audio_analysis',
+    'slates_timeline_checkpoint',
+    'slates_list_timeline_checkpoints',
+    'slates_timeline_restore',
+    'slates_mute_clips',
+    'slates_link_clips',
+    'slates_ripple_to_frame',
+    'slates_overwrite_range',
+    'slates_place_object_wipe',
+    'slates_track_motion',
+    'slates_list_motion_tracks',
+    'slates_delete_motion_track',
+    'slates_pin_clip_to_track',
   ],
   // Rename, delete, reorder. The 63-op CRUD tail the review measured at 39.5 KB.
   admin: [

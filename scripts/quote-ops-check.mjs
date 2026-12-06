@@ -90,6 +90,7 @@ async function desktop(routes, { without = [] } = {}) {
   const server = createServer((req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1')
     let raw = ''
+    req.setEncoding('utf8') // a character split across two chunks stays whole
     req.on('data', (chunk) => { raw += chunk })
     req.on('end', () => {
       const send = (status, value) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(value)) }

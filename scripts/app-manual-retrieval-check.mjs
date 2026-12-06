@@ -40,6 +40,8 @@ const QUESTIONS = [
   ['is my mix loud enough for tiktok, what are its lufs', ['Timeline: loudness meter']],
   ['check the true peak of my mix is under -1 dBTP', ['Timeline: loudness meter']],
   ['find the BPM and downbeats of my song', ['Timeline: beat grid']],
+  ['put a new picture on the phone screen in my clip and make it stick', ['Timeline: motion tracking']],
+  ['pin a logo to a moving car', ['Timeline: motion tracking']],
   ['cut my clips to the beat of the music', ['Timeline: cut to the beat']],
   ['how do I make a video from a picture', ['make a video from a picture', 'first frame and last frame']],
   ['how do I buy more credits', ['Buy credits']],

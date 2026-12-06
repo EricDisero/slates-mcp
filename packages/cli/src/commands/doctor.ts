@@ -152,6 +152,8 @@ const REQUIRED_CAPABILITIES: Array<[token: string, what: string, fallback?: stri
   ['v2v-edits', 'stacked video edits on a clip'],
   ['diagnostics', 'the crash and error report status'],
   ['winning-ads', 'searching winning ads and breaking one down'],
+  ['motion-tracking', 'tracking a point or a plane in a clip and pinning another clip to it'],
+  ['editor-superpowers', 'WYSIWYG frame capture, audio event analysis, timeline checkpoints, editing parity and post-export verification'],
 ]
 
 export async function runDoctor(): Promise<void> {

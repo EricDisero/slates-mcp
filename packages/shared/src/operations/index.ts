@@ -10390,6 +10390,13 @@ export const updateTimelineSettings: Operation<{
 
 // ── Export ──────────────────────────────────────────────────────
 
+/** An export's verification for the text a person or agent reads: passed or failed, and every issue. */
+function exportVerificationText(v: { passed?: boolean; issues?: Array<{ severity?: string; message?: string }> } | null | undefined): string {
+  if (!v) return ' Verification did not run: check the file before delivering it.'
+  const issues = (v.issues ?? []).map((i) => `${i.severity ?? 'issue'}: ${i.message ?? 'unknown'}`).join(' ')
+  return ` Verification ${v.passed ? 'passed' : 'FAILED'}${issues ? `: ${issues}` : '.'}`
+}
+
 export const exportVideo: Operation<{
   projectId?: string
   timelineId?: string
@@ -10397,11 +10404,13 @@ export const exportVideo: Operation<{
   overwrite?: boolean
   aspect?: string
   audioBitrate?: typeof AUDIO_BITRATES[number]
+  verify?: boolean
+  verifyIncludeFrames?: boolean
 } & z.infer<typeof exportEncodingInput>> = {
   id: 'slates_export_video',
   billable: false,
   description:
-    "Render the project's timeline to a video file on disk through the desktop app's timeline engine, the renderer its monitor shows, so the file matches the preview (H.264 + AAC by default, every video lane composited with its transitions, fades and keyframes, gaps rendered as black; the Slates window must be open, and the export opens the timeline's project there first, answering openedProject: true when it did). No dialogs — pass an absolute outputPath ending in .mp4 (.mov for codec prores). presetId exports for a platform (tiktok, reels, meta-feed, stories, shorts, youtube: its bitrate, frame-rate ceiling and sound); codec, videoBitrateMbps and fps override it, or the cut's own encoding, for this file. Fails if the file exists unless overwrite=true. Blocks until encoding finishes (can take minutes for long timelines) and returns the real file size and probed duration. After success, consider slates_reveal_file to show the file to the user. Requires at least one video clip on the timeline. The sound is AAC at the timeline's Sound bitrate (slates_update_timeline_settings audioBitrate; default 320 kb/s) unless audioBitrate names one for this file. Pass exactly one of projectId (the project's default timeline) or timelineId (a named cut).",
+    "Render the project's timeline to a video file on disk through the desktop app's timeline engine, the renderer its monitor shows, so the file matches the preview (H.264 + AAC by default, every video lane composited with its transitions, fades and keyframes, gaps rendered as black; the Slates window must be open, and the export opens the timeline's project there first, answering openedProject: true when it did). No dialogs — pass an absolute outputPath ending in .mp4 (.mov for codec prores). presetId exports for a platform (tiktok, reels, meta-feed, stories, shorts, youtube: its bitrate, frame-rate ceiling and sound); codec, videoBitrateMbps and fps override it, or the cut's own encoding, for this file. Fails if the file exists unless overwrite=true. Blocks until encoding finishes (can take minutes for long timelines) and returns the real file size and probed duration. Pass verify: true to self-verify the rendered file (its length, LUFS loudness, silence, A/V drift, unreadable, black or frozen frames; verifyIncludeFrames: true also returns sampled frames inline). After success, consider slates_reveal_file to show the file to the user. Requires at least one video clip on the timeline. The sound is AAC at the timeline's Sound bitrate (slates_update_timeline_settings audioBitrate; default 320 kb/s) unless audioBitrate names one for this file. Pass exactly one of projectId (the project's default timeline) or timelineId (a named cut).",
   input: z
     .object({
       projectId: z.string().uuid().optional(),
@@ -10411,6 +10420,8 @@ export const exportVideo: Operation<{
       overwrite: z.boolean().optional(),
       aspect: deliveryAspectInput.optional().describe('Optional delivery aspect from slates_get_variant_grid; requires ad-variant-export. Omission keeps existing export behavior.'),
       audioBitrate: audioBitrateInput.optional().describe(`This file's AAC sound in kb/s (${AUDIO_BITRATES.join(', ')}); omit for the timeline's Sound bitrate.`),
+      verify: z.boolean().optional().describe('When true, inspects the rendered file for its length, LUFS loudness, silence, A/V drift, and unreadable, black or frozen frames. Requires editor-superpowers.'),
+      verifyIncludeFrames: z.boolean().optional().describe('Also returns sampled output frames inline as images; turns verify on.'),
       ...exportEncodingShape,
     })
     .refine((d) => !!d.projectId !== !!d.timelineId, {
@@ -10421,6 +10432,10 @@ export const exportVideo: Operation<{
     await desktop.requireCapability('export', 'video export')
     if (input.presetId !== undefined || input.codec !== undefined || input.videoBitrateMbps !== undefined || input.fps !== undefined) {
       await desktop.requireCapability('export-encoding', 'platform presets and export encoding')
+    }
+    const verify = input.verify || input.verifyIncludeFrames ? true : input.verify
+    if (verify) {
+      await desktop.requireCapability('editor-superpowers', 'post-export verification')
     }
     if (input.codec !== undefined && (input.codec === 'prores') !== /\.mov$/i.test(input.outputPath)) {
       throw new Error('A prores export writes a .mov file and every other codec an .mp4: change outputPath to match.')
@@ -10436,6 +10451,7 @@ export const exportVideo: Operation<{
       height?: number
       frameRate?: number
       clipCount?: number
+      verification?: { passed?: boolean; issues?: Array<{ severity?: string; message?: string }>; frames?: Array<{ sec: number; data?: string; mimeType?: string }> } | null
     }>('/agent/timeline/export-video', {
       projectId: input.projectId,
       timelineId: input.timelineId,
@@ -10447,12 +10463,25 @@ export const exportVideo: Operation<{
       codec: input.codec,
       videoBitrateMbps: input.videoBitrateMbps,
       fps: input.fps,
+      verify,
+      verifyIncludeFrames: input.verifyIncludeFrames,
     })
     const mb = r.fileSizeBytes != null ? (r.fileSizeBytes / (1024 * 1024)).toFixed(1) : '?'
-    return ok(
-      r,
-      `Exported ${r.durationSec ?? '?'}s ${/\.mov$/i.test(input.outputPath) ? 'MOV' : 'MP4'} (${mb} MB) to ${r.outputPath ?? input.outputPath}.`
-    )
+    const images = (r.verification?.frames ?? [])
+      .filter((f): f is { sec: number; data: string; mimeType: string } => typeof f.data === 'string' && typeof f.mimeType === 'string')
+      .map((f) => ({ data: f.data, mimeType: f.mimeType }))
+    const summary = `Exported ${r.durationSec ?? '?'}s ${/\.mov$/i.test(input.outputPath) ? 'MOV' : 'MP4'} (${mb} MB) to ${r.outputPath ?? input.outputPath}.${verify ? exportVerificationText(r.verification) : ''}`
+    if (images.length > 0) {
+      const clean = {
+        ...r,
+        verification: r.verification ? {
+          ...r.verification,
+          frames: r.verification.frames?.map(({ data: _d, ...rest }) => rest),
+        } : r.verification,
+      }
+      return { text: `${summary}\n${JSON.stringify(clean)}`, images, data: clean }
+    }
+    return ok(r, summary)
   },
 }
 
@@ -10501,6 +10530,397 @@ export const revealFile: Operation<{ path: string }> = {
     const desktop = ctx.desktop()
     await desktop.requireCapability('export', 'revealing files in the file manager')
     return ok(await desktop.post('/agent/reveal-file', input))
+  },
+}
+
+// ── Agent perception, checkpoints & UI↔Agent editing parity ────
+const SUPERPOWERS = 'timeline perception, checkpoints, and editing parity'
+
+export const renderTimelineFrames: Operation<{
+  projectId?: string
+  timelineId?: string
+  frames?: number[]
+  timesSec?: number[]
+  aspect?: string
+  maxLongSide?: number
+  format?: 'jpeg' | 'png'
+  compareCheckpointId?: string
+}> = {
+  id: 'slates_render_timeline_frames',
+  billable: false,
+  description:
+    'Render exact composited frames from the live timeline engine (including colour grading, LUTs, subject masks, 3D panels, blend modes, transitions, text, pictures, and motion layers) and return them inline as images with exposure/clipping scope metrics. Pass frames or timesSec (up to 16; omit both for start, middle, end). Pass compareCheckpointId from slates_timeline_checkpoint to receive side-by-side before/after images and mean pixel diff (the checkpoint must be from the same timeline). Falls back to plain source frames if the desktop window is closed or busy exporting (reported in renderer); warnings names any clip that could not be drawn. Free. Requires editor-superpowers; update Slates on capability refusal.',
+  input: z.object({
+    projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
+    timelineId: z.string().min(1).optional().describe("Defaults to the project's default timeline."),
+    frames: z.array(z.number().int().min(0)).min(1).max(16).optional().describe('Timeline frame numbers to render (up to 16).'),
+    timesSec: z.array(z.number().min(0)).min(1).max(16).optional().describe('Timeline timestamps in seconds to render (up to 16).'),
+    aspect: deliveryAspectInput.optional().describe('Optional delivery aspect to preview.'),
+    maxLongSide: z.number().int().min(160).max(1920).optional().describe('Longest output edge in pixels (default 960, max 1920).'),
+    format: z.enum(['jpeg', 'png']).optional().describe('Image encoding (default jpeg).'),
+    compareCheckpointId: z.string().min(1).optional().describe('Optional checkpointId from slates_timeline_checkpoint for side-by-side before/after diff.'),
+  }).strict(),
+  async run(input, ctx) {
+    await ctx.desktop().requireCapability('editor-superpowers', SUPERPOWERS)
+    const r = await ctx.desktop().post<{
+      timelineId: string
+      fps: number
+      width: number
+      height: number
+      renderer: 'engine' | 'fallback'
+      frames: Array<{
+        frame: number
+        sec: number
+        width: number
+        height: number
+        mimeType: string
+        data: string
+        scope: { meanLuma: number; p98Luma: number; highlightClipPct: number; shadowCrushPct: number }
+        comparison?: { checkpointId: string; checkpointFrame?: number; meanPixelDiff?: number; sideBySideData: string; mimeType: string }
+      }>
+      warnings?: string[]
+    }>('/agent/timeline/render-frames', input)
+    const images: Array<{ data: string; mimeType: string }> = []
+    const metaFrames = (r.frames ?? []).map((f) => {
+      images.push({ data: f.data, mimeType: f.mimeType })
+      if (f.comparison?.sideBySideData) {
+        images.push({ data: f.comparison.sideBySideData, mimeType: f.comparison.mimeType })
+      }
+      return {
+        frame: f.frame,
+        sec: f.sec,
+        width: f.width,
+        height: f.height,
+        scope: f.scope,
+        ...(f.comparison ? { comparison: { checkpointId: f.comparison.checkpointId, checkpointFrame: f.comparison.checkpointFrame, meanPixelDiff: f.comparison.meanPixelDiff } } : {}),
+      }
+    })
+    const data = { timelineId: r.timelineId, fps: r.fps, width: r.width, height: r.height, renderer: r.renderer, ...(r.warnings?.length ? { warnings: r.warnings } : {}), frames: metaFrames }
+    return {
+      text: `${JSON.stringify(data)}\n\nRendered ${metaFrames.length} frame(s) via ${r.renderer}: ${metaFrames.map((f) => `f${f.frame} (${f.sec}s)`).join(', ')}.`,
+      images,
+      data,
+    }
+  },
+}
+
+export const getAudioAnalysis: Operation<{
+  projectId?: string
+  timelineId?: string
+  trackId?: string
+  clipId?: string
+  assetId?: string
+  fromSec?: number
+  toSec?: number
+  binsPerSec?: number
+  silenceThresholdDb?: number
+  minSilenceSec?: number
+  minOnsetGapSec?: number
+  maxTransients?: number
+}> = {
+  id: 'slates_get_audio_analysis',
+  billable: false,
+  description:
+    'Analyze audio energy and events for a clip, asset, track, or full timeline mix: returns peak and RMS dBFS envelopes, audio-energy silence spans (independent of speech transcripts — works on music, SFX, and ambience), and transient/impact onset timestamps (with timeline frame numbers) for snapping cuts, zoom punch-ins, speed ramps, flashes, and SFX hits. Free. Requires editor-superpowers; update Slates on capability refusal.',
+  input: z.object({
+    projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
+    timelineId: z.string().min(1).optional().describe("Analyze this timeline's mix (defaults to the project's default timeline when clipId/assetId are omitted)."),
+    trackId: z.string().min(1).optional().describe('Solo and analyze one track of the timeline.'),
+    clipId: z.string().min(1).optional().describe('Analyze the part of its file one clip plays; each hit carries the timeline frame it is heard on.'),
+    assetId: z.string().min(1).optional().describe('Analyze one library/project asset directly (id or badge code).'),
+    fromSec: z.number().min(0).optional().describe('Start time in seconds (default 0): on the timeline, or in the source file with clipId or assetId.'),
+    toSec: z.number().min(0).optional().describe('Optional end time in seconds, after fromSec.'),
+    binsPerSec: z.number().int().min(1).max(100).optional().describe('Envelope bins per second (default 10). Lowered to keep at most 1,200 bins; the answer gives the rate used.'),
+    silenceThresholdDb: z.number().min(-90).max(-5).optional().describe('Silence threshold in dBFS (default -40).'),
+    minSilenceSec: z.number().min(0.05).max(30).optional().describe('Minimum silence span duration in seconds (default 0.35).'),
+    minOnsetGapSec: z.number().min(0.04).max(5).optional().describe('Minimum gap between transient peaks in seconds (default 0.15).'),
+    maxTransients: z.number().int().min(1).max(250).optional().describe('Maximum transient timestamps returned (default 60).'),
+  }).strict(),
+  async run(input, ctx) {
+    await ctx.desktop().requireCapability('editor-superpowers', SUPERPOWERS)
+    let body = { ...input }
+    if (input.assetId) {
+      const resolved = await resolveAssetRefs(ctx, input.projectId, [input.assetId])
+      body = { ...body, assetId: resolved.id(input.assetId) }
+    }
+    return ok(await ctx.desktop().post('/agent/timeline/audio-analysis', body))
+  },
+}
+
+export const timelineCheckpoint: Operation<{ projectId?: string; timelineId?: string; label?: string }> = {
+  id: 'slates_timeline_checkpoint',
+  billable: false,
+  description:
+    'Save an immutable snapshot of a timeline (settings, tracks, clips, keyframes, transitions, and markers), stored in memory until Slates closes, before making bold or experimental edits. The newest 25 per timeline are kept. Use the returned checkpointId with slates_timeline_restore to roll back atomically or with slates_render_timeline_frames compareCheckpointId to inspect before/after diffs. Free. Requires editor-superpowers; update Slates on capability refusal.',
+  input: z.object({
+    projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
+    timelineId: z.string().min(1).optional().describe("Defaults to the project's default timeline."),
+    label: z.string().max(120).optional().describe('Optional human-readable label for this checkpoint.'),
+  }).strict(),
+  async run(input, ctx) {
+    await ctx.desktop().requireCapability('editor-superpowers', SUPERPOWERS)
+    return ok(await ctx.desktop().post('/agent/timeline/checkpoint', input))
+  },
+}
+
+export const listTimelineCheckpoints: Operation<{ projectId?: string; timelineId?: string }> = {
+  id: 'slates_list_timeline_checkpoints',
+  billable: false,
+  description:
+    'List saved checkpoints for a timeline, newest first. Checkpoints are stored in memory until Slates closes. Free. Requires editor-superpowers; update Slates on capability refusal.',
+  input: z.object({
+    projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
+    timelineId: z.string().min(1).optional().describe("Defaults to the project's default timeline."),
+  }).strict(),
+  async run(input, ctx) {
+    await ctx.desktop().requireCapability('editor-superpowers', SUPERPOWERS)
+    return ok(await ctx.desktop().get('/agent/timeline/checkpoints', input))
+  },
+}
+
+export const timelineRestore: Operation<{ projectId?: string; checkpointId: string }> = {
+  id: 'slates_timeline_restore',
+  billable: false,
+  description:
+    'Atomically restore a timeline to a previously saved checkpointId (from slates_timeline_checkpoint), reverting tracks, clips, keyframes, transitions, markers, and timeline settings in one transaction while preserving original IDs. Checkpoints are stored in memory until Slates closes. The cut it replaces is saved first: restore the returned beforeRestoreCheckpointId to undo it. The timeline\'s own Undo history is cleared. Free. Requires editor-superpowers; update Slates on capability refusal.',
+  input: z.object({
+    projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
+    checkpointId: z.string().min(1).describe('Checkpoint ID returned by slates_timeline_checkpoint or slates_list_timeline_checkpoints.'),
+  }).strict(),
+  async run(input, ctx) {
+    await ctx.desktop().requireCapability('editor-superpowers', SUPERPOWERS)
+    return ok(await ctx.desktop().post('/agent/timeline/restore', input))
+  },
+}
+
+export const muteClips: Operation<{ projectId?: string; clipIds: string[]; muted: boolean }> = {
+  id: 'slates_mute_clips',
+  billable: false,
+  description:
+    'Mute or unmute one or more audio-bearing clips on a timeline without muting their track. Free. Requires editor-superpowers; update Slates on capability refusal.',
+  input: z.object({
+    projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
+    clipIds: z.array(z.string().min(1)).min(1).describe('Clip IDs to mute or unmute.'),
+    muted: z.boolean().describe('True to mute, false to unmute.'),
+  }).strict(),
+  async run(input, ctx) {
+    await ctx.desktop().requireCapability('editor-superpowers', SUPERPOWERS)
+    return ok(await ctx.desktop().post('/agent/timeline/mute-clips', input))
+  },
+}
+
+export const linkClips: Operation<{ projectId?: string; clipIds: string[]; link: boolean }> = {
+  id: 'slates_link_clips',
+  billable: false,
+  description:
+    'Link clips so they move and trim together (e.g. a video clip and its split audio), or unlink them so each moves independently. Free. Requires editor-superpowers; update Slates on capability refusal.',
+  input: z.object({
+    projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
+    clipIds: z.array(z.string().min(1)).min(1).describe('Clip IDs to link (at least 2 when link=true) or unlink.'),
+    link: z.boolean().describe('True to link together, false to unlink.'),
+  }).strict(),
+  async run(input, ctx) {
+    await ctx.desktop().requireCapability('editor-superpowers', SUPERPOWERS)
+    return ok(await ctx.desktop().post('/agent/timeline/link-clips', input))
+  },
+}
+
+export const rippleToFrame: Operation<{
+  projectId?: string
+  timelineId?: string
+  frame?: number
+  sec?: number
+  side: 'start' | 'end'
+  trackIds?: string[]
+  anchorId?: string
+  linked?: boolean
+}> = {
+  id: 'slates_ripple_to_frame',
+  billable: false,
+  description:
+    'Ripple-trim the start or end of the clip under a frame (playhead) and close the gap across all unlocked tracks (or named trackIds) in sync, matching the editor Q/W ripple-to-playhead action. Pass frame or sec. Free. Requires editor-superpowers; update Slates on capability refusal.',
+  input: z.object({
+    projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
+    timelineId: z.string().min(1).optional().describe("Defaults to the project's default timeline."),
+    frame: z.number().int().min(0).optional().describe('Timeline frame number (or pass sec).'),
+    sec: z.number().min(0).optional().describe('Timeline timestamp in seconds (or pass frame).'),
+    side: z.enum(['start', 'end']).describe('start removes before the frame; end removes after the frame.'),
+    trackIds: z.array(z.string().min(1)).optional().describe('Limit ripple to these track IDs; omit for all unlocked tracks.'),
+    anchorId: z.string().min(1).optional().describe('Explicit anchor clip ID under the frame.'),
+    linked: z.boolean().optional().describe('Include linked clips on other tracks (default true).'),
+  }).strict().refine((d) => d.frame !== undefined || d.sec !== undefined, { message: 'Pass frame or sec' }),
+  async run(input, ctx) {
+    await ctx.desktop().requireCapability('editor-superpowers', SUPERPOWERS)
+    return ok(await ctx.desktop().post('/agent/timeline/ripple-to-frame', input))
+  },
+}
+
+export const overwriteRange: Operation<{
+  projectId?: string
+  timelineId?: string
+  ranges: Array<{ trackId: string; startFrame: number; endFrame: number }>
+  among?: string[]
+  linked?: boolean
+}> = {
+  id: 'slates_overwrite_range',
+  billable: false,
+  description:
+    'Clear/cut out one or more frame spans across tracks in a single overwrite transaction without shifting later clips (leaving room for B-roll or inserts). Free. Requires editor-superpowers; update Slates on capability refusal.',
+  input: z.object({
+    projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
+    timelineId: z.string().min(1).optional().describe("Defaults to the project's default timeline."),
+    ranges: z.array(z.object({
+      trackId: z.string().min(1),
+      startFrame: z.number().int().min(0),
+      endFrame: z.number().int().min(1),
+    }).strict()).min(1).describe('One or more { trackId, startFrame, endFrame } ranges to overwrite-clear.'),
+    among: z.array(z.string().min(1)).optional().describe('Optional allowlist of clip IDs that may be cut.'),
+    linked: z.boolean().optional().describe('Also clear covered linked sound (default true).'),
+  }).strict(),
+  async run(input, ctx) {
+    await ctx.desktop().requireCapability('editor-superpowers', SUPERPOWERS)
+    return ok(await ctx.desktop().post('/agent/timeline/overwrite-range', input))
+  },
+}
+
+export const placeObjectWipe: Operation<{
+  projectId?: string
+  fromClipId: string
+  toClipId: string
+  maskId: string
+  sourceFirst: number
+}> = {
+  id: 'slates_place_object_wipe',
+  billable: false,
+  description:
+    'Place a detected subject-crossing object wipe transition on a cut (fromClipId → toClipId), automatically performing the candidate roll/ripple trim onto the crossing and adding the object wipe transition in one atomic step. Discover candidates first with slates_get_timeline (objectWipes: true). Free. Requires editor-superpowers; update Slates on capability refusal.',
+  input: z.object({
+    projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
+    fromClipId: z.string().min(1).describe('Outgoing clip ID at the cut.'),
+    toClipId: z.string().min(1).describe('Incoming clip ID at the cut.'),
+    maskId: z.string().min(1).describe('Subject mask ID from the object-wipe candidate.'),
+    sourceFirst: z.number().int().min(0).describe('Starting source frame of the crossing from the object-wipe candidate.'),
+  }).strict(),
+  async run(input, ctx) {
+    await ctx.desktop().requireCapability('editor-superpowers', SUPERPOWERS)
+    return ok(await ctx.desktop().post('/agent/timeline/place-object-wipe', input))
+  },
+}
+
+// ── Motion tracking (routes-motion-track.ts) ─
+
+const MOTION_TRACKING = 'motion tracking'
+const pictureFraction = z.number().min(0).max(1)
+const sourceFrameInput = z.number().int().min(0)
+const motionTimelineInput = {
+  projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
+  timelineId: z.string().min(1).optional().describe("Defaults to the clip's own timeline, or the project's default."),
+}
+
+export const trackMotion: Operation<{
+  projectId?: string
+  timelineId?: string
+  clipId: string
+  mode: 'point' | 'planar'
+  name?: string
+  referenceFrame?: number
+  startFrame?: number
+  endFrame?: number
+  point?: { x: number; y: number }
+  corners?: Array<[number, number]>
+  roiSize?: number
+}> = {
+  id: 'slates_track_motion',
+  billable: false,
+  description:
+    "Track something through a video clip so another clip can be pinned to it (slates_pin_clip_to_track): a point (a thing's place, size and turn) or a plane (the four corners of a flat surface in perspective: a sign, a screen, a phone, a wall). Place it on referenceFrame, which must show it clear and sharp: look at that frame first (slates_extract_video_frame) and give the place exactly. Places are fractions of the source picture, 0,0 its top left and 1,1 its bottom right; frames are the source file's own (slates_get_timeline gives each clip's sourceInFrame and sourceFps). Returns the saved track: frames, meanConfidence (0 to 1) and occludedFrames, where something covered it and its place is carried across. Something with no detail, like a blank wall, is refused. Up to a few minutes for a long clip: if the call times out, slates_list_motion_tracks shows the track once it is saved. Free. Requires motion-tracking; update Slates on capability refusal.",
+  input: z.object({
+    ...motionTimelineInput,
+    clipId: z.string().min(1).describe('The video clip to track in.'),
+    mode: z.enum(['point', 'planar']).describe('point: one thing. planar: a flat surface, for a clip laid on it in perspective.'),
+    name: z.string().min(1).max(80).optional().describe('Default "Point 1", "Plane 1" and so on.'),
+    referenceFrame: sourceFrameInput.optional().describe("Source frame the target is placed on. Default startFrame, or the clip's first frame."),
+    startFrame: sourceFrameInput.optional().describe('First source frame to track. Default the first the clip plays.'),
+    endFrame: sourceFrameInput.optional().describe('Last source frame to track. Default the last the clip plays.'),
+    point: z.object({ x: pictureFraction, y: pictureFraction }).strict().optional().describe('point mode: where the thing is on referenceFrame. Default the middle.'),
+    corners: z.array(z.tuple([pictureFraction, pictureFraction])).length(4).optional().describe('planar mode: the surface on referenceFrame as [x, y] four times: top left, top right, bottom right, bottom left. Default the middle 40%.'),
+    roiSize: z.number().min(0.02).max(1).optional().describe("point mode: the square followed round the point, a share of the picture's shorter side. Make it just cover the thing."),
+  }).strict(),
+  async run(input, ctx) {
+    if (input.mode === 'point' && input.corners) throw new Error('corners places a plane: use mode planar, or give point.')
+    if (input.mode === 'planar' && (input.point || input.roiSize !== undefined)) throw new Error('point and roiSize place a point: use mode point, or give corners.')
+    await ctx.desktop().requireCapability('motion-tracking', MOTION_TRACKING)
+    return ok(await ctx.desktop().post('/agent/timeline/motion-track', input))
+  },
+}
+
+export const listMotionTracks: Operation<{ projectId?: string; timelineId?: string }> = {
+  id: 'slates_list_motion_tracks',
+  billable: false,
+  description:
+    "List a timeline's motion tracks: each one's mode, source clip, source frames, meanConfidence, occludedFrames, its first and last place, and the clips pinned to it. Free. Requires motion-tracking; update Slates on capability refusal.",
+  input: z.object({
+    projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
+    timelineId: z.string().min(1).optional().describe("Defaults to the project's default timeline."),
+  }).strict(),
+  async run(input, ctx) {
+    await ctx.desktop().requireCapability('motion-tracking', MOTION_TRACKING)
+    return ok(await ctx.desktop().get('/agent/timeline/motion-tracks', input))
+  },
+}
+
+export const deleteMotionTrack: Operation<{ projectId?: string; timelineId?: string; trackId: string }> = {
+  id: 'slates_delete_motion_track',
+  billable: false,
+  description:
+    'Delete a motion track. Clips pinned to it stay, let go where their own position puts them (unpinnedClipIds names them). Tracking again is free. Requires motion-tracking; update Slates on capability refusal.',
+  input: z.object({
+    projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
+    timelineId: z.string().min(1).optional().describe("Defaults to the project's default timeline."),
+    trackId: z.string().min(1).describe('From slates_list_motion_tracks.'),
+  }).strict(),
+  async run(input, ctx) {
+    await ctx.desktop().requireCapability('motion-tracking', MOTION_TRACKING)
+    return ok(await ctx.desktop().post('/agent/timeline/delete-motion-track', input))
+  },
+}
+
+export const pinClipToTrack: Operation<{
+  projectId?: string
+  timelineId?: string
+  clipId: string
+  trackId: string | null
+  mode?: 'point' | 'planar'
+  offsetX?: number
+  offsetY?: number
+  scale?: number
+  rotation?: number
+  applyScale?: boolean
+  applyRotation?: boolean
+  behindSubject?: boolean
+  maskId?: string
+}> = {
+  id: 'slates_pin_clip_to_track',
+  billable: false,
+  description:
+    "Pin a clip (text, picture, video or a graphic, on a lane above) to a motion track from slates_track_motion, change its pin, or let it go (trackId null). mode point keeps the clip where it sits beside the target and moves, sizes and turns it with the target; planar lays the clip over the tracked surface in perspective (a screen or sign replacement), ignoring its own position and size. behindSubject draws it behind the tracked clip's subject, so a person passes in front: that clip needs a subject mask (slates_mask_subject). On the track it is already pinned to, fields left out keep their values. Check a few frames with slates_render_timeline_frames. Free. Requires motion-tracking; update Slates on capability refusal.",
+  input: z.object({
+    ...motionTimelineInput,
+    clipId: z.string().min(1).describe('The clip to pin, not the clip the track was made on.'),
+    trackId: z.string().min(1).nullable().describe('From slates_track_motion or slates_list_motion_tracks; null lets the clip go.'),
+    mode: z.enum(['point', 'planar']).optional().describe("Default the track's own. planar needs a planar track."),
+    offsetX: z.number().min(-1).max(1).optional().describe('Moves it right: a fraction of the frame (point) or the plane (planar). Default 0.'),
+    offsetY: z.number().min(-1).max(1).optional().describe('Moves it down, in the same fractions. Default 0.'),
+    scale: z.number().min(0.05).max(10).optional().describe('Its size on the track: 1 is its own size (point) or the whole plane (planar).'),
+    rotation: z.number().min(-360).max(360).optional().describe('Degrees clockwise, on top of the track. Default 0.'),
+    applyScale: z.boolean().optional().describe('point: false keeps its size as the target grows or shrinks. Default true.'),
+    applyRotation: z.boolean().optional().describe('point: false keeps it upright as the target turns. Default true.'),
+    behindSubject: z.boolean().optional().describe("true draws it behind the tracked clip's subject mask; false puts it in front again."),
+    maskId: z.string().min(1).optional().describe('Which subject mask to go behind, when the tracked clip has several.'),
+  }).strict(),
+  async run(input, ctx) {
+    await ctx.desktop().requireCapability('motion-tracking', MOTION_TRACKING)
+    return ok(await ctx.desktop().post('/agent/timeline/pin-to-track', input))
   },
 }
 
@@ -14140,6 +14560,20 @@ export const ALL_OPERATIONS: ReadonlyArray<Operation<unknown>> = [
   removeTimelineTrack as unknown as Operation<unknown>,
   updateTimelineSettings as unknown as Operation<unknown>,
   exportVideo as unknown as Operation<unknown>,
+  renderTimelineFrames as unknown as Operation<unknown>,
+  getAudioAnalysis as unknown as Operation<unknown>,
+  timelineCheckpoint as unknown as Operation<unknown>,
+  listTimelineCheckpoints as unknown as Operation<unknown>,
+  timelineRestore as unknown as Operation<unknown>,
+  muteClips as unknown as Operation<unknown>,
+  linkClips as unknown as Operation<unknown>,
+  rippleToFrame as unknown as Operation<unknown>,
+  overwriteRange as unknown as Operation<unknown>,
+  placeObjectWipe as unknown as Operation<unknown>,
+  trackMotion as unknown as Operation<unknown>,
+  listMotionTracks as unknown as Operation<unknown>,
+  deleteMotionTrack as unknown as Operation<unknown>,
+  pinClipToTrack as unknown as Operation<unknown>,
   exportTimelineXml as unknown as Operation<unknown>,
   revealFile as unknown as Operation<unknown>,
   updateProject as unknown as Operation<unknown>,

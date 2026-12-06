@@ -607,6 +607,8 @@ console.log('agent-surface-lockstep-check')
     ['slates_check_composition', 'POSTs because the composition is the payload; the check writes nothing'],
     ['slates_quote_v2v_passes', 'POSTs because the pass list is the payload. A quote spends nothing and changes no pass.'],
     ['slates_quote_cut_drafts', 'POST carries target resolutions for the cut. A quote spends nothing and changes no media or edits.'],
+    ['slates_render_timeline_frames', 'POSTs because frame/time lists are payload; renders frames in memory and changes no timeline state.'],
+    ['slates_get_audio_analysis', 'POSTs because analysis options and target selectors are payload; reads audio metrics only and writes nothing.'],
   ])
 
   let missing = 0
