@@ -156,6 +156,7 @@ const REQUIRED_CAPABILITIES: Array<[token: string, what: string, fallback?: stri
   ['motion-tracking', 'tracking a point or a plane in a clip and pinning another clip to it'],
   ['adjustment-and-compound', 'adjustment layers over the cut and compound clips'],
   ['motion-effects', 'motion blur and camera shake on a clip'],
+  ['pro-audio', 'voice isolation, and the compressor, limiter, de-esser and stereo pan'],
   ['editor-superpowers', 'WYSIWYG frame capture, audio event analysis, timeline checkpoints, editing parity and post-export verification'],
 ]
 

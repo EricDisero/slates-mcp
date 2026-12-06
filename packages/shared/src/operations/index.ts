@@ -9636,7 +9636,7 @@ const audioEffectList = z
     z
       .object({
         id: z.string().max(64).optional().describe('Kept when sent back; a new effect gets one.'),
-        type: z.enum(['volume', 'eq', 'denoise', 'voice_enhance']).describe("volume: gain in dB (param gainDb, -60 silent to +12). eq: ten bands in this order: a high-pass, a low shelf, six bells, a high shelf, a low-pass; send the ones it plays as bands. An older eq's 'lowpass.frequency' and 'lowpass.q' read as the low-pass at 12 dB. denoise: pushes the noise between words down (amount 0 to 1, floorDb -48 to -12). voice_enhance: a broadcast voice chain, EQ and levelling (amount 0 to 1)."),
+        type: z.enum(['volume', 'eq', 'denoise', 'voice_enhance', 'compressor', 'limiter', 'de_esser', 'pan']).describe("volume: gain in dB (param gainDb, -60 silent to +12). eq: ten bands in this order: a high-pass, a low shelf, six bells, a high shelf, a low-pass; send the ones it plays as bands. An older eq's 'lowpass.frequency' and 'lowpass.q' read as the low-pass at 12 dB. denoise: pushes the noise between words down (amount 0 to 1, floorDb -48 to -12). voice_enhance: a broadcast voice chain, EQ and levelling (amount 0 to 1). compressor: turns loud parts down (threshold -60 to 0 dB, ratio 1 to 20, attack and release in seconds, knee 0 to 40 dB, makeupDb 0 to 24). limiter: no peak passes ceilingDb (-12 to 0); driveDb 0 to 24 pushes into it, release in seconds. de_esser: softens a harsh s (frequency 3000 to 11000 Hz, amount 0 to 1, threshold -45 to 0 dB). pan: pan -1 left to 1 right."),
         bypass: z.boolean().optional(),
         params: z.record(z.number()).optional().describe("Fixed values by parameter name ('gainDb'; an eq's '<band>.<name>', as 'bell3.gain' or 'highpass.slope')."),
         keyframes: z.record(keyframeKeys.max(4000)).optional().describe('Keys by parameter name; a keyed parameter reads its keys instead of its fixed value.'),
@@ -9650,16 +9650,21 @@ const audioEffectList = z
 const usesVoiceCleaners = (effects: z.infer<typeof audioEffectList> | null | undefined): boolean =>
   (effects ?? []).some((e) => e.type === 'denoise' || e.type === 'voice_enhance')
 
+/** True when an effect list holds the dynamics or the pan, which an older desktop refuses. */
+const usesProAudio = (effects: z.infer<typeof audioEffectList> | null | undefined): boolean =>
+  (effects ?? []).some((e) => e.type === 'compressor' || e.type === 'limiter' || e.type === 'de_esser' || e.type === 'pan')
+
 /** True when an effect list uses the ten-band EQ: a band list, or a parameter an older desktop does not know. */
 function usesEqBands(effects: z.infer<typeof audioEffectList> | null | undefined): boolean {
   const legacy = new Set(['lowpass.frequency', 'lowpass.q'])
   return (effects ?? []).some((e) => e.type === 'eq' && (e.bands !== undefined
     || [...Object.keys(e.params ?? {}), ...Object.keys(e.keyframes ?? {})].some((name) => !legacy.has(name))))
 }
-/** An older desktop refuses every eq band but the low-pass; ask first, so the refusal names the update. */
-async function requireEqBands(desktop: ReturnType<OperationContext['desktop']>, effects: z.infer<typeof audioEffectList> | null | undefined): Promise<void> {
+/** An older desktop refuses the effects it does not know, and every eq band but the low-pass; ask first, so the refusal names the update. */
+async function requireEffects(desktop: ReturnType<OperationContext['desktop']>, effects: z.infer<typeof audioEffectList> | null | undefined): Promise<void> {
   if (usesEqBands(effects)) await desktop.requireCapability('eq-bands', 'the ten-band EQ')
   if (usesVoiceCleaners(effects)) await desktop.requireCapability('audio-suite', 'denoise and voice enhance')
+  if (usesProAudio(effects)) await desktop.requireCapability('pro-audio', PRO_AUDIO)
 }
 
 /** A clip's panel (slate's `src/shared/clipPanel.ts`): lengths in fractions of the frame's height. */
@@ -9777,7 +9782,7 @@ export const updateClip: Operation<{
     if (input.speed !== undefined && input.speedRamp !== undefined) throw new Error('Send speed (one speed) or speedRamp (keyed), not both.')
     if (input.effects !== undefined || input.speedRamp !== undefined || input.speedSound !== undefined) {
       await desktop.requireCapability('audio-effects', 'audio effects and speed ramps')
-      await requireEqBands(desktop, input.effects)
+      await requireEffects(desktop, input.effects)
       await requireKeysBetweenFrames(desktop, input.speedRamp, input.effects)
     }
     // An empty look would clear the clip's look without saying so; null is how to ask for that.
@@ -10113,6 +10118,7 @@ export const updateOverlayClip: Operation<{
 }
 
 const MOTION_EFFECTS = 'motion blur and camera shake'
+const PRO_AUDIO = 'voice isolation, the compressor, limiter, de-esser and stereo pan'
 
 const KEYFRAME_PROPERTY_IDS = ['positionX', 'positionY', 'scale', 'rotation', 'opacity', 'cropLeft', 'cropTop', 'cropRight', 'cropBottom', 'focusX', 'focusY', 'zoom',
   'saturation', 'grain', 'exposure', 'contrast', 'temperature', 'tint', 'highlights', 'shadows',
@@ -10377,7 +10383,7 @@ export const updateTimelineTrack: Operation<{
     const desktop = ctx.desktop()
     await desktop.requireCapability('timeline-tracks', 'timeline tracks + audio mixing')
     if (input.effects !== undefined) await desktop.requireCapability('audio-effects', 'audio effects on a lane')
-    await requireEqBands(desktop, input.effects)
+    await requireEffects(desktop, input.effects)
     await requireKeysBetweenFrames(desktop, input.effects)
     if (input.above !== undefined && input.below !== undefined) throw new Error('Send above or below, not both.')
     if (input.above !== undefined || input.below !== undefined) await desktop.requireCapability('clip-panels', 'placing a lane among the others')
@@ -10426,7 +10432,7 @@ export const updateTimelineSettings: Operation<{
     const desktop = ctx.desktop()
     await desktop.requireCapability('timeline-tracks', 'timeline tracks + audio mixing')
     if (input.effects !== undefined) await desktop.requireCapability('audio-effects', 'audio effects on the master')
-    await requireEqBands(desktop, input.effects)
+    await requireEffects(desktop, input.effects)
     await requireKeysBetweenFrames(desktop, input.effects)
     if (input.audioBitrate !== undefined) await requireSoundPrecision(desktop)
     await requireNamedCut(desktop, input.timelineId)
@@ -11118,6 +11124,32 @@ export const setCameraShake: Operation<{
     if (input.syncTo && input.hits) throw new Error('Send hits or syncTo, not both')
     await ctx.desktop().requireCapability('motion-effects', MOTION_EFFECTS)
     return ok(await ctx.desktop().post('/agent/timeline/set-camera-shake', input))
+  },
+}
+
+// ── Voice isolation (routes-audio-pro.ts) ─
+
+const VOICE_ENGINE_IDS = ['auto', 'neural', 'neural-light', 'spectral'] as const
+
+export const isolateVoice: Operation<{
+  projectId?: string; timelineId?: string; clipId: string; enabled?: boolean; amount?: number; engine?: (typeof VOICE_ENGINE_IDS)[number]; clear?: boolean
+}> = {
+  id: 'slates_isolate_voice',
+  billable: false,
+  description:
+    "Isolate the voice in a clip: lift the speech out of traffic, wind, a crowd, a fan or a noisy room, as the Inspector's Isolate voice does. It runs on this machine, on the whole source file (a few seconds a minute of sound), and the original file is untouched; the cut and the export then play the isolated voice mixed with the clip's own sound by amount, before the clip's effects. Asking again for the same file runs nothing, so call again to change amount, or if a long one timed out. A picture whose sound is its own clip answers with that clip. Stronger than the denoise effect, which only quietens the gaps between words. Returns the clip, engineUsed, cachePath and noiseReductionDb, how far the noise dropped. Free. Requires pro-audio; update Slates on capability refusal.",
+  input: z.object({
+    projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
+    timelineId: z.string().min(1).optional().describe("Defaults to the clip's own timeline."),
+    clipId: z.string().min(1).describe('A clip with sound (slates_get_timeline).'),
+    enabled: z.boolean().optional().describe('false plays the clip\'s own sound and keeps the setting. Default true.'),
+    amount: z.number().min(0).max(1).optional().describe('How much of the isolated voice plays; lower lets some of the room back in. Default 0.85.'),
+    engine: z.enum(VOICE_ENGINE_IDS).optional().describe('auto (default) takes the best this machine has. neural is the best and neural-light a lighter one, each downloading a small model once; spectral needs no download.'),
+    clear: z.boolean().optional().describe('true takes voice isolation off the clip.'),
+  }).strict(),
+  async run(input, ctx) {
+    await ctx.desktop().requireCapability('pro-audio', PRO_AUDIO)
+    return ok(await ctx.desktop().post('/agent/timeline/isolate-voice', input))
   },
 }
 
@@ -14776,6 +14808,7 @@ export const ALL_OPERATIONS: ReadonlyArray<Operation<unknown>> = [
   decomposeCompoundClip as unknown as Operation<unknown>,
   setMotionBlur as unknown as Operation<unknown>,
   setCameraShake as unknown as Operation<unknown>,
+  isolateVoice as unknown as Operation<unknown>,
   exportTimelineXml as unknown as Operation<unknown>,
   revealFile as unknown as Operation<unknown>,
   updateProject as unknown as Operation<unknown>,
