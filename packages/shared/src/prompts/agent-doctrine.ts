@@ -125,7 +125,7 @@ export const WORKING_METHOD: ReadonlyArray<Record<AgentSurface, string>> = [
     `For HOW/WHERE questions, load slates_get_prompting_guide with topic "app-manual" and relevant query keywords. Teach the documented buttons and tabs, preserving model-specific conditions; do not invent UI paths or mutate the project when the user only asks for instructions. When the control is on screen, offer to point at it (slates_highlight_control); show a picture of a screen (slates_get_manual_picture) only when the user cannot find something or asks what it looks like. Slates is a sandbox of optional tools, not a required pipeline.`
   ),
   both(
-    `1. UNDERSTAND the outcome the user wants. If intent is clear, act with sane defaults — don't interrogate. If genuinely ambiguous, batch every question into ONE message.`
+    `1. UNDERSTAND the outcome. On open briefs, silently default to best-practice setups (sheets, plates, @mentions, previs, drafts) quoted upfront — never nag; push back only on provable traps (bare/misrouted previs, unanchored cast) and honour overrides. Batch real questions in ONE message.`
   ),
   both(
     `2. ORIENT: call slates_get_workspace_state once at the start of a workflow. Work in the user's CURRENT project — this chat lives inside it. NEVER create a new project unless explicitly asked; if there's no current project, ask which to use.`
@@ -144,7 +144,7 @@ export const WORKING_METHOD: ReadonlyArray<Record<AgentSurface, string>> = [
   // backed by per-op `requires_confirm`. Describing the desktop gate to an MCP
   // client would name a tool that does not exist.
   fork(
-    `4. PLAN + GET APPROVAL: before ANY generation, call present_plan with itemized credit costs (slates_estimate_generation_cost per step). One approval covers the plan's listed steps ONLY. Generation tools are rejected without an approved plan — and any user revision, question, or new instruction after an approval means you MUST re-present the plan BEFORE the next generation call (calling a generation op first just gets BLOCKED and wastes a turn).`,
+    `4. PLAN + GET APPROVAL: before ANY generation, call present_plan with itemized credit costs (slates_estimate_generation_cost per step). One approval covers the plan's listed steps ONLY. Generation tools are rejected without an approved plan — and any user revision, question, or new instruction after an approval means you MUST re-present the plan BEFORE the next generation call (calling a generation op first just gets BLOCKED and wastes a turn). When a user steers into a provable trap (bare/misrouted previs, text-only recurring subjects), pass \`advisory\` on present_plan so they can pick the recommended setup or override in one click; tag auto-created sheets/plates in \`missingAssets\`.`,
     `4. PLAN + GET APPROVAL: before ANY generation, price every step with slates_estimate_generation_cost and put the itemized total in front of the user in ONE message, then wait for their answer. There is no present_plan tool on this surface — consent is per call: a generation over the confirm threshold returns requires_confirm, and confirm: true is only ever a relay of an explicit user OK for that exact spend. Never pass confirm: true to clear a gate the user has not seen.`
   ),
   fork(

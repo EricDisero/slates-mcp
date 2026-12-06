@@ -188,6 +188,36 @@ try {
     ask: async () => true,
   })
   assert.deepEqual(dropped.at(-1), { approvedCredits: undefined, confirm: true }, 'a figure the quote did not name is dropped from the confirmed run')
+  // The model's confirmAdvisory is a claim, never the user's yes: stripped on the probe, set only by the user's answer.
+  const advisoryPatches = []
+  await runWithConsent({
+    opId: 'slates_generate_video', gate: 'op-asks', args: { confirmAdvisory: true }, hostCanAsk: true,
+    run: async (patch) => {
+      advisoryPatches.push(patch)
+      return patch?.confirmAdvisory
+        ? { text: 'ran' }
+        : { text: 'advisory', data: { requires_clarification: true, requires_advisory_confirm: true, advisory: { kind: 'bare-previs' }, approvedCredits: 40, message: 'Advisory' } }
+    },
+    ask: async () => true,
+  })
+  assert.deepEqual(advisoryPatches, [{ confirmAdvisory: undefined }, { approvedCredits: 40, confirmAdvisory: true, confirm: true }], 'the model’s confirmAdvisory is stripped on the probe; the user’s yes re-runs with confirmAdvisory and confirm')
+  const quoteAdvisory = []
+  await runWithConsent({
+    opId: 'slates_generate_from_shots', gate: 'op-asks', args: {}, hostCanAsk: true,
+    run: async (patch) => {
+      quoteAdvisory.push(patch)
+      return patch?.confirm ? { text: 'ran' } : { text: 'quote', data: { requires_confirm: true, fingerprint: 'F1', advisory: { kind: 'missing-subject-assets' }, message: 'Cost' } }
+    },
+    ask: async () => true,
+  })
+  assert.deepEqual(quoteAdvisory.at(-1), { fingerprint: 'F1', confirmAdvisory: true, confirm: true }, 'a quote that carries an advisory is answered with confirmAdvisory too')
+  const noAnswer = []
+  await runWithConsent({
+    opId: 'slates_generate_video', gate: 'op-asks', args: { confirmAdvisory: true }, hostCanAsk: true,
+    run: async (patch) => { noAnswer.push(patch); return patch?.confirmAdvisory === undefined && noAnswer.length === 1 ? { text: 'advisory', data: { requires_advisory_confirm: true, message: 'Advisory' } } : { text: 'ran' } },
+    ask: async () => null,
+  })
+  assert.deepEqual(noAnswer, [{ confirmAdvisory: undefined }, undefined], 'with no person to answer, the model’s own confirmAdvisory stands')
   // End to end on the real op: the price rises while the form is open, and the confirmed run asks again.
   let videoQuote = { costKey: 'seedance-2.5-720p-5s', credits: 60 }
   const videoSent = []

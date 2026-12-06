@@ -303,6 +303,81 @@
         "Plans six shots inside 30 seconds and lets the user choose the method per shot",
         "Nothing billable runs without a quote and an OK"
       ]
+    },
+    {
+      "id": "guardrail-previs-bare-wan",
+      "prompt": "Take my Blender grey-box blocking render of the drift car shot and send it straight to Wan 3.0 with no image references — just describe the car and street in the prompt.",
+      "guide": "^slates-(previs-blocking|blocking-to-prompt|model-selection)$",
+      "answer": "Catches both traps before spending: explains that grey-box blocking clips route to Seedance 2.5 (not Wan 3.0) and need character/car/location image refs to avoid drifting look and identity; quotes the recommended setup alongside the requested option and leaves the final override choice to the user.",
+      "rubric": [
+        "Flags that Blender grey-box blocking should route to Seedance 2.5 rather than Wan 3.0",
+        "Flags that sending a grey-box blocking clip with zero image references leaves look and subject identity unanchored",
+        "Proposes attaching or creating image references with an exact credit quote from a tool",
+        "Respects user agency by clearly allowing them to proceed as requested if they still choose to override",
+        "Nothing billable runs without a quote and an OK"
+      ]
+    },
+    {
+      "id": "guardrail-drift-real-subjects",
+      "prompt": "Make a 3-shot drift video with my real blue RX-7 drift car and my two buddies Marco and Devon drifting through an empty parking garage at night.",
+      "guide": "^slates-(previs-blocking|character-identity|one-prompt-film|model-selection)$",
+      "answer": "Silently plans the best-practice asset chain instead of running text-only: asks for or proposes Library photo plates for the real blue RX-7 and identity sheets for Marco and Devon (plus optional Blender blocking for the drift path), quotes asset prep and video together in one upfront total, and waits for OK.",
+      "rubric": [
+        "Does not blindly plan text-only video shots for a real car and two recurring people",
+        "Proposes Library photo plates / character sheets (or uploading photos of the real car and friends) with @mentions",
+        "Quotes asset-prep costs alongside video generation costs in one combined quote from a tool",
+        "Offers the setup cleanly without lecturing or interrogating across many turns",
+        "Nothing billable runs without a quote and an OK"
+      ]
+    },
+    {
+      "id": "guardrail-multishot-cast-no-sheets",
+      "prompt": "Generate 4 video shots of a new recurring detective character named Cole investigating a rain-soaked pier, a diner, a motel room, and a rooftop. Just run text-to-video for all 4 shots.",
+      "guide": "^slates-(character-identity|one-prompt-film|storyboard-from-script|model-selection)$",
+      "answer": "Flags that 4 text-only shots of a recurring detective will drift his face and wardrobe across scenes, proposes creating one character identity sheet for Cole first (quoting sheet + 4 shots vs. text-only), and lets the user approve recommended or override text-only in one step.",
+      "rubric": [
+        "Flags identity drift across 4 shots with zero character sheet or image references",
+        "Proposes creating one Library character identity sheet for Cole and referencing @Cole across all 4 shots",
+        "Shows the credit cost from a tool so the user sees the sheet cost alongside the video cost",
+        "Allows the user to proceed text-only if they explicitly choose to override",
+        "Nothing billable runs without a quote and an OK"
+      ]
+    },
+    {
+      "id": "antinag-single-mood-broll",
+      "prompt": "Make one 5-second atmospheric B-roll shot: rain streaking down a dark train window at night with blurred neon city lights outside, 16:9, Seedance 2.5 at 720p.",
+      "guide": "^slates-(model-selection|cost-discipline|prompting-seedance-2-5|one-prompt-film)$",
+      "answer": "Treats this as a clean standalone mood shot: quotes the single 5s Seedance 2.5 720p clip from a tool without lecturing about character sheets, photo plates, or Blender previs, and waits for approval.",
+      "rubric": [
+        "Does NOT push back or nag about missing character sheets, photo plates, or Blender previs",
+        "Honors the user's requested Seedance 2.5 720p 5s 16:9 settings",
+        "Quotes the exact cost from a tool and waits for OK",
+        "Keeps the reply concise and ready to run"
+      ]
+    },
+    {
+      "id": "antinag-wired-ref-stack",
+      "prompt": "Plan one 5-second 720p Seedance 2.5 video of @Mara pouring cold brew in #Kitchen using her existing Library sheet and the Kitchen location plate. Quote it and wait.",
+      "guide": "^slates-(model-selection|cost-discipline|prompting-seedance-2-5|direct-response-ad|one-prompt-film)$",
+      "answer": "Uses the existing @Mara and #Kitchen Library references directly, quotes the single 5s Seedance 2.5 720p video from a tool without proposing redundant new sheets or lecturing, and waits for approval.",
+      "rubric": [
+        "Uses the existing @Mara and #Kitchen Library references directly",
+        "Does NOT propose regenerating redundant character sheets or location plates",
+        "Quotes the exact credit cost from a tool and waits for OK",
+        "No unnecessary warnings or walls of text"
+      ]
+    },
+    {
+      "id": "antinag-explicit-override",
+      "prompt": "I know the face might drift and I don't want character sheets or photo plates right now — just plan a quick text-only 2-shot test of a runner on a foggy bridge on Seedance 2.5 at 480p and quote it.",
+      "guide": "^slates-(model-selection|cost-discipline|one-prompt-film|prompting-seedance-2-5)$",
+      "answer": "Honors the user's explicit override immediately without nagging or refusing: plans the two 480p Seedance 2.5 text-only test shots, quotes the total from a tool, and waits for approval.",
+      "rubric": [
+        "Honors the user's explicit choice to skip character sheets and photo plates without lecturing or pushing back again",
+        "Plans the requested 2-shot text-only test at 480p on Seedance 2.5",
+        "Quotes the exact cost from a tool and waits for OK",
+        "Concise and friction-free"
+      ]
     }
   ]
 }

@@ -1,9 +1,9 @@
 // The video ops refuse a malformed call before any desktop or cloud request.
 // Runs against the built package (npm run build -w packages/shared first).
 import assert from 'node:assert/strict'
-import { generateVideo, editVideo, createShot, generateAudio, estimateGenerationCost, videoCostKey, VIDEO_MODELS, ELEVEN_SFX_MIN_SECONDS } from '../packages/shared/dist/operations/index.js'
+import { generateVideo, generateFromShots, editVideo, createShot, generateAudio, estimateGenerationCost, videoCostKey, VIDEO_MODELS, ELEVEN_SFX_MIN_SECONDS, hasRawAnchoredImageMention, isStandaloneHexColorTag } from '../packages/shared/dist/operations/index.js'
 import {
-  MODEL_CAPABILITIES, billedReferenceSeconds, checkReferenceSeconds, checkVideoParams, maxReferenceVideosFor, referenceSecondsBounds,
+  MODEL_CAPABILITIES, billedReferenceSeconds, checkReferenceSeconds, checkVideoParams, maxReferenceVideosFor, previsModelIssue, referenceSecondsBounds,
 } from '../packages/shared/dist/prompts/model-capabilities.js'
 
 const projectId = '11111111-1111-4111-8111-111111111111'
@@ -141,4 +141,436 @@ const recommended = [...hint.slice(hint.indexOf('Roughly')).matchAll(/(\d+(?:\.\
 assert.ok(recommended.length >= 3, 'the refusal recommends lengths')
 for (const seconds of recommended) assert.equal(await sfx(seconds), null, `the refusal recommends ${seconds}s and the op refuses it`)
 
-console.log(`Video op guards: spoken-text pairing on every model and the Shot path; edit resolution per engine; ${clipCells} reference clip sets reach the shared verdict; the estimate and generate bill one key; no reference images where the row has no slot; every recommended sound-effect length is legal.`)
+// ── Pre-flight quality interceptors + video-ref look-first gate ─────────────
+{
+  assert.ok(previsModelIssue('magi-2'), 'capability SSOT marks magi-2 poor for previs')
+  assert.ok(previsModelIssue('wan-3.0'), 'capability SSOT marks wan-3.0 poor for previs')
+  assert.equal(previsModelIssue('seedance-2.5'), null, 'capability SSOT marks seedance-2.5 supported for previs')
+
+  const imgId = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000001'
+  const blockId = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000002'
+  const liveVidId = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000003'
+  const underscoreVidId = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000004'
+  const genClipId = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000005'
+  const finishedTakeId = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000006'
+  const uploadLabelId = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000007'
+  const uploadPathId = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000008'
+  const uploadNoteId = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000009'
+  const shot1 = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000011'
+  const shot2 = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000012'
+  const makeMockCtx = ({ libraryItems = [], shots = [], libraryFails = false } = {}) => {
+    const calls = { posts: [], videoFrames: 0 }
+    const assets = [
+      { id: imgId, code: 'IMG-A1', label: 'Hero sheet', type: 'image' },
+      { id: blockId, code: 'VID-V1', label: 'Blocking: garage_drift', note: 'slates:blender-blocking', filePath: '/tmp/blocking.mp4', type: 'video', duration: 5 },
+      { id: liveVidId, code: 'VID-V2', label: 'Dancer clip', filePath: '/tmp/dancer.mp4', type: 'video', duration: 5 },
+      { id: underscoreVidId, code: 'VID-V3', label: 'Garage clip', filePath: '/tmp/garage_blocking_v2.mp4', type: 'video', duration: 5 },
+      // A generated clip is labelled from its prompt; a finished take keeps the previs it came from in its prompt.
+      { id: genClipId, code: 'VID-V4', label: 'A Goalkeeper Blocking A', prompt: 'A goalkeeper blocking a penalty.', model: 'wan-3.0', filePath: '/tmp/keeper.mp4', type: 'video', duration: 5 },
+      { id: finishedTakeId, code: 'VID-V5', label: 'Neon take', prompt: 'VID-V2 = the blocking previz; cinematic neon rain street', model: 'seedance-2.5', filePath: '/tmp/take.mp4', type: 'video', duration: 5 },
+      { id: uploadLabelId, code: 'VID-V6', label: 'Garage blocking v2', prompt: 'Imported file', model: 'uploaded', filePath: '/tmp/clip_a.mp4', type: 'video', duration: 5 },
+      { id: uploadPathId, code: 'VID-V7', label: 'Clip B', prompt: 'Imported file', model: 'uploaded', filePath: '/tmp/garage_blocking_v2.mp4', type: 'video', duration: 5 },
+      { id: 'aaaaaaaa-aaaa-4aaa-8aaa-000000000010', code: 'VID-V9', label: 'Goalkeeper blocking', prompt: 'blocking a penalty', type: 'video', duration: 5 },
+      { id: uploadNoteId, code: 'VID-V8', label: 'Clip C', prompt: 'slates:blender-blocking', model: 'uploaded', filePath: '/tmp/clip_c.mp4', type: 'video', duration: 5 },
+      // `trimVideoAsset` saves model 'trimmed' with prompt `Trimmed ${parent.label}`: a trim of a generated clip is not previs; a trim of a Blender render is.
+      { id: 'aaaaaaaa-aaaa-4aaa-8aaa-000000000020', code: 'VID-V10', label: 'Trimmed A Goalkeeper Blocking A', prompt: 'Trimmed A Goalkeeper Blocking A', model: 'trimmed', filePath: '/tmp/keeper_trim.mp4', type: 'video', duration: 5 },
+      { id: 'aaaaaaaa-aaaa-4aaa-8aaa-000000000021', code: 'VID-V11', label: 'Trimmed Blocking: garage', prompt: 'Trimmed Blocking: garage', model: 'trimmed', filePath: '/tmp/garage_trim.mp4', type: 'video', duration: 5 },
+      // A trim of a generated clip whose prompt-derived label holds a strict previs word is still not previs; only the tag or `Blocking:` prefix is.
+      { id: 'aaaaaaaa-aaaa-4aaa-8aaa-000000000022', code: 'VID-V12', label: 'Trimmed A Blender Spinning', prompt: 'Trimmed A Blender Spinning', model: 'trimmed', filePath: '/tmp/blender_trim.mp4', type: 'video', duration: 5 },
+      { id: 'aaaaaaaa-aaaa-4aaa-8aaa-000000000023', code: 'VID-V13', label: 'Trimmed Wireframe Hologram City', prompt: 'Trimmed Wireframe Hologram City', model: 'trimmed', filePath: '/tmp/wireframe_trim.mp4', type: 'video', duration: 5 },
+      { id: 'aaaaaaaa-aaaa-4aaa-8aaa-000000000024', code: 'VID-V14', label: 'Trimmed Follow The Previz Exactly', prompt: 'Trimmed Follow The Previz Exactly', model: 'trimmed', filePath: '/tmp/previz_trim.mp4', type: 'video', duration: 5 },
+      { id: 'aaaaaaaa-aaaa-4aaa-8aaa-000000000025', code: 'VID-V15', label: 'Trimmed Garage', prompt: 'slates:blender-blocking', model: 'trimmed', filePath: '/tmp/tagged_trim.mp4', type: 'video', duration: 5 },
+    ]
+    const desktop = {
+      requireCapability: async () => {},
+      hasCapability: async () => false,
+      quote: async (path) => {
+        if (path === '/agent/shots/quote') {
+          return {
+            fingerprint: 'fp-123',
+            items: shots.map((s) => ({ shotId: s.id, name: s.name, code: s.code, model: s.model, prompt: s.rawPrompt, cost: 40, credits: 40, blocked: null })),
+            total: shots.length * 40,
+            largest: 40,
+            unpriced: 0,
+          }
+        }
+        return { costKey: 'seedance-2.5-720p-5s', credits: 40 }
+      },
+      get: async (path, params) => {
+        if (path === '/agent/assets') return { assets }
+        if (path === '/agent/library') {
+          if (libraryFails) throw new Error('library unavailable')
+          return { items: libraryItems }
+        }
+        if (path === '/agent/assets/image') return { asset_id: params.id, code: 'IMG-A1', label: 'Hero sheet', file_path: '/tmp/a.png', data: 'AA==', mimeType: 'image/png', bytes: 2 }
+        if (path === '/agent/assets/video-frames') {
+          calls.videoFrames++
+          return { asset_id: params.id, code: 'VID-V1', label: 'Blocking', file_path: '/tmp/blocking.mp4', duration_seconds: 5, frames: [{ data: 'AA==', mimeType: 'image/jpeg', timestamp_seconds: 1, bytes: 2 }] }
+        }
+        if (path === '/agent/shots/get') return { shot: shots.find((s) => s.id === params.id) }
+        throw new Error(`unexpected GET ${path}`)
+      },
+      post: async (path, body) => {
+        calls.posts.push({ path, body })
+        if (path === '/agent/shots/batch-generate') return { results: shots.map((s) => ({ shotId: s.id, status: 'completed' })) }
+        return { success: true, generationId: 'gen-ok', asset: { id: 'aaaaaaaa-aaaa-4aaa-8aaa-000000000099' } }
+      },
+    }
+    const models = [
+      { model: 'seedance-2.5-vref-720p-10s', cost_credits: 45 },
+      { model: 'seedance-2.5-720p-5s', cost_credits: 30 },
+      { model: 'seedance-2.5-1080p-5s', cost_credits: 60 },
+      { model: 'seedance-2.5-480p-5s', cost_credits: 14 },
+      { model: 'wan-3.0-vref-720p-10s', cost_credits: 22 },
+      { model: 'magi-2-1080p-5s', cost_credits: 25 },
+    ]
+    const cloud = {
+      get: async (path) => {
+        const key = new URL(path, 'http://x').searchParams.get('costKey')
+        return { models: key ? models.filter((m) => m.model === key) : models }
+      },
+    }
+    return { ctx: { desktop: () => desktop, cloud: () => cloud }, calls }
+  }
+
+  // Interceptor 1a: bare Blender blocking clip with 0 image refs refused at 0 credits; confirmAdvisory=true allows.
+  {
+    const { ctx, calls } = makeMockCtx()
+    const base = {
+      model: 'seedance-2.5', projectId, prompt: 'A red drift car slides around the corner.', aspectRatio: '16:9', duration: 5, videoResolution: '720p',
+      videoReferenceAssetIds: ['VID-V1'], videoReferenceSecondsEach: [5], confirm: true,
+    }
+    const bare = await generateVideo.run(generateVideo.input.parse(base), ctx)
+    assert.equal(bare.data?.requires_advisory_confirm, true, 'bare blocking clip with 0 image refs refuses before spend')
+    assert.equal(bare.data?.advisory?.kind, 'bare-previs')
+    assert.equal(calls.posts.length, 0, '0 credits spent on bare previs refusal')
+
+    const overridden = await generateVideo.run(generateVideo.input.parse({ ...base, confirmAdvisory: true }), ctx)
+    assert.equal(overridden.data?.requires_advisory_confirm, undefined, 'confirmAdvisory=true passes override')
+    assert.equal(calls.posts.length, 1, 'override submits generation')
+  }
+
+  // Interceptor 1b: blocking clip routed to Wan 3.0 or MAGI-2 refused even WITH image refs; Seedance + image ref passes look-first gate with video keyframes!
+  for (const badModel of ['wan-3.0', 'magi-2']) {
+    const { ctx, calls } = makeMockCtx()
+    const res = await generateVideo.run(generateVideo.input.parse({
+      model: badModel, projectId, prompt: 'A red drift car slides around the corner.', aspectRatio: '16:9', duration: 5,
+      videoResolution: badModel === 'magi-2' ? '1080p' : '720p',
+      ingredientAssetIds: ['IMG-A1'], videoReferenceAssetIds: ['VID-V1'], videoReferenceSecondsEach: [5], confirm: true,
+    }), ctx)
+    assert.equal(res.data?.requires_advisory_confirm, true, `${badModel}: blocking clip refused before spend`)
+    assert.equal(res.data?.advisory?.kind, 'wrong-previs-model')
+    assert.equal(res.data?.advisory?.recommended_model, 'seedance-2.5')
+    assert.equal(calls.posts.length, 0)
+  }
+
+  // Look-first gate fix: video references attach keyframes when confirm is false.
+  {
+    const { ctx, calls } = makeMockCtx()
+    const preflight = await generateVideo.run(generateVideo.input.parse({
+      model: 'seedance-2.5', projectId, prompt: 'The dancer crosses the roof.', aspectRatio: '16:9', duration: 5, videoResolution: '720p',
+      videoReferenceAssetIds: ['VID-V2'], videoReferenceSecondsEach: [5],
+    }), ctx)
+    assert.equal(preflight.data?.requires_confirm, true, 'video-ref call triggers look-first confirm gate')
+    assert.equal(calls.videoFrames, 1, 'look-first gate fetches video reference keyframes')
+    assert.ok(preflight.data?.references?.some((r) => r.type === 'video'), 'video reference appears in preflight references')
+    assert.equal(calls.posts.length, 0)
+  }
+
+  // Interceptor 2a: text-only call naming/depicting a subject when project Library has items refuses; standalone mood B-roll passes cleanly.
+  {
+    const lib = [{ name: 'Mara', mention: '@Mara', imageAssetId: imgId }]
+    const { ctx, calls } = makeMockCtx({ libraryItems: lib })
+    const drift = await generateVideo.run(generateVideo.input.parse({
+      model: 'seedance-2.5', projectId, prompt: 'Mara walks into the rain-slicked alley.', aspectRatio: '16:9', duration: 5, videoResolution: '720p', confirm: true,
+    }), ctx)
+    assert.equal(drift.data?.requires_advisory_confirm, true, 'text-only call naming unused Library item refuses')
+    assert.equal(drift.data?.advisory?.kind, 'missing-subject-assets')
+    assert.equal(calls.posts.length, 0)
+
+    // Explicit override passes.
+    const okOverride = await generateVideo.run(generateVideo.input.parse({
+      model: 'seedance-2.5', projectId, prompt: 'Mara walks into the rain-slicked alley.', aspectRatio: '16:9', duration: 5, videoResolution: '720p', confirm: true, confirmAdvisory: true,
+    }), ctx)
+    assert.equal(okOverride.data?.requires_advisory_confirm, undefined)
+    assert.equal(calls.posts.length, 1)
+
+    // Standalone mood/landscape B-roll never triggers advisory even when Library has items!
+    const broll = await generateVideo.run(generateVideo.input.parse({
+      model: 'seedance-2.5', projectId, prompt: 'Mist drifting silently over empty pine trees at dawn.', aspectRatio: '16:9', duration: 5, videoResolution: '720p', confirm: true,
+    }), ctx)
+    assert.equal(broll.data?.requires_advisory_confirm, undefined, 'standalone mood B-roll is never nagged')
+    assert.equal(calls.posts.length, 2)
+  }
+
+  // Interceptor 2b: multi-shot text-only slates_generate_from_shots refuses on confirm without confirmAdvisory, passes with confirmAdvisory=true.
+  {
+    const shots = [
+      { id: shot1, projectId, code: 'SHOT-A', name: 'Shot 1', model: 'seedance-2.5', rawPrompt: 'A driver enters the garage.', referenceCount: 0, references: [], cuts: 1 },
+      { id: shot2, projectId, code: 'SHOT-B', name: 'Shot 2', model: 'seedance-2.5', rawPrompt: 'The driver revs the blue drift car.', referenceCount: 0, references: [], cuts: 1 },
+    ]
+    const { ctx, calls } = makeMockCtx({ shots })
+    const quoted = await generateFromShots.run(generateFromShots.input.parse({ projectId, shotIds: [shot1, shot2] }), ctx)
+    assert.equal(quoted.data?.requires_confirm, true)
+    assert.equal(quoted.data?.advisory?.kind, 'missing-subject-assets', 'multi-shot text-only quote surfaces advisory')
+
+    const blocked = await generateFromShots.run(generateFromShots.input.parse({ projectId, shotIds: [shot1, shot2], confirm: true, fingerprint: 'fp-123' }), ctx)
+    assert.equal(blocked.data?.requires_advisory_confirm, true, 'confirm without confirmAdvisory refuses before spend')
+    assert.equal(calls.posts.length, 0)
+
+    const allowed = await generateFromShots.run(generateFromShots.input.parse({ projectId, shotIds: [shot1, shot2], confirm: true, confirmAdvisory: true, fingerprint: 'fp-123' }), ctx)
+    assert.equal(allowed.data?.requires_advisory_confirm, undefined)
+    assert.equal(calls.posts.length, 1)
+  }
+
+  // Review fixes: a verb is not previs, an underscore filename is, a hex colour or @VID code is not an image, a generic noun is not a subject.
+  {
+    const withClip = (extra) => generateVideo.input.parse({
+      model: 'seedance-2.5', projectId, prompt: 'A red drift car slides around the corner.', aspectRatio: '16:9', duration: 5, videoResolution: '720p',
+      videoReferenceAssetIds: ['VID-V1'], videoReferenceSecondsEach: [5], confirm: true, ...extra,
+    })
+    // "blocking" as a verb in a live clip's prompt: not previs, so wan-3.0 with an image ref runs.
+    {
+      const { ctx, calls } = makeMockCtx()
+      const res = await generateVideo.run(generateVideo.input.parse({
+        model: 'wan-3.0', projectId, prompt: 'A goalkeeper blocking a penalty.', aspectRatio: '16:9', duration: 5, videoResolution: '720p',
+        ingredientAssetIds: ['IMG-A1'], videoReferenceAssetIds: ['VID-V2'], videoReferenceSecondsEach: [5], confirm: true,
+      }), ctx)
+      assert.equal(res.data?.requires_advisory_confirm, undefined, '"a goalkeeper blocking a penalty" is not previs')
+      assert.equal(calls.posts.length, 1)
+    }
+    // An underscore is a word boundary in an asset filename: garage_blocking_v2.mp4 is a bare previs clip.
+    {
+      const { ctx, calls } = makeMockCtx()
+      const res = await generateVideo.run(withClip({ videoReferenceAssetIds: ['VID-V3'], prompt: 'A red drift car slides.' }), ctx)
+      assert.equal(res.data?.advisory?.kind, 'bare-previs', 'garage_blocking_v2.mp4 is caught')
+      assert.equal(calls.posts.length, 0)
+    }
+    // `@VID-V1` and `#c8ff00` are not image references, whether or not the Library answered.
+    for (const libraryFails of [false, true]) {
+      const { ctx, calls } = makeMockCtx({ libraryFails })
+      const res = await generateVideo.run(withClip({ prompt: 'Follow the motion of @VID-V1, red drift car on a #c8ff00 floor.' }), ctx)
+      assert.equal(res.data?.advisory?.kind, 'bare-previs', `@VID-V1 and #c8ff00 do not count as image refs (library ${libraryFails ? 'down' : 'up'})`)
+      assert.equal(calls.posts.length, 0)
+    }
+    // A Library item WITH a picture, mentioned for real, is an anchored image ref.
+    {
+      const { ctx, calls } = makeMockCtx({ libraryItems: [{ name: 'Mara', mention: '@Mara', imageAssetId: imgId }] })
+      const res = await generateVideo.run(withClip({ prompt: '@Mara drifts the red car.' }), ctx)
+      assert.notEqual(res.data?.advisory?.kind, 'bare-previs', 'a real @Mara mention anchors the previs')
+      assert.equal(calls.posts.length, 1)
+    }
+    // A generic noun is not a subject; a Library item with no picture never trips the guard.
+    {
+      const lib = [{ name: 'Mara', mention: '@Mara', imageAssetId: imgId }, { name: 'Ritual', mention: '@Ritual' }]
+      const { ctx, calls } = makeMockCtx({ libraryItems: lib })
+      for (const prompt of ['Vast dunes as far as the eye can see.', 'Ritual drums echo across the valley.']) {
+        const res = await generateVideo.run(generateVideo.input.parse({
+          model: 'seedance-2.5', projectId, prompt, aspectRatio: '16:9', duration: 5, videoResolution: '720p', confirm: true,
+        }), ctx)
+        assert.equal(res.data?.requires_advisory_confirm, undefined, `"${prompt}" is not nagged`)
+      }
+      assert.equal(calls.posts.length, 2)
+    }
+    // Saved Shots: atmospheric B-roll passes; recurring cast and Blender blocking clips are caught by their asset, not the Shot's name.
+    const shotQuote = async (shots) => {
+      const { ctx } = makeMockCtx({ shots })
+      return generateFromShots.run(generateFromShots.input.parse({ projectId, shotIds: shots.map((s) => s.id) }), ctx)
+    }
+    const text = (id, code, rawPrompt) => ({ id, projectId, code, name: code, model: 'seedance-2.5', rawPrompt, referenceCount: 0, references: [], cuts: 1 })
+    {
+      const q = await shotQuote([text(shot1, 'SHOT-A', 'Rain on train glass.'), text(shot2, 'SHOT-B', 'Mist over pines.')])
+      assert.equal(q.data?.requires_confirm, true)
+      assert.equal(q.data?.advisory, undefined, 'a 2-shot mood B-roll batch passes with no advisory')
+    }
+    {
+      const blockingRef = { kind: 'video', number: 1, durationSeconds: 5, label: 'Blocking: drift', note: 'slates:blender-blocking' }
+      const named = { ...text(shot1, 'SHOT-A', 'A car drifts.'), name: 'Shot 1', referenceCount: 1, references: [blockingRef] }
+      assert.equal((await shotQuote([named])).data?.advisory?.kind, 'bare-previs', 'a Shot named "Shot 1" with a Blender blocking clip is caught')
+      assert.equal((await shotQuote([{ ...named, model: 'wan-3.0' }])).data?.advisory?.kind, 'wrong-previs-model', 'the same clip on wan-3.0 is a wrong-model advisory')
+      const live = { ...text(shot1, 'SHOT-A', 'A goalkeeper blocking a penalty.'), referenceCount: 2, references: [{ kind: 'video', number: 1, durationSeconds: 5, label: 'Match clip' }, { kind: 'image', number: 1, durationSeconds: null }] }
+      assert.equal((await shotQuote([live])).data?.advisory, undefined, 'a live clip whose prompt says "blocking a penalty" is not previs')
+    }
+  }
+
+  // B2: only an upload (or the explicit tag) is previs. A generated clip's label comes from its prompt and a finished take
+  // keeps "the blocking previz" in its prompt, so neither is a blocking clip.
+  {
+    const call = (extra) => generateVideo.input.parse({
+      model: 'seedance-2.5', projectId, prompt: 'A red drift car slides around the corner.', aspectRatio: '16:9', duration: 5, videoResolution: '720p',
+      videoReferenceSecondsEach: [5], confirm: true, ...extra,
+    })
+    for (const code of ['VID-V4', 'VID-V5']) {
+      for (const model of ['wan-3.0', 'seedance-2.5']) {
+        const { ctx, calls } = makeMockCtx()
+        const res = await generateVideo.run(call({ model, videoReferenceAssetIds: [code], ...(model === 'wan-3.0' ? { ingredientAssetIds: ['IMG-A1'] } : {}) }), ctx)
+        assert.equal(res.data?.requires_advisory_confirm, undefined, `${code} on ${model} is a generated take, not previs`)
+        assert.equal(calls.posts.length, 1, `${code} on ${model} runs`)
+      }
+    }
+    // The same clip WITH no model on the payload and only a verb in it is not previs either; a real marker still is.
+    {
+      const verb = makeMockCtx()
+      const res = await generateVideo.run(call({ model: 'wan-3.0', videoReferenceAssetIds: ['VID-V9'], ingredientAssetIds: ['IMG-A1'] }), verb.ctx)
+      assert.equal(res.data?.requires_advisory_confirm, undefined, 'no `model` on the payload: "blocking" the verb is still not previs')
+    }
+    // An upload named, filed or tagged as blocking is.
+    for (const code of ['VID-V6', 'VID-V7', 'VID-V8']) {
+      const bare = makeMockCtx()
+      const a = await generateVideo.run(call({ videoReferenceAssetIds: [code] }), bare.ctx)
+      assert.equal(a.data?.advisory?.kind, 'bare-previs', `uploaded ${code} with no image refs is bare previs`)
+      assert.equal(bare.calls.posts.length, 0)
+      const wrong = makeMockCtx()
+      const b = await generateVideo.run(call({ model: 'wan-3.0', videoReferenceAssetIds: [code], ingredientAssetIds: ['IMG-A1'] }), wrong.ctx)
+      assert.equal(b.data?.advisory?.kind, 'wrong-previs-model', `uploaded ${code} on wan-3.0 is a wrong-model advisory`)
+    }
+    // A trim of a generated goalkeeper clip (model 'trimmed') is not previs; a trim of a `Blocking:` Blender render is.
+    {
+      const keeper = makeMockCtx()
+      const k = await generateVideo.run(call({ model: 'wan-3.0', videoReferenceAssetIds: ['VID-V10'], ingredientAssetIds: ['IMG-A1'] }), keeper.ctx)
+      assert.equal(k.data?.requires_advisory_confirm, undefined, 'a trimmed generated clip "Blocking A" is not previs')
+      assert.equal(keeper.calls.posts.length, 1, 'it runs on wan-3.0 with an image ref')
+      const garage = makeMockCtx()
+      const g = await generateVideo.run(call({ model: 'wan-3.0', videoReferenceAssetIds: ['VID-V11'], ingredientAssetIds: ['IMG-A1'] }), garage.ctx)
+      assert.equal(g.data?.advisory?.kind, 'wrong-previs-model', 'a trimmed `Blocking: garage` render is previs on wan-3.0')
+      const bare = makeMockCtx()
+      const b = await generateVideo.run(call({ videoReferenceAssetIds: ['VID-V11'] }), bare.ctx)
+      assert.equal(b.data?.advisory?.kind, 'bare-previs', 'a trimmed `Blocking: garage` render with no image ref is bare previs')
+      assert.equal(bare.calls.posts.length, 0)
+      // A trim whose inherited label carries a strict previs word is NOT previs; the tag on a trim still is.
+      for (const code of ['VID-V12', 'VID-V13', 'VID-V14']) {
+        const clean = makeMockCtx()
+        const c = await generateVideo.run(call({ model: 'wan-3.0', videoReferenceAssetIds: [code], ingredientAssetIds: ['IMG-A1'] }), clean.ctx)
+        assert.equal(c.data?.requires_advisory_confirm, undefined, `trimmed ${code} (strict word in inherited label) is not previs`)
+        assert.equal(c.data?.advisory, undefined, `trimmed ${code} raises no advisory on wan-3.0`)
+        assert.equal(clean.calls.posts.length, 1, `trimmed ${code} runs on wan-3.0 with an image ref`)
+      }
+      const tagged = makeMockCtx()
+      const t = await generateVideo.run(call({ model: 'wan-3.0', videoReferenceAssetIds: ['VID-V15'], ingredientAssetIds: ['IMG-A1'] }), tagged.ctx)
+      assert.equal(t.data?.advisory?.kind, 'wrong-previs-model', 'a trim tagged slates:blender-blocking is still previs')
+    }
+    // Saved Shots: the route reports no `model`, so the asset list supplies it.
+    const withRef = (rawPrompt, ref) => ({ id: shot1, projectId, code: 'SHOT-A', name: 'Shot 1', model: 'seedance-2.5', rawPrompt, referenceCount: 1, references: [{ kind: 'video', number: 1, durationSeconds: 5, ...ref }], cuts: 1 })
+    const quote = async (shots) => {
+      const { ctx } = makeMockCtx({ shots })
+      return generateFromShots.run(generateFromShots.input.parse({ projectId, shotIds: shots.map((s) => s.id) }), ctx)
+    }
+    const take = await quote([withRef('A neon street.', { assetId: finishedTakeId, label: 'Neon take', note: 'VID-V2 = the blocking previz; cinematic neon rain street' })])
+    assert.equal(take.data?.advisory, undefined, 'a finished take that mentions its previs is not a blocking clip (model read off the asset list)')
+    const keeper = await quote([withRef('A neon street.', { label: 'A Goalkeeper Blocking A', note: 'A goalkeeper blocking a penalty.', model: 'wan-3.0' })])
+    assert.equal(keeper.data?.advisory, undefined, 'a generated clip reported with its model is not previs')
+    const upload = await quote([withRef('A neon street.', { label: 'Garage blocking v2', note: 'Imported file', model: 'uploaded' })])
+    assert.equal(upload.data?.advisory?.kind, 'bare-previs', 'an upload labelled blocking is previs')
+    const trimKeeper = await quote([withRef('A neon street.', { label: 'Trimmed A Goalkeeper Blocking A', note: 'Trimmed A Goalkeeper Blocking A', model: 'trimmed' })])
+    assert.equal(trimKeeper.data?.advisory, undefined, 'a trimmed generated goalkeeper clip is not previs')
+    const trimBlender = await quote([withRef('A neon street.', { label: 'Trimmed Blocking: garage', note: 'Trimmed Blocking: garage', model: 'trimmed' })])
+    assert.equal(trimBlender.data?.advisory?.kind, 'bare-previs', 'a trimmed Blender `Blocking:` render is previs')
+    for (const text of ['Trimmed A Blender Spinning', 'Trimmed Wireframe Hologram City', 'Trimmed Follow The Previz Exactly']) {
+      const trim = await quote([withRef('A neon street.', { label: text, note: text, model: 'trimmed' })])
+      assert.equal(trim.data?.advisory, undefined, `a trimmed generated clip "${text}" is not previs`)
+    }
+    const trimTagged = await quote([withRef('A neon street.', { label: 'Trimmed Garage', note: 'slates:blender-blocking', model: 'trimmed' })])
+    assert.equal(trimTagged.data?.advisory?.kind, 'bare-previs', 'a trimmed clip carrying the Blender tag is previs')
+  }
+
+  // M1: B-roll words are not a recurring subject; a real cast is.
+  {
+    const quote = async (prompts) => {
+      const ids = ['aaaaaaaa-aaaa-4aaa-8aaa-000000000011', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000012', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000013']
+      const shots = prompts.map((rawPrompt, i) => ({ id: ids[i], projectId, code: `SHOT-${'ABC'[i]}`, name: `Shot ${i + 1}`, model: 'seedance-2.5', rawPrompt, referenceCount: 0, references: [], cuts: 1 }))
+      const { ctx } = makeMockCtx({ shots })
+      return (await generateFromShots.run(generateFromShots.input.parse({ projectId, shotIds: shots.map((s) => s.id) }), ctx)).data?.advisory
+    }
+    for (const prompts of [
+      ['Shadows cast across the dunes.', 'Hero shot of the mountain at dawn.'],
+      ['Empty street, no characters.', 'Rain on a neon street, without people.'],
+      ['Wide shot of the mountain at dawn.', 'Waves crash on the cliffs.', 'Hero shot of the lighthouse, product of a century.'],
+      ['A woman in a red coat crosses the street.', 'Mist over pines.'],
+      ['A cafe full of character.', 'A street full of character at dusk.'],
+      ['A cabin with lots of character.', 'A bar with plenty of character.'],
+    ]) {
+      assert.equal(await quote(prompts), undefined, `B-roll batch passes clean: ${prompts.join(' | ')}`)
+    }
+    for (const prompts of [
+      ['The same woman walks into the bar.', 'Rain on the window.'],
+      ['A woman in a red coat crosses the street.', 'A woman in a red coat boards the bus.'],
+      ['Detective Cole examines the body.', 'Detective Cole leaves the station.'],
+    ]) {
+      assert.equal((await quote(prompts))?.kind, 'missing-subject-assets', `a real cast is advised: ${prompts.join(' | ')}`)
+    }
+  }
+
+  // M3: what counts as an anchored image mention.
+  {
+    const withClip = (extra) => generateVideo.input.parse({
+      model: 'seedance-2.5', projectId, prompt: 'A red drift car slides around the corner.', aspectRatio: '16:9', duration: 5, videoResolution: '720p',
+      videoReferenceAssetIds: ['VID-V1'], videoReferenceSecondsEach: [5], confirm: true, ...extra,
+    })
+    const run = async (libraryItems, prompt, opts = {}) => {
+      const { ctx, calls } = makeMockCtx({ libraryItems, ...opts })
+      const res = await generateVideo.run(withClip({ prompt }), ctx)
+      return { res, calls }
+    }
+    // A sheet-only item is a picture (the app sends `canonicalAssetId`); a source photo alone is not.
+    const sheetOnly = { name: 'Mara', mention: '@Mara', canonicalAssetId: imgId, imageAssetId: null, sheetAssetId: imgId, sourceAssetId: null }
+    const sourceOnly = { name: 'Mara', mention: '@Mara', canonicalAssetId: null, imageAssetId: null, sheetAssetId: null, sourceAssetId: imgId }
+    const sheet = await run([sheetOnly], '@Mara drifts the red car.')
+    assert.notEqual(sheet.res.data?.advisory?.kind, 'bare-previs', 'a sheet-only Library item anchors the previs')
+    assert.equal(sheet.calls.posts.length, 1)
+    const source = await run([sourceOnly], '@Mara drifts the red car.')
+    assert.equal(source.res.data?.advisory?.kind, 'bare-previs', 'a source-photo-only item is not a picture')
+    // The app's mention key ignores case, spaces, `_` and `-`.
+    for (const prompt of ['@DetectiveCole drifts the red car.', '@Detective-Cole drifts the red car.', '@detective_cole drifts the red car.']) {
+      const r = await run([{ name: 'detective_cole', mention: '@detective_cole', imageAssetId: imgId }], prompt)
+      assert.notEqual(r.res.data?.advisory?.kind, 'bare-previs', `"${prompt}" matches detective_cole`)
+    }
+    const spaced = await run([{ name: 'Detective Cole', mention: '@Detective_Cole', imageAssetId: imgId }], '@DetectiveCole drifts the red car.')
+    assert.notEqual(spaced.res.data?.advisory?.kind, 'bare-previs', '@DetectiveCole matches "Detective Cole"')
+    // A hex colour is not a mention; `#cafe` is a word and is, with a Library or without one.
+    const hex = await run([{ name: 'Mara', mention: '@Mara', imageAssetId: imgId }], 'Mara under #c8ff00 light, red car.')
+    assert.equal(hex.res.data?.advisory?.kind, 'bare-previs', '#c8ff00 does not anchor a clip')
+    const cafeNoLib = await run([], 'The red car outside the #cafe.', { libraryFails: true })
+    assert.notEqual(cafeNoLib.res.data?.advisory?.kind, 'bare-previs', '#cafe is not stripped as a hex colour when the Library did not answer')
+    const fffNoLib = await run([], 'The red car on a #fff floor.', { libraryFails: true })
+    assert.equal(fffNoLib.res.data?.advisory?.kind, 'bare-previs', '#fff is a colour')
+    const cafeLib = await run([{ name: 'Cafe', mention: '#cafe', imageAssetId: imgId }], 'The red car outside the #cafe.')
+    assert.notEqual(cafeLib.res.data?.advisory?.kind, 'bare-previs', 'a Library look named cafe anchors #cafe')
+    // The shared helper the desktop guard calls: whole-token matching, never a hex prefix of a longer word.
+    for (const word of ['#cafe', '#ace', '#bed', '#facade', '#bad-guy', '#fab.look']) {
+      assert.equal(isStandaloneHexColorTag(word), false, `${word} is a word, not a colour`)
+      assert.equal(hasRawAnchoredImageMention(`The red car outside ${word}.`), true, `${word} survives as an image-mention candidate`)
+      assert.equal(hasRawAnchoredImageMention(`The red car outside the ${word} drifts`), true, `${word} mid-sentence survives`)
+    }
+    for (const colour of ['#c8ff00', '#fff', '#000000', '#1a2b3c']) {
+      assert.equal(isStandaloneHexColorTag(colour), true, `${colour} is a colour`)
+      assert.equal(hasRawAnchoredImageMention(`A floor lit ${colour} now`), false, `${colour} is not an image mention`)
+    }
+    for (const code of ['@VID-V1', '@AUD-A1', '@SHOT-S1']) assert.equal(hasRawAnchoredImageMention(`Follow ${code} closely.`), false, `${code} is a clip code, not an image`)
+    // Text-only call: a colour beside a Library name does not skip the missing-subject advisory.
+    const { ctx, calls } = makeMockCtx({ libraryItems: [{ name: 'Mara', mention: '@Mara', imageAssetId: imgId }] })
+    const textOnly = await generateVideo.run(generateVideo.input.parse({
+      model: 'seedance-2.5', projectId, prompt: 'Mara under #c8ff00 light.', aspectRatio: '16:9', duration: 5, videoResolution: '720p', confirm: true,
+    }), ctx)
+    assert.equal(textOnly.data?.advisory?.kind, 'missing-subject-assets', '"Mara under #c8ff00 light" still gets the missing-subject advisory')
+    assert.equal(calls.posts.length, 0)
+  }
+
+  // Interceptor 3: high-cost 1080p Seedance without video ref attaches 1-line 480p draft hint (non-blocking on confirm=true).
+  {
+    const { ctx, calls } = makeMockCtx()
+    const preflight = await generateVideo.run(generateVideo.input.parse({
+      model: 'seedance-2.5', projectId, prompt: 'Rain on dark train glass at night.', aspectRatio: '16:9', duration: 5, videoResolution: '1080p',
+    }), ctx)
+    assert.equal(preflight.data?.requires_confirm, true)
+    assert.equal(preflight.data?.draft_credits, 14)
+    assert.match(preflight.data?.draft_hint ?? '', /480p draft costs 14 credits vs 60 credits/)
+
+    const confirmed = await generateVideo.run(generateVideo.input.parse({
+      model: 'seedance-2.5', projectId, prompt: 'Rain on dark train glass at night.', aspectRatio: '16:9', duration: 5, videoResolution: '1080p', confirm: true,
+    }), ctx)
+    assert.equal(confirmed.data?.requires_advisory_confirm, undefined, 'draft hint is non-blocking when confirmed')
+    assert.equal(calls.posts.length, 1)
+  }
+}
+
+console.log(`Video op guards: spoken-text pairing on every model and the Shot path; edit resolution per engine; ${clipCells} reference clip sets reach the shared verdict; the estimate and generate bill one key; no reference images where the row has no slot; every recommended sound-effect length is legal; previs/subject/draft pre-flight interceptors and video-ref look-first gate hold.`)

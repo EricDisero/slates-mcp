@@ -16,6 +16,8 @@ export { ALL_OPERATIONS, VIDEO_MODELS, AUDIO_MODELS, IMAGE_MODELS, defaultContex
 // re-ask multiplier, which lived only in `loop.ts` while `slates-cost-discipline`
 // told the agent a different number. One home, both readers.
 export { CONFIRM_CREDITS, DEVIATION_FACTOR, WORKING_METHOD_TOPIC } from './operations/index.js'
+// The ONE mention/colour grammar the op pre-flight and the desktop Studio Agent guard both call (no second copy to drift).
+export { hasRawAnchoredImageMention, isStandaloneHexColorTag, isBlockingVideoRef } from './operations/index.js'
 // 🚨 THE ONE SCHEMA RENDERER + the tier/annotation tables. The desktop rendered
 // `$refStrategy:'none'` and the MCP server rendered `openApi3`, so surface
 // parity was proven of the ID SET and unproven of the BYTES. Both call this now.
@@ -49,6 +51,7 @@ export {
   checkVideoParams, checkReferenceSeconds, checkFramesWithReferenceMedia, billedReferenceSeconds, referenceClipInBounds, referenceSecondsBounds,
   REFERENCE_SECONDS_TOLERANCE, maxIngredientImagesFor, aspectRatioApplies,
   maxReferenceVideosFor, lastFrameMaxSecondsFor,
+  previsModelIssue, supportsDraftResolution,
   describeAspectRatios, describeVideoResolutions, describeDurations, describeReferenceImageCaps,
   type AspectRatio, type VideoResolution, type ModelCapability,
   type DurationCapability, type VideoResolutionCapability, type ReferenceSecondsVerdict,

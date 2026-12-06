@@ -58,16 +58,34 @@ export async function runWithConsent(call: ConsentCall): Promise<OperationResult
   }
 
   // The op runs without the model's confirm, so its own gate quotes and the user answers the quote.
+  // `confirmAdvisory` is the same kind of claim: only the user's yes to the advisory sets it.
   const claimed = args.confirm === true
-  const first = await run(claimed ? { confirm: undefined } : undefined)
+  const claimedAdvisory = args.confirmAdvisory === true
+  const first = await run(
+    claimed || claimedAdvisory
+      ? {
+          ...(claimed ? { confirm: undefined } : {}),
+          ...(claimedAdvisory ? { confirmAdvisory: undefined } : {}),
+        }
+      : undefined
+  )
   const data = first.data as Record<string, unknown> | undefined
   // `confirm_sends_as_written` is the one clarification confirm answers: without it, a claimed
   // confirm would come back the same clarification forever, with nobody asked.
-  if (!(data?.requires_confirm === true || (claimed && data?.confirm_sends_as_written === true))) return first
+  if (
+    !(
+      data?.requires_confirm === true ||
+      data?.requires_advisory_confirm === true ||
+      (claimed && data?.confirm_sends_as_written === true)
+    )
+  ) {
+    return first
+  }
 
   const answer = await ask(typeof data.message === 'string' ? data.message : first.text)
   if (answer === false) return { declined: true }
   if (answer === true) {
+    const advisory = data.requires_advisory_confirm === true || data.advisory != null ? { confirmAdvisory: true } : {}
     // A quote that carries a fingerprint (`slates_generate_from_shots`) is fired only with it: the
     // user approved THAT quote, and a changed recipe must still refuse.
     const fingerprint = typeof data.fingerprint === 'string' ? { fingerprint: data.fingerprint } : {}
@@ -80,9 +98,9 @@ export async function runWithConsent(call: ConsentCall): Promise<OperationResult
     const approvedCredits = typeof data.approvedCredits === 'number'
       ? { approvedCredits: data.approvedCredits }
       : Object.hasOwn(args, 'approvedCredits') ? { approvedCredits: undefined } : {}
-    return run({ ...fingerprint, ...requestId, ...approvedCredits, confirm: true })
+    return run({ ...fingerprint, ...requestId, ...approvedCredits, ...advisory, confirm: true })
   }
   // null: no person answered, so this call stands as it would on a host with no elicitation. The
-  // model's own confirm and fingerprint run, and without a confirm the quote goes back to the model.
-  return claimed ? run() : first
+  // model's own confirm, advisory confirm and fingerprint run, and without them the quote goes back to the model.
+  return claimed || claimedAdvisory ? run() : first
 }

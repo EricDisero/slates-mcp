@@ -58,6 +58,7 @@ import {
   aspectRatioUnion, videoResolutionUnion, durationBounds,
   aspectRatioApplies, promptLengthError, promptLengthFor, videoPromptError, aspectRatiosFor, videoResolutionsFor, getModelCapability, defaultVideoResolutionFor,
   maxIngredientImagesFor, maxReferenceVideosFor,
+  previsModelIssue, supportsDraftResolution,
   checkAspectRatio, checkVideoResolution,
   describeAspectRatios, describeVideoResolutions, describeDurations,
   describeReferenceImageCaps,
@@ -2799,6 +2800,230 @@ interface ResolvedAssetRef {
   id: string
   code: string | null
   label: string | null
+  note?: string | null
+  filePath?: string | null
+  /** The asset row's `model`: `'uploaded'` for a user/Blender import, a generation model id for a take, absent on a bare payload. */
+  model?: string | null
+}
+
+/** Explicit tag written by `slates_blender_render_blocking` into the upload note (stored on `asset.prompt`). */
+const BLENDER_BLOCKING_TAG_RE = /slates:blender-blocking/i
+/** Asset label / file basename of an UPLOAD: `_` and `.` count as boundaries, so `garage_blocking_v2.mp4` matches. */
+const BLOCKING_ASSET_META_RE =
+  /slates:blender-blocking|(?:^|[^a-z0-9])(?:blocking|previs|previz|grey[- _]?box|gray[- _]?box)(?:[^a-z0-9]|$)/i
+/**
+ * Explicit previs markers only, for an asset whose `model` the payload did not say. Never the bare word "blocking":
+ * an unnamed generated clip is labelled from its prompt ("A Goalkeeper Blocking A") and a finished take keeps
+ * "VID-V2 = the blocking previz" in its prompt, so only an upload is trusted with the loose word.
+ */
+const BLOCKING_STRICT_MARKER_RE =
+  /slates:blender-blocking|previs|previz|grey[- _]?box|gray[- _]?box|playblast|blender|blocking[_-]|blocking\.(?:mp4|mov|webm|m4v)|blocking[\s_-]*v\d|block[- _]?out|wireframe|clay[- _]?render/i
+/** `Blocking: garage`, the label Blender renders carry (a trim of one reads `Trimmed Blocking: garage`): a colon after the word, never a verb. */
+const BLOCKING_LABEL_PREFIX_RE = /\bblocking:/i
+/** Free prompt or stored asset prompt/note text: "blocking" alone is a verb ("a goalkeeper blocking a penalty"), so only unambiguous previs phrasing counts. */
+const BLOCKING_PROMPT_RE =
+  /\b(?:previs|previz|grey[- ]?box|gray[- ]?box|blender\s+blocking|blocking\s+(?:clip|render|pass|video|reference|footage|previz|previs))\b/i
+/**
+ * Asset `model` values that are NOT a generation: the user's own file (`uploaded`, `imported`), a trim of one
+ * (`trimmed`). Their label, note and filename are the user's words, so they are previs evidence; a generation model's are not.
+ */
+const NON_GENERATED_ASSET_MODELS: ReadonlySet<string> = new Set(['uploaded', 'imported', 'trimmed'])
+
+function assetNoteOf(raw: Record<string, unknown> | undefined): string | null {
+  if (typeof raw?.note === 'string' && raw.note.trim()) return raw.note
+  // `/agent/assets/upload` persists `note` into the asset row's `prompt` column.
+  if (typeof raw?.prompt === 'string' && raw.prompt.trim()) return raw.prompt
+  return null
+}
+
+function assetPathOf(raw: Record<string, unknown> | undefined): string | null {
+  if (typeof raw?.filePath === 'string' && raw.filePath.trim()) return raw.filePath
+  if (typeof raw?.file_path === 'string' && raw.file_path.trim()) return raw.file_path
+  return null
+}
+
+function assetModelOf(raw: Record<string, unknown> | undefined): string | null {
+  return typeof raw?.model === 'string' && raw.model.trim() ? raw.model.trim().toLowerCase() : null
+}
+
+/**
+ * True when a resolved video asset (or its prompt) looks like a Blender grey-box previs/blocking clip.
+ * The upload tag always wins; a GENERATED asset (any `model` but an import) is never previs, whatever its label or
+ * prompt says; an upload is judged on its label, note and filename; a payload without `model` only on explicit markers.
+ */
+export function isBlockingVideoRef(ref: Pick<ResolvedAssetRef, 'label' | 'note' | 'filePath' | 'model'> | undefined, prompt = ''): boolean {
+  if (ref?.note && BLENDER_BLOCKING_TAG_RE.test(ref.note)) return true
+  const model = ref?.model ? ref.model.trim().toLowerCase() : ''
+  if (model && !NON_GENERATED_ASSET_MODELS.has(model)) return false
+  // A trim inherits its parent's prompt-derived label ("Trimmed A Blender Spinning", "Trimmed Wireframe Hologram City"), so the
+  // strict previs words are no evidence on it. Only the Blender tag (checked above) or the `Blocking:` prefix a Blender render carries.
+  if (model === 'trimmed') {
+    return (ref?.note ? BLOCKING_LABEL_PREFIX_RE.test(ref.note) : false) || (ref?.label ? BLOCKING_LABEL_PREFIX_RE.test(ref.label) : false)
+  }
+  const pathBase = ref?.filePath ? ref.filePath.split(/[/\\]/).pop() ?? '' : ''
+  // Only a user's own file (`uploaded` / `imported`) is trusted with the bare word "blocking". A trim of a GENERATED clip
+  // (`trimmed`, label "Trimmed A Goalkeeper Blocking A") inherits its parent's prompt-derived label, so it, like a payload
+  // with no `model`, needs an explicit marker: the tag, a strict previs word, or the `Blocking:` prefix Blender renders carry.
+  const looseUpload = model === 'uploaded' || model === 'imported'
+  const metaRe = looseUpload ? BLOCKING_ASSET_META_RE : BLOCKING_STRICT_MARKER_RE
+  const prefixed = (text: string): boolean => !looseUpload && BLOCKING_LABEL_PREFIX_RE.test(text)
+  return (
+    (ref?.note ? prefixed(ref.note) : false) ||
+    (ref?.label ? prefixed(ref.label) : false) ||
+    (pathBase ? prefixed(pathBase) : false) ||
+    (ref?.note ? BLOCKING_PROMPT_RE.test(ref.note) || metaRe.test(ref.note) : false) ||
+    (ref?.label ? metaRe.test(ref.label) : false) ||
+    (pathBase ? metaRe.test(pathBase) : false) ||
+    BLOCKING_PROMPT_RE.test(prompt)
+  )
+}
+
+/** Singular person/figure nouns that recur as one subject. Plural crowds ("people") and the words "cast", "hero", "product" are NOT here: "shadows cast", "hero shot" and "no people" are ordinary B-roll. */
+const SHOT_SUBJECT_NOUNS =
+  String.raw`man|woman|girl|boy|guy|lady|kid|child|person|driver|detective|protagonist|villain|fighter|mascot|character|heroine|astronaut|chef|dancer|runner|rider|pilot|soldier|bride|groom|host|narrator|drift\s+car|my\s+car|our\s+car`
+/** An explicit "keep this the same" cue. A single mention of one is enough; it states the recurrence itself. */
+const SHOT_CONTINUITY_CUE_RE = new RegExp(
+  String.raw`\b(?:(?:same|consistent|recurring|identical)\s+(?:[\w'-]+\s+){0,1}(?:${SHOT_SUBJECT_NOUNS}|characters?|people|face|faces|look|identity|wardrobe|outfit|costume|bottle|product|car)` +
+    String.raw`|character\s+consistency|consistent\s+characters?|across\s+(?:all\s+)?(?:the\s+)?shots)\b`,
+  'i'
+)
+const SHOT_SUBJECT_NOUN_RE = new RegExp(String.raw`\b(${SHOT_SUBJECT_NOUNS})\b`, 'gi')
+/** "Detective Cole", "Dr. Reyes": a titled name, case-sensitive, so it is a name and not a sentence. */
+const SHOT_TITLED_NAME_RE = /\b(?:Detective|Officer|Captain|Dr|Doctor|Mr|Mrs|Ms|Miss|Agent|Sergeant|Professor|Inspector|Lieutenant|Commander|Sir|Lady|Mayor|Coach|Chef)\.?\s+[A-Z][a-z]+\b/g
+/** "named Mara" / "called Mara". */
+const SHOT_NAMED_RE = /\b(?:named|called)\s+([A-Z][a-z]+)\b/g
+
+/** Drops what a shot says is ABSENT, so "Empty street, no characters" and "without people" name nothing. */
+function withoutNegatedSubjects(text: string): string {
+  return text
+    .replace(/\b(?:no|without|nobody|zero|not\s+(?:a|one|any))\b[^.,;!?\n]*/gi, ' ')
+    .replace(/\b(?:empty|deserted|abandoned|unpeopled)\s+[\w-]+/gi, ' ')
+    // The idiom "full of character" describes a place or object, not a recurring `character`.
+    .replace(/\b(?:full|lots?|plenty)\s+of\s+character\b/gi, ' ')
+}
+
+/**
+ * True when a text-only Shot batch really repeats a subject: an explicit continuity cue anywhere in it, or one concrete
+ * subject (a person noun, a titled name) present in at least two DISTINCT shots. A single word like "cast", "hero",
+ * "people" or "character" in one shot is never recurrence.
+ */
+export function describesRecurringShotSubject(shotTexts: readonly string[]): boolean {
+  const texts = shotTexts.map(withoutNegatedSubjects)
+  if (texts.some((t) => SHOT_CONTINUITY_CUE_RE.test(t))) return true
+  const seen = new Map<string, number>()
+  for (const t of texts) {
+    const keys = new Set<string>()
+    for (const m of t.matchAll(SHOT_SUBJECT_NOUN_RE)) keys.add(m[1].toLowerCase().replace(/\s+/g, ' '))
+    for (const m of t.matchAll(SHOT_TITLED_NAME_RE)) keys.add(m[0].toLowerCase().replace(/[.\s]+/g, ' ').trim())
+    for (const m of t.matchAll(SHOT_NAMED_RE)) keys.add(m[1].toLowerCase())
+    for (const k of keys) seen.set(k, (seen.get(k) ?? 0) + 1)
+  }
+  return [...seen.values()].some((n) => n >= 2)
+}
+
+interface ProjectLibraryRef {
+  name: string
+  mention: string
+  hasImage: boolean
+}
+
+/** `checked` is false when `/agent/library` did not answer, so callers can tell "no items" from "unknown". */
+async function fetchProjectLibraryRefs(
+  ctx: OperationContext,
+  projectId: string
+): Promise<{ refs: ProjectLibraryRef[]; checked: boolean }> {
+  try {
+    const res = await ctx.desktop().get<{ items?: Array<Record<string, unknown>> }>('/agent/library', { projectId })
+    if (!Array.isArray(res?.items)) return { refs: [], checked: false }
+    const out: ProjectLibraryRef[] = []
+    for (const item of res.items) {
+      const name = typeof item?.name === 'string' ? item.name.trim() : ''
+      const mention = typeof item?.mention === 'string' ? item.mention.trim() : ''
+      if (!name || !/^[@#]/.test(mention)) continue
+      // The picture the app sends for a mention is `canonicalAssetId` (the image, else the sheet). `sourceAssetId` is the photo a
+      // sheet was made from: it is never sent, so it alone is not a picture.
+      const hasImage = Boolean(
+        item.canonicalAssetId || item.canonical_asset_id || item.imageAssetId || item.image_asset_id || item.sheetAssetId || item.sheet_asset_id
+      )
+      out.push({ name, mention, hasImage })
+    }
+    return { refs: out, checked: true }
+  } catch {
+    return { refs: [], checked: false }
+  }
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+/** Library items WITH a picture that the prompt names as a whole word but never @mentions. Standalone mood/landscape B-roll returns []. */
+export function findUnusedLibraryRefs(prompt: string, items: readonly ProjectLibraryRef[]): ProjectLibraryRef[] {
+  if (!items.length || !prompt.trim()) return []
+  return items
+    .filter((item) => {
+      if (!item.hasImage || item.name.length < 2) return false
+      // "detective_cole" and "Detective Cole" are one name, exactly as the app matches a mention.
+      const words = item.name.split(/[\s_-]+/).filter(Boolean).map(escapeRegExp)
+      if (words.length === 0) return false
+      return new RegExp(`(?<![@\\w])${words.join('[\\s_-]*')}(?!\\w)`, 'i').test(prompt)
+    })
+    .slice(0, 5)
+}
+
+/** The app's mention key (`reference-composer.ts` `normToken`): lowercase, `_` `-` and spaces dropped, the sigil kept. */
+function normMention(s: string): string {
+  return s.toLowerCase().replace(/[\s_-]+/g, '')
+}
+
+/** The app's token grammar (`reference-composer.ts` `TOKEN_RE`): a sigil opens a token only at a boundary, interior dots belong to it. */
+const MENTION_TOKEN_RE = /(?<![\w.@#])([@#])([\w-]+(?:\.[\w-]+)*)/g
+
+/**
+ * A colour, not a tag: CSS length (3, 4, 6, 8) AND a digit or one repeated letter (`#c8ff00`, `#fff`, `#000000`).
+ * `#cafe`, `#ace`, `#dad`, `#bed`, `#fade` are hex-shaped words with no digit: with no Library to say otherwise they stay
+ * mentions, as `reference-composer.ts` resolves before it ever calls a token a colour.
+ */
+export function isStandaloneHexColorTag(token: string): boolean {
+  // The WHOLE token must be the colour: `bad-guy`, `fab.look` and `facade` are words, never sliced down to a hex prefix.
+  const body = token.startsWith('#') ? token.slice(1) : token
+  return /^(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(body) && (/\d/.test(body) || /^(.)\1+$/i.test(body))
+}
+
+/**
+ * The Library-less answer to "does this text point at an image": any `@`/`#` token that is not a `#` colour or an
+ * `@VID-…` / `@AUD-…` / `@SHOT-…` clip code. The ONE copy: the desktop Studio Agent guard calls this, so the two cannot drift.
+ */
+export function hasRawAnchoredImageMention(text: string): boolean {
+  for (const m of text.matchAll(MENTION_TOKEN_RE)) {
+    const [, sigil, token] = m
+    if (sigil === '#' && isStandaloneHexColorTag(token)) continue
+    if (sigil === '@' && /^(?:VID|AUD|SHOT)-[A-Z0-9]+$/i.test(token)) continue
+    return true
+  }
+  return false
+}
+
+/**
+ * True when the prompt really points at an image. With a checked Library, only a Library item that has a picture and
+ * whose mention the prompt writes (matched by the app's key, so `@DetectiveCole` is `detective_cole`) counts: a hex
+ * colour, a clip code or an item with no picture never does. Without one, `@VID-V1` / `@AUD-…` / `@SHOT-…` codes and
+ * colours are stripped and any remaining sigil token counts.
+ */
+function hasAnchoredImageMention(
+  prompt: string,
+  libraryRefs?: readonly ProjectLibraryRef[],
+  libraryChecked = false
+): boolean {
+  if (libraryChecked) {
+    const wanted = new Set((libraryRefs ?? []).filter((item) => item.hasImage && item.mention).map((item) => normMention(item.mention)))
+    if (wanted.size === 0) return false
+    for (const m of prompt.matchAll(MENTION_TOKEN_RE)) {
+      if (wanted.has(normMention(`${m[1]}${m[2]}`))) return true
+    }
+    return false
+  }
+  return hasRawAnchoredImageMention(prompt)
 }
 
 const noAssetMatching = (ref: string): string =>
@@ -2849,7 +3074,9 @@ async function resolveAssetRefs(
   const pending = [...new Set(refs.filter((r) => typeof r === 'string'))]
   if (pending.length === 0) return out
   const { assets } = await ctx.desktop().get<{ assets: unknown[] }>('/agent/assets', { projectId })
-  const rows = (assets ?? []).map(compactAsset)
+  const rawList = (assets ?? []) as Array<Record<string, unknown>>
+  const rawById = new Map(rawList.map((a) => [String(a.id).toLowerCase(), a]))
+  const rows = rawList.map(compactAsset)
   const byId = new Map(rows.map((a) => [String(a.id).toLowerCase(), a]))
   const byCode = new Map(
     rows.filter((a) => a.code).map((a) => [String(a.code).toUpperCase(), a])
@@ -2858,11 +3085,15 @@ async function resolveAssetRefs(
     const raw = ref.trim()
     if (UUID_RE.test(raw)) {
       const row = byId.get(raw.toLowerCase())
+      const rawRow = rawById.get(raw.toLowerCase())
       if (!row && projectId && !scope.anyProject) throw new Error(noAssetMatching(ref))
       out.set(ref, {
         id: raw,
         code: row ? ((row.code as string | null) ?? null) : null,
         label: row ? ((row.label as string | null) ?? null) : null,
+        note: assetNoteOf(rawRow),
+        filePath: assetPathOf(rawRow),
+        model: assetModelOf(rawRow),
       })
       continue
     }
@@ -2874,10 +3105,14 @@ async function resolveAssetRefs(
       row = byCode.get(prefixed)
     }
     if (!row) throw new Error(noAssetMatching(ref))
+    const rawRow = rawById.get(String(row.id).toLowerCase())
     out.set(ref, {
       id: String(row.id),
       code: (row.code as string | null) ?? null,
       label: (row.label as string | null) ?? null,
+      note: assetNoteOf(rawRow),
+      filePath: assetPathOf(rawRow),
+      model: assetModelOf(rawRow),
     })
   }
   return out
@@ -5906,6 +6141,7 @@ export const generateVideo: Operation<{
   negativePrompt?: string
   background?: boolean
   confirm?: boolean
+  confirmAdvisory?: boolean
   approvedCredits?: number
   folderId?: string | null
 }> = {
@@ -5915,7 +6151,7 @@ export const generateVideo: Operation<{
     'Generate video via Slates credits. Choose the model with slates-model-selection. Video models prompt very differently: the estimate returns the chosen model\'s prompting card, and its full guide (' +
     VIDEO_MODEL_GUIDES +
     ') covers modes the card leaves out, via slates_get_prompting_guide. Read slates-content-policy when the scene involves conflict, creatures, crowds, destruction, weapons, or young characters. projectId and duration are required, plus aspectRatio when the endpoint takes it (requires_clarification otherwise). ' +
-    confirmGateSentence('any image reference (frame, ingredient, character, environment or style)') +
+    confirmGateSentence('any reference (frame, ingredient, character, environment, style or video)') +
     ' Image-to-video via firstFrameAssetId; a last frame via lastFrameAssetId and ingredients via ingredientAssetIds, each param stating which models take it. Asset params take UUIDs or badge codes ("IMG-A8"). ' +
     // GENERATED from the skill's own slop-token list. Always in context on both
     // surfaces, so it survives an agent that skips slates_get_prompting_guide.
@@ -5999,6 +6235,7 @@ export const generateVideo: Operation<{
     negativePrompt: z.string().optional(),
     background: z.boolean().optional().describe(BACKGROUND_DESCRIBE),
     confirm: z.boolean().optional().describe(CONFIRM_PARAM),
+    confirmAdvisory: z.boolean().optional().describe('With confirm=true: pass true ONLY after informing the user of a pre-flight quality advisory and getting their explicit OK to proceed as requested.'),
     approvedCredits: z.number().int().positive().optional().describe('With confirm=true: the credits the pre-flight named and the user approved. A call that now prices higher runs nothing and answers with the new price.'),
     folderId: folderIdField,
   }),
@@ -6537,6 +6774,155 @@ export const generateVideo: Operation<{
       })
     }
 
+    // ── Deterministic Pre-Flight Quality Interceptors (0 credits spent) ──
+    const videoRefIds = [...new Set([
+      ...(input.videoReferenceAssetId ? [input.videoReferenceAssetId] : []),
+      ...(input.videoReferenceAssetIds ?? []),
+    ])]
+    let bareNonBlockingVideoHint: string | undefined
+    let libraryLookup: Awaited<ReturnType<typeof fetchProjectLibraryRefs>> | undefined
+    // A real mention of a Library item that has a picture: not a hex colour, not an `@VID-V1` clip code.
+    const promptAnchorsImage = (): boolean =>
+      hasAnchoredImageMention(input.prompt ?? '', libraryLookup?.refs, libraryLookup?.checked ?? false)
+    if (videoRefIds.length > 0) {
+      const resolvedVideoRefs = refInputs
+        .filter((r) => r.role === 'video reference')
+        .map((r) => resolvedRefs.get(r.ref))
+      const isBlocking = resolvedVideoRefs.some((r) => isBlockingVideoRef(r, input.prompt))
+      const modelIssue = isBlocking ? previsModelIssue(input.model) : null
+      if (isBlocking && imageRefs === 0 && !input.confirmAdvisory && !libraryLookup) {
+        libraryLookup = await fetchProjectLibraryRefs(ctx, input.projectId)
+      }
+      const bareBlocking =
+        isBlocking &&
+        imageRefs === 0 &&
+        !hasAnchoredImageMention(input.prompt, libraryLookup?.refs, libraryLookup?.checked ?? false)
+      if (!input.confirmAdvisory && (modelIssue || bareBlocking)) {
+        let recommendedCredits: number | undefined
+        if (modelIssue) {
+          const seedanceRes = input.videoResolution && ['480p', '720p', '1080p', '4k'].includes(input.videoResolution)
+            ? input.videoResolution
+            : '720p'
+          const seedanceKey = videoCostKey({
+            model: 'seedance-2.5',
+            duration: input.duration,
+            videoResolution: seedanceRes,
+            sound: input.sound,
+            videoReferenceSecondsEach: referenceClips,
+          })
+          const seedanceEntry = registry.models.find((m) => m.model === seedanceKey)
+          if (seedanceEntry) recommendedCredits = creditCost(seedanceEntry)
+        }
+        const codes = resolvedVideoRefs
+          .map((r) => r?.code ?? r?.label ?? r?.id)
+          .filter(Boolean)
+          .join(', ')
+        const parts: string[] = []
+        if (modelIssue) {
+          parts.push(
+            `${modelIssue}` +
+              (recommendedCredits != null
+                ? ` Current call (${input.model}): ${fmtCredits(totalCents)}; seedance-2.5: ${fmtCredits(recommendedCredits)}.`
+                : ` Current call (${input.model}): ${fmtCredits(totalCents)}.`)
+          )
+        }
+        if (bareBlocking) {
+          parts.push(
+            `Blocking video reference (${codes || 'video ref'}) has 0 image references attached: grey-box previs supplies motion/camera only, so without character/location/look image refs or @mentions the model invents appearances and drifts.`
+          )
+        }
+        const action = modelIssue && bareBlocking
+          ? 'Switch to seedance-2.5 and attach character/location/look image refs (quote setup costs with slates_estimate_generation_cost), or inform the user and pass confirmAdvisory=true to run as requested.'
+          : modelIssue
+            ? 'Switch model to seedance-2.5 (quote with slates_estimate_generation_cost), or inform the user and pass confirmAdvisory=true to run as requested.'
+            : `Generate or attach character/location/look image refs (quote with slates_estimate_generation_cost; this video call alone is ${fmtCredits(totalCents)}), or inform the user and pass confirmAdvisory=true to run without image refs.`
+        return ok({
+          requires_clarification: true,
+          requires_advisory_confirm: true,
+          advisory: {
+            kind: modelIssue ? 'wrong-previs-model' : 'bare-previs',
+            model: input.model,
+            recommended_model: modelIssue ? 'seedance-2.5' : input.model,
+            estimated_credits: totalCents,
+            ...(recommendedCredits != null ? { recommended_credits: recommendedCredits } : {}),
+            missing_image_refs: bareBlocking,
+            is_blocking: true,
+            override_param: 'confirmAdvisory',
+          },
+          missing: modelIssue ? ['model'] : ['ingredientAssetIds'],
+          variant: costKey,
+          estimated_credits: totalCents,
+          approvedCredits: quotedCredits,
+          message: `Advisory (0 credits spent): ${parts.join(' ')} ${action}`,
+        })
+      }
+      if (!isBlocking && imageRefs === 0 && !promptAnchorsImage() && input.model !== 'omni-flash-1-2') {
+        bareNonBlockingVideoHint =
+          'Reference check: 0 image references attached alongside the video reference — if the clip is an untextured previs/blocking render, attach character/location/look image refs first.'
+      }
+    }
+
+    if (!input.confirmAdvisory && imageRefs === 0 && videoRefIds.length === 0) {
+      libraryLookup ??= await fetchProjectLibraryRefs(ctx, input.projectId)
+      const unused = promptAnchorsImage() ? [] : findUnusedLibraryRefs(input.prompt, libraryLookup.refs)
+      if (unused.length > 0) {
+        const mentions = unused.map((u) => u.mention).join(', ')
+        return ok({
+          requires_clarification: true,
+          requires_advisory_confirm: true,
+          advisory: {
+            kind: 'missing-subject-assets',
+            unused_library_mentions: unused.map((u) => u.mention),
+            estimated_credits: totalCents,
+            override_param: 'confirmAdvisory',
+          },
+          missing: ['characterAssetIds'],
+          variant: costKey,
+          estimated_credits: totalCents,
+          approvedCredits: quotedCredits,
+          message:
+            `Advisory (0 credits spent): This ${input.duration}s ${input.model} call (${fmtCredits(totalCents)}) is text-only with 0 image references, ` +
+            `while this project already has Library references (${mentions}). ` +
+            `Attach them via @mentions or reference arrays (0 extra credits for existing Library items), or create character sheets / photo plates first (quote with slates_estimate_generation_cost). ` +
+            `To proceed text-only anyway, inform the user and retry with confirmAdvisory=true.`,
+        })
+      }
+    }
+
+    // Interceptor 3: non-blocking 1-line 480p draft hint on high-cost 1080p/4K shots
+    // where the model invents motion (no video reference locks motion).
+    let draftHint: string | undefined
+    let draftCredits: number | undefined
+    if (
+      (input.videoResolution === '1080p' || input.videoResolution === '4k') &&
+      !input.seedanceDraft &&
+      videoRefIds.length === 0 &&
+      totalCents > CONFIRM_CREDITS &&
+      supportsDraftResolution(input.model)
+    ) {
+      const draftKey = videoCostKey({
+        model: input.model as VideoModel,
+        duration: input.duration,
+        videoResolution: '480p',
+        sound: input.sound,
+        seedanceFace: input.seedanceFace,
+        seedanceRealFace: input.seedanceRealFace,
+        referenceImages: minimaxRefImageCount(input),
+      })
+      const draftEntry = registry.models.find((m) => m.model === draftKey)
+      if (draftEntry) {
+        const candidate = creditCost(draftEntry)
+        if (candidate < totalCents) {
+          draftCredits = candidate
+          draftHint =
+            `Draft hint: a 480p draft costs ${fmtCredits(candidate)} vs ${fmtCredits(totalCents)} at ${input.videoResolution} (no blocking/motion ref locks motion yet)` +
+            (input.model === 'seedance-2.5'
+              ? ' — test motion on a draft (seedanceDraft=true) and finish keepers with slates_finish_draft.'
+              : '.')
+        }
+      }
+    }
+
     // Pre-flight confirm gate. Fires when:
     //   (a) cost above CONFIRM_CREDITS (the cost gate), OR
     //   (b) any reference assets are involved (the look-first gate)
@@ -6564,13 +6950,16 @@ export const generateVideo: Operation<{
     for (const id of input.styleAssetIds ?? []) {
       referenceRefs.push({ id, type: 'image', role: 'style' })
     }
+    for (const id of videoRefIds) {
+      referenceRefs.push({ id, type: 'video', role: 'video reference' })
+    }
     const hasReferences = referenceRefs.length > 0
 
     if ((totalCents > CONFIRM_CREDITS || hasReferences) && !input.confirm) {
       const previews = hasReferences ? await previewAssets(ctx, referenceRefs) : []
       const refLines = previews.map((p) => `  - ${p.role}: ${p.ref}`).join('\n')
       const refSummary = hasReferences
-        ? `\n\nReferences attached above (in order — first frame, last frame, then ingredients):\n${refLines}\n\nReview them against your prompt. If the references suggest a different motion / framing / ` +
+        ? `\n\nReferences attached above (in order — first frame, last frame, ingredients, video references):\n${refLines}\n\nReview them against your prompt. If the references suggest a different motion / framing / ` +
           `style than the current prompt captures, REVISE the prompt before confirming. When you talk to the user about this gen, refer to each reference by its code (e.g. "${previews[0]?.ref ?? 'IMG-A?'}") — they'll see the matching badge in the Slates gallery.`
         : ''
       const refImages = previews.flatMap((p) => p.images)
@@ -6578,6 +6967,8 @@ export const generateVideo: Operation<{
         text:
           `Pre-flight for ${input.duration}s ${input.model} (${costKey}): ` +
           `${fmtCredits(totalCents)}.` +
+          (draftHint ? `\n${draftHint}` : '') +
+          (bareNonBlockingVideoHint ? `\n${bareNonBlockingVideoHint}` : '') +
           refSummary +
           (promptWarning ? `\n\n${promptWarning}` : '') +
           `\n\nWhen ready, re-call slates_generate_video with confirm=true, approvedCredits=${quotedCredits} and the (possibly revised) prompt.`,
@@ -6589,6 +6980,8 @@ export const generateVideo: Operation<{
           estimated_cents: totalCents,
           estimated_credits: totalCents,
           approvedCredits: quotedCredits,
+          ...(draftHint ? { draft_hint: draftHint, draft_credits: draftCredits } : {}),
+          ...(bareNonBlockingVideoHint ? { video_ref_hint: bareNonBlockingVideoHint } : {}),
           references: previews.map((p) => ({
             role: p.role,
             ref: p.ref,
@@ -11536,7 +11929,17 @@ interface VarietyReport {
 interface ShotDetail extends ShotSummary {
   projectId: string
   composedPrompt: string
-  references: Array<{ kind: string; number: number; durationSeconds: number | null }>
+  references: Array<{
+    kind: string
+    number: number
+    durationSeconds: number | null
+    assetId?: string | null
+    code?: string | null
+    label?: string | null
+    note?: string | null
+    filePath?: string | null
+    model?: string | null
+  }>
   missing: unknown
   unresolvedTokens: string[]
   generationIds: string[]
@@ -12501,6 +12904,7 @@ export const generateFromShots: Operation<{
   shotIds: string[]
   projectId?: string
   confirm?: boolean
+  confirmAdvisory?: boolean
   fingerprint?: string
   draft?: { model?: ImageModelId }
 }> = {
@@ -12512,6 +12916,7 @@ export const generateFromShots: Operation<{
     shotIds: z.array(z.string()).min(1).max(20),
     projectId: z.string().uuid().optional().describe("The Shots' project. A SHOT-A code is unique only within its project, so pass this with codes."),
     confirm: z.boolean().optional().describe(CONFIRM_PARAM + " Pass it with the quote's fingerprint."),
+    confirmAdvisory: z.boolean().optional().describe('With confirm=true: pass true ONLY after informing the user of a pre-flight quality advisory and getting their explicit OK to proceed as requested.'),
     fingerprint: z.string().optional(),
     draft: DRAFT_INPUT.describe(
       'Generate previews: pass {} to price ONE picture for each Shot in scope that has no picture, instead of each Shot recipe, at the chosen image model’s default settings. Works on a Shot with no model. No Shot row changes; the picture becomes a take of that Shot. Pass the same value when confirming.'
@@ -12550,21 +12955,139 @@ export const generateFromShots: Operation<{
     }
     const total = quote.items.reduce((n, i) => n + (i.credits ?? 0), 0)
     const largest = Math.max(0, ...quote.items.map((i) => i.credits ?? 0))
+    // Pre-flight quality advisory for multi-shot text-only video batches and bare/misrouted previs Shots.
+    let shotsAdvisory: {
+      kind: 'wrong-previs-model' | 'bare-previs' | 'missing-subject-assets'
+      shotCodes: string[]
+      total_credits: number
+      override_param: 'confirmAdvisory'
+      message: string
+    } | null = null
+    if (!input.draft && !input.confirmAdvisory) {
+      const videoShots = details.filter((s) => s.model && (VIDEO_MODELS as readonly string[]).includes(s.model))
+      // The Shot route reports a reference's label, note and path but not its `model`, and only `model` tells an
+      // upload from a finished take that kept "the blocking previz" in its prompt: read it off the asset list.
+      const assetModels = new Map<string, string>()
+      if (details.some((s) => s.references?.some((r) => r.kind === 'video' && r.assetId && !r.model))) {
+        try {
+          const { assets } = await desktop.get<{ assets?: Array<Record<string, unknown>> }>('/agent/assets', { projectId: details[0].projectId })
+          for (const a of assets ?? []) {
+            const model = assetModelOf(a)
+            if (model && typeof a.id === 'string') assetModels.set(a.id.toLowerCase(), model)
+          }
+        } catch {
+          // Unknown model: the strict previs markers still judge it.
+        }
+      }
+      const hasBlockingClip = (s: ShotDetail): boolean =>
+        Array.isArray(s.references) &&
+        s.references.some(
+          (r) =>
+            r.kind === 'video' &&
+            isBlockingVideoRef(
+              {
+                label: r.label ?? null,
+                note: r.note ?? null,
+                filePath: r.filePath ?? null,
+                model: r.model ?? (r.assetId ? assetModels.get(r.assetId.toLowerCase()) : null) ?? null,
+              },
+              `${s.name ?? ''} ${s.rawPrompt ?? ''}`
+            )
+        )
+      const wrongPrevis = videoShots.filter((s) => s.model && previsModelIssue(s.model) && hasBlockingClip(s))
+      // The Library is read once, and only when a Shot's own words are what decides.
+      let libraryOnce: ReturnType<typeof fetchProjectLibraryRefs> | undefined
+      const shotsLibrary = () => (libraryOnce ??= fetchProjectLibraryRefs(ctx, details[0].projectId))
+      const barePrevis: ShotDetail[] = []
+      for (const s of videoShots) {
+        if (!hasBlockingClip(s) || s.references.some((r) => r.kind === 'image')) continue
+        const lib = await shotsLibrary()
+        if (!hasAnchoredImageMention(s.rawPrompt ?? '', lib.refs, lib.checked)) barePrevis.push(s)
+      }
+      let allTextOnlyMultiShot =
+        videoShots.length >= 2 &&
+        videoShots.every((s) => (s.referenceCount ?? 0) === 0 && (s.references?.length ?? 0) === 0)
+      if (allTextOnlyMultiShot) {
+        const lib = await shotsLibrary()
+        allTextOnlyMultiShot = videoShots.every((s) => !hasAnchoredImageMention(s.rawPrompt ?? '', lib.refs, lib.checked))
+      }
+      if (allTextOnlyMultiShot && wrongPrevis.length === 0 && barePrevis.length === 0) {
+        // Fire only when the batch plainly needs subject assets: a named Library item with a picture,
+        // or a subject that REALLY recurs (a continuity cue, or one concrete subject in 2+ Shots).
+        // Atmospheric B-roll ("Rain on train glass", "Shadows cast across the dunes") passes clean.
+        const lib = await shotsLibrary()
+        const namesLibraryItem = videoShots.some((s) => findUnusedLibraryRefs(s.rawPrompt ?? '', lib.refs).length > 0)
+        const describesRecurringSubject = describesRecurringShotSubject(videoShots.map((s) => `${s.name ?? ''} ${s.rawPrompt ?? ''}`))
+        allTextOnlyMultiShot = namesLibraryItem || describesRecurringSubject
+      }
+      if (wrongPrevis.length > 0) {
+        const codes = wrongPrevis.map((s) => s.code ?? s.name ?? s.id)
+        shotsAdvisory = {
+          kind: 'wrong-previs-model',
+          shotCodes: codes,
+          total_credits: total,
+          override_param: 'confirmAdvisory',
+          message:
+            `Advisory (0 credits spent): Shot(s) ${codes.join(', ')} route a blocking/previs clip to a model that ignores grey-box blocking (${wrongPrevis[0].model}). ` +
+            `Switch those Shots to seedance-2.5 before firing (${fmtCredits(total)} total), or inform the user and pass confirmAdvisory=true to run as saved.`,
+        }
+      } else if (barePrevis.length > 0) {
+        const codes = barePrevis.map((s) => s.code ?? s.name ?? s.id)
+        shotsAdvisory = {
+          kind: 'bare-previs',
+          shotCodes: codes,
+          total_credits: total,
+          override_param: 'confirmAdvisory',
+          message:
+            `Advisory (0 credits spent): Shot(s) ${codes.join(', ')} send a video reference with 0 image references attached. ` +
+            `Attach character/location/look image refs or @mentions first (batch total ${fmtCredits(total)}), or inform the user and pass confirmAdvisory=true to run without image refs.`,
+        }
+      } else if (allTextOnlyMultiShot) {
+        const codes = videoShots.map((s) => s.code ?? s.name ?? s.id)
+        shotsAdvisory = {
+          kind: 'missing-subject-assets',
+          shotCodes: codes,
+          total_credits: total,
+          override_param: 'confirmAdvisory',
+          message:
+            `Advisory (0 credits spent): ${videoShots.length} video Shots (${codes.join(', ')}, ${fmtCredits(total)} total) have 0 character/photo/image references attached — ` +
+            `recurring subjects, vehicles, and locations will drift across shots. Offer character sheets / photo plates (slates_generate_character_identity / slates_generate_environment_plate) or start-frame previews (draft: {}) with their credit delta, ` +
+            `or inform the user and pass confirmAdvisory=true to proceed text-only.`,
+        }
+      }
+    }
     // ONE approval for the set, on the STATED total; a stale fingerprint is a
     // changed recipe and never reaches generation.
     if (!input.confirm || input.fingerprint !== quote.fingerprint) {
       return ok(
-        { ...quote, requires_confirm: true, total_credits: total, largest_single_credits: largest },
+        {
+          ...quote,
+          requires_confirm: true,
+          total_credits: total,
+          largest_single_credits: largest,
+          ...(shotsAdvisory ? { advisory: shotsAdvisory } : {}),
+        },
         `TOTAL ${fmtCredits(total)} · largest ${fmtCredits(largest)}.\n` +
           quote.items
             .map((i) => `${i.code ?? i.name}: ${i.credits == null ? 'unpriced' : fmtCredits(i.credits)}${i.blocked ? ` — ${i.blocked}` : ''}`)
             .join('\n') +
+          (shotsAdvisory ? `\n${shotsAdvisory.message}` : '') +
           // Printed, not only in `data`: a client without elicitation reads this text
           // alone, and the confirm step refuses without the fingerprint (agent eval, round 9).
           `\nfingerprint: ${quote.fingerprint}` +
           '\nGet approval for these prices, then pass this fingerprint with confirm: true.' +
           (seatNote ? `\n${seatNote}` : '')
       )
+    }
+    if (shotsAdvisory) {
+      return ok({
+        requires_clarification: true,
+        requires_advisory_confirm: true,
+        advisory: shotsAdvisory,
+        total_credits: total,
+        fingerprint: quote.fingerprint,
+        message: shotsAdvisory.message,
+      })
     }
     approvedSpend(ctx)
     const ran = await desktop.post<{ results?: Array<{ shotId: string; status: string }> }>('/agent/shots/batch-generate', {
@@ -13450,6 +13973,8 @@ export const blenderRenderBlocking: Operation<{
       projectId: input.projectId,
       filePath: render.filePath,
       type: 'video',
+      label: input.basename ? `Blocking: ${input.basename}` : 'Blender blocking previs',
+      note: 'slates:blender-blocking',
     })
 
     return ok({

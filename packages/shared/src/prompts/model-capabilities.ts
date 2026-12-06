@@ -476,6 +476,9 @@ export interface ModelCapability {
   maxReferenceVideoSeconds?: number
   /** Combined seconds across every reference audio clip. */
   maxReferenceAudioSeconds?: number
+  /** Previs / Blender grey-box blocking fidelity. 'poor' = known to ignore or drift from blocking clips; route previs to seedance-2.5. */
+  previsSupport?: 'supported' | 'poor'
+  previsUnsupportedReason?: string
   /** Fewer reference videos on a longer output: above `aboveSeconds` of output,
    *  at most `max` (`maxReferenceVideosFor`). Absent = `maxReferenceVideos` at every length. */
   longOutputReferenceVideos?: { aboveSeconds: number; max: number }
@@ -841,6 +844,8 @@ export const MODEL_CAPABILITIES: Record<string, ModelCapability> = {
     maxReferenceFilesTotal: 20,
     maxReferenceVideoSeconds: 15,
     maxReferenceAudioSeconds: 15,
+    previsSupport: 'poor',
+    previsUnsupportedReason: 'Wan 3.0 does not reliably hold grey-box Blender previs blocking paths; route previs clips to seedance-2.5.',
   },
 
   // ── MAGI-2 (added 2026-11-26) ─────────────────────────────────────────────
@@ -855,6 +860,8 @@ export const MODEL_CAPABILITIES: Record<string, ModelCapability> = {
     soundCanBeDisabled: true,
     promptOptionalWithFirstFrame: true,
     referenceSecondsTolerance: 0,
+    previsSupport: 'poor',
+    previsUnsupportedReason: 'MAGI-2 ignored grey-box Blender blocking camera and subject paths in testing; route previs clips to seedance-2.5.',
     maxPromptLength: 15000,
     aspectRatios: MAGI_2_ASPECT_RATIOS,
     // resolution enum is `1080p` alone on all three endpoints.
@@ -937,6 +944,7 @@ export const MODEL_CAPABILITIES: Record<string, ModelCapability> = {
     maxReferenceAudioSeconds: 30,
     referenceVideoSecondsBasis: 'billed',
     minReferenceVideoSeconds: 2,
+    previsSupport: 'supported',
   },
 
   'seedance-2.5-edit': {
@@ -1724,4 +1732,16 @@ export function defaultImageResolutionFor(model: string): ImageResolution {
     throw new Error(`Missing or invalid image default for ${model}`)
   }
   return c.defaultImageResolution
+}
+
+/** Non-null when this video model is marked poor/unsupported for Blender previs/blocking clips. */
+export function previsModelIssue(model: string): string | null {
+  const cap = getModelCapability(model)
+  if (cap?.previsSupport !== 'poor') return null
+  return cap.previsUnsupportedReason ?? `${model} does not reliably follow Blender previs/blocking clips; route previs clips to seedance-2.5.`
+}
+
+/** Whether a video model supports a lower-cost 480p preview/draft tier. */
+export function supportsDraftResolution(model: string): boolean {
+  return getModelCapability(model)?.videoResolution?.options.includes('480p') ?? false
 }

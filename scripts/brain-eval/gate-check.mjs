@@ -9,6 +9,7 @@ import { ALL_OPERATIONS, toolDefinitions } from '@slatesvideo/shared'
 import { approvalHashRefusal } from '../brain-review.mjs'
 import { hashBrain } from './brain-hash.mjs'
 import { compare, compareRelease, readResults, signTestP } from './gate.mjs'
+import { craftMetrics, releaseManifest } from './release-manifest.mjs'
 
 const board = { approvedBrainHash: 'base' }
 const current = { brainHash: 'cand', unbuilt: [] }
@@ -46,10 +47,29 @@ assert.ok(routing('aaa', 'aaa').lines.some((l) => l.includes("the run's spread")
 console.log(`gate-check: ${n} broken batches caught, passing batches pass.`)
 
 const recorded = (path) => fileURLToPath(new URL(`./results/2026-11-29-6a7abcb8299cfa87-${path}`, import.meta.url))
-const release = readResults({ routing: [recorded('routing-sonnet.json')], craft: [recorded('craft/craft.json')] })
-const releaseBoard = { approvedBrainHash: release.craft[0].data.arms.baseline.brainHash }
-const releaseCurrent = { brainHash: release.craft[0].data.arms.candidate.brainHash, unbuilt: [] }
-assert.deepEqual(compareRelease(releaseBoard, release, releaseCurrent).fail, [], 'the checked-in full batch passes')
+const recordedRelease = readResults({ routing: [recorded('routing-sonnet.json')], craft: [recorded('craft/craft.json')] })
+const releaseBoard = { approvedBrainHash: recordedRelease.craft[0].data.arms.baseline.brainHash }
+const releaseCurrent = { brainHash: recordedRelease.craft[0].data.arms.candidate.brainHash, unbuilt: [] }
+// Adding new cases to craft-cases.json must invalidate an older recorded batch until a fresh release batch runs.
+const recordedCaseIds = new Set(recordedRelease.craft[0].data.rows.map((r) => r.case))
+const unrecordedCases = releaseManifest.craft.cases.filter((c) => !recordedCaseIds.has(c.id))
+const release = structuredClone(recordedRelease)
+if (unrecordedCases.length > 0) {
+  assert.match(compareRelease(releaseBoard, recordedRelease, releaseCurrent).fail.join('\n'), /missing /, 'new catalog cases invalidate an older recorded batch')
+  const craftData = release.craft[0].data
+  const sampleCand = craftData.rows.find((r) => r.arm === 'candidate' && r.ok)
+  const sampleBase = craftData.rows.find((r) => r.arm === 'baseline' && r.ok)
+  for (const c of unrecordedCases) {
+    for (let run = 1; run <= releaseManifest.craft.runs; run++) {
+      craftData.rows.push({ ...structuredClone(sampleCand), case: c.id, run }, { ...structuredClone(sampleBase), case: c.id, run })
+    }
+  }
+  for (const armName of ['candidate', 'baseline']) {
+    Object.assign(craftData.arms[armName], craftMetrics(craftData.rows.filter((r) => r.arm === armName)))
+  }
+  Object.assign(craftData.summary, craftData.arms.candidate)
+}
+assert.deepEqual(compareRelease(releaseBoard, release, releaseCurrent).fail, [], 'a complete catalog batch passes')
 
 const reuse = { reuseCraft: true }
 const craftOnly = { routing: [], craft: release.craft }
