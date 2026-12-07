@@ -61,7 +61,7 @@ export type PromptingTipsKey =
   | 'omni-flash'
   | 'omni-flash-edit'
   | 'minimax-h3'
-  | 'wan-3'
+  | 'happywan'
   | 'magi-2'
   | 'nano-banana'
   | 'gpt-image-2-6'
@@ -768,49 +768,49 @@ const INWORLD_TTS: PromptingTipsEntry = {
 }
 
 
-const WAN_3: PromptingTipsEntry = {
-  label: 'Wan 3.0',
+const HAPPYWAN: PromptingTipsEntry = {
+  label: 'HappyWan',
   intro: [
-    'Wan 3.0 is Alibaba\'s all-in-one video model: 2-30s at 480p, 720p or 1080p, sound on or off. Text-to-video, a start frame with an optional last frame, or references: up to 10 images, 5 videos and 5 audio clips in one request (reference video and audio 15s total each). Frames and references never mix.',
+    'HappyWan is Alibaba\'s flagship all-in-one video model: 2-45s in a single pass at 480p, 720p or 1080p, native audio on or off, and six ratios including 21:9. Supports first frame, last frame, or both, or up to 70 multimodal references (50 images, 10 videos up to 45s total at 24-60 fps, 10 audio clips up to 45s total). Frames and references never mix.',
   ],
   columns: [
     [
       {
-        heading: 'Cite references by type and order',
-        example: 'The courier in Image 1 rides through the market in Image 2 · Voice timbre references Audio 1',
-        note: 'Images, videos and audio are numbered separately in upload order, so Image 1 and Video 1 exist side by side. A wrong number cites the wrong file.',
+        heading: 'Number each media type separately from 1',
+        example: 'Image 1 walks past Video 1 holding Image 2 · Voice timbre references Audio 1',
+        note: 'Images, videos and audio each count from 1 in upload order, so Image 1, Video 1 and Audio 1 coexist. Never use @ tags or out-of-range numbers.',
         critical: true,
       },
       {
-        heading: 'Number and time your shots',
-        example: 'Shot 1 [0-3s] wide: rain over the harbour. Shot 2 [3-6s] close-up: ...',
-        note: 'Shots run end to end, 2-5s each. For one shot, open with "One continuous shot".',
+        heading: 'Bind every asset by explicit role',
+        example: 'Video 1 holds Image 3 while sitting on the chair in Image 4, saying: "The sunshine is lovely today."',
+        note: 'State in plain prose what each reference supplies — character, prop, environment, camera motion or voice timbre. The same asset can be cited more than once.',
       },
       {
-        heading: 'Say what a reference lends',
-        example: 'Reference the camera movement of Video 1 · Style references Image 2',
-        note: 'One file can be cited several times: appearance, motion, voice, style.',
+        heading: 'Structure long takes by timestamped shots',
+        example: 'Shot 1 [0-4s] wide establishing... Shot 2 [4-9s] close-up...',
+        note: 'HappyWan reaches 45 seconds in one pass. Open with "One continuous shot" for unbroken camera work, or lay out sequential beats with no gaps.',
       },
     ],
     [
       {
-        heading: 'Dialogue with a colon and quotes',
-        example: 'She whispers: "Not here."',
-        note: 'Write "No dialogue" when you want none, or it decides for itself.',
+        heading: 'Write dialogue, SFX and music directly',
+        example: 'She says: "We leave at dusk." · Footsteps crunch on gravel · No background music',
+        note: 'Prompt rewriting is off natively, so the model reads your exact words. Quote spoken lines after speaker + verb + colon, and write "No dialogue" or "No background music" when you want silence.',
       },
       {
-        heading: 'Sound and music outright',
-        example: 'splashing through puddles · cello enters very softly · No background music',
-        note: 'Described actions and materials fill the sound on their own; name music, or remove it.',
+        heading: 'Keep reference video clips 24-60 fps and trimmed',
+        note: 'Every reference video must run between 24 and 60 fps and 2-45 seconds, and reference video seconds bill in addition to output duration. Reference images and audio add nothing to the bill.',
+        critical: true,
       },
       {
-        heading: 'Reference video bills on top',
-        note: 'Reference video seconds are billed in addition to the output, so trim a reference clip to the part you need.',
+        heading: 'Frames and references are mutually exclusive',
+        note: 'First/last-frame mode and reference mode use separate endpoints and cannot mix. Pass a keyframe as Image 1 in reference mode when you need extra subjects or audio alongside it.',
       },
     ],
   ],
   footer: [
-    'Slates turns off the provider\'s prompt rewriter, so what you write is what the model reads. End with a short list of what must not appear (No subtitles, No watermark), never padded with what the prompt already says.',
+    'HappyWan performs no server-side prompt rewriting: write complete visual, motion, camera and audio detail yourself, and finish with a short list of concrete exclusions only when needed.',
   ],
 }
 
@@ -871,7 +871,7 @@ export const PROMPTING_TIPS: Record<PromptingTipsKey, PromptingTipsEntry> = {
   'omni-flash': OMNI_FLASH,
   'omni-flash-edit': OMNI_FLASH_EDIT,
   'minimax-h3': MINIMAX_H3,
-  'wan-3': WAN_3,
+  happywan: HAPPYWAN,
   'magi-2': MAGI_2,
   'nano-banana': NANO_BANANA,
   'gpt-image-2-6': GPT_IMAGE_26,

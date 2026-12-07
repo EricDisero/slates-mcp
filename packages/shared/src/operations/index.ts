@@ -2266,10 +2266,10 @@ export const VIDEO_MODELS = [
   // It replaced 1.1 (`omni-flash`, in RETIRED_MODELS) seat for seat; a desktop
   // without `video-models-v2` gets the 1.1 seat (`desktopModelId`).
   'omni-flash-1-2',
-  // Wan 3.0 (Alibaba, added 2026-10-17): 2-30s at 480p-1080p, sound on or off,
-  // start and end frames OR references (10 images, 5 videos, 5 audio clips).
-  // Reference video seconds bill on top of output seconds, so it has a vref key.
-  'wan-3.0',
+  // HappyWan (Alibaba, replaced Wan 3.0 on 2026-12-07): 2-45s at 480p-1080p,
+  // sound on or off, first/last frame OR references (50 images, 10 videos, 10
+  // audio clips). Reference video seconds bill on top of output seconds (`-vref-`).
+  'happywan',
   // MAGI-2 (added 2026-11-26): 4-30s at 1080p only, sound on or off, start and
   // end frames OR references (10 images, 5 videos, 5 audio clips). One price per
   // output second: references and sound do not move it.
@@ -4402,6 +4402,10 @@ async function desktopModelId<M extends string | null | undefined>(
   feature: string,
   seconds?: number
 ): Promise<{ model: M; note: string }> {
+  if (model === 'happywan') {
+    await desktop.requireCapability('happywan', feature)
+    return { model, note: '' }
+  }
   if (model && isOmniFlash12Model(model)) {
     const sent = (await omniFlashSeatFor(desktop, model, feature, seconds)) as M & string
     return { model: sent, note: omniFlashSubstitution(model, sent) }
@@ -5799,7 +5803,7 @@ export function videoCostKey(input: {
     const res = input.videoResolution ?? defaultVideoResolutionFor(input.model)
     return `omni-flash-1-2-${res}-${input.duration}s`
   }
-  if (input.model === 'wan-3.0') {
+  if (input.model === 'happywan') {
     // Mirrors wanCreditKey() in slate/src/shared/pricing.ts. Output seconds at
     // the chosen resolution. A reference video adds its own seconds ("billed in
     // addition to output duration", fal) and flips to `-vref-{res}-{T}s`,
@@ -5808,9 +5812,9 @@ export function videoCostKey(input: {
     const res = input.videoResolution ?? defaultVideoResolutionFor(input.model)
     if (refVideo.billed > 0) {
       // Never clamped: a clamp bills a longer clip at a shorter one's price.
-      return `wan-3.0-vref-${res}-${refVideo.billed + input.duration}s`
+      return `happywan-vref-${res}-${refVideo.billed + input.duration}s`
     }
-    return `wan-3.0-${res}-${input.duration}s`
+    return `happywan-${res}-${input.duration}s`
   }
   if (input.model === 'magi-2') {
     // Mirrors magiCreditKey() in slate/src/shared/pricing.ts. One resolution
@@ -6054,12 +6058,15 @@ function resolveVideoModel(raw: string): {
     'gemini-omni-flash-1.2': 'omni-flash-1-2',
     'omni-flash-1.2': 'omni-flash-1-2',
     'omni-flash-12': 'omni-flash-1-2',
-    'wan-3': 'wan-3.0',
-    'wan-3-0': 'wan-3.0',
-    'wan3': 'wan-3.0',
-    'wan3.0': 'wan-3.0',
-    'alibaba-wan-3.0': 'wan-3.0',
-    wan: 'wan-3.0',
+    'happy-wan': 'happywan',
+    'happywan-1.0': 'happywan',
+    'happy-wan-1.0': 'happywan',
+    'alibaba-happy-wan': 'happywan',
+    'alibaba-happywan': 'happywan',
+    'black-falcon': 'happywan',
+    'wan-4': 'happywan',
+    'wan-4.0': 'happywan',
+    wan: 'happywan',
     // Kling 4.0 spellings. The bare `kling` and `kling-v3` keep meaning 3.0,
     // the default Kling.
     'kling-v4': 'kling-v4.0',
@@ -6297,7 +6304,7 @@ export const generateVideo: Operation<{
     // multimodalRefSummary) rather than hand-typed, so a cap change in one
     // place cannot leave a stale number in a description an LLM reads.
     videoReferenceAssetIds: z.array(z.string()).optional().describe(
-      `Reference VIDEOS, cited in the prompt as "video 1", "video 2"… in the order given. ${multimodalRefModels().join(' / ')} only; per-model caps are on audioReferenceAssetIds. On Seedance and Wan 3.0, billing switches to the vref key (input+output seconds); Omni Flash caps each clip at ${omniFlashRefClipMax}s. Pass videoReferenceSecondsEach. Over the cap is REFUSED, never trimmed.`
+      `Reference VIDEOS, cited in the prompt as "video 1", "video 2"… in the order given. ${multimodalRefModels().join(' / ')} only; per-model caps are on audioReferenceAssetIds. On Seedance and HappyWan, billing switches to the vref key (input+output seconds); Omni Flash caps each clip at ${omniFlashRefClipMax}s. Pass videoReferenceSecondsEach. Over the cap is REFUSED, never trimmed.`
     ),
     videoReferenceSecondsEach: z.array(z.number()).optional().describe(
       "Each clip's duration in seconds (slates_list_assets shows it), same order and length as videoReferenceAssetIds. The desktop measures every clip for the quote; a desktop before that needs these."
@@ -6330,8 +6337,14 @@ export const generateVideo: Operation<{
     // spellings) with a teaching error, so a wrong id never costs the agent
     // a retry spiral. Anything the key encoded (duration/res/audio) fills
     // params the caller left blank; explicit params always win.
+    // Resolve live models and documented bare aliases (like `omni-flash` → `omni-flash-1-2`)
+    // first; retired ids removed from aliases (like `wan-3.0`) fail with an explicit replacement message.
     const resolved = resolveVideoModel(input.model)
     if (!resolved) {
+      const retired = retiredModelOfKey(input.model)
+      if (retired) {
+        throw new Error(`${retired} was retired and ${RETIRED_MODELS[retired]} replaced it. Use ${RETIRED_MODELS[retired]} with the same parameters.`)
+      }
       throw new Error(
         `Unknown video model "${input.model}". Valid model ids: ${VIDEO_MODELS.join(' | ')}. ` +
           `Registry entries like "kling-v3-standard-8s" or "seedance-2-1080p-8s" are COST keys, not model ids — ` +
@@ -6373,6 +6386,7 @@ export const generateVideo: Operation<{
     input.prompt ??= ''
     const needsRatio = aspectRatioApplies(input.model, {
       firstFrame: !!input.firstFrameAssetId,
+      lastFrame: !!input.lastFrameAssetId,
       referenceImages: [input.ingredientAssetIds, input.characterAssetIds, input.environmentAssetIds, input.styleAssetIds]
         .reduce((n, ids) => n + (ids?.length ?? 0), 0),
     })
@@ -6447,7 +6461,7 @@ export const generateVideo: Operation<{
       ]
       const shapeError =
         audioRefs > 0
-          ? 'Omni Flash takes no audio references. Drop them, or switch to seedance-2.5 or wan-3.0, which read reference audio.'
+          ? 'Omni Flash takes no audio references. Drop them, or switch to seedance-2.5 or happywan, which read reference audio.'
           : hasRefs && input.lastFrameAssetId
             ? 'Omni Flash takes a last frame only without references: references ride a different endpoint, with no end-frame slot. Drop the last frame or the references.'
             : input.lastFrameAssetId && !input.firstFrameAssetId
@@ -6466,15 +6480,14 @@ export const generateVideo: Operation<{
       }
     }
 
-    // Wan 3.0's and MAGI-2's SHAPE constraints. The same split as Omni Flash:
-    // image-to-video takes a start frame and an optional end frame,
-    // reference-to-video takes images, videos and audio, and the two never mix
-    // (Alibaba: "mutually exclusive"; MAGI-2: references "cannot be added to a
-    // frame request"). The reference endpoint has no frame slot, so frames with
-    // references are refused, never dropped (the MiniMax H3 rule, slate
-    // .claude/rules/models.md invariant 7). Caps are read from the SSOT.
-    if (input.model === 'wan-3.0' || input.model === 'magi-2') {
-      const label = input.model === 'wan-3.0' ? 'Wan 3.0' : 'MAGI-2'
+    // HappyWan's and MAGI-2's SHAPE constraints. The same split as Omni Flash:
+    // image-to-video takes frames (HappyWan allows first, last, or both; MAGI-2
+    // requires a start frame with a last frame), reference-to-video takes images,
+    // videos and audio, and the two never mix (Alibaba: "mutually exclusive";
+    // MAGI-2: references "cannot be added to a frame request"). Caps are read
+    // from the SSOT.
+    if (input.model === 'happywan' || input.model === 'magi-2') {
+      const label = input.model === 'happywan' ? 'HappyWan' : 'MAGI-2'
       const cap = getModelCapability(input.model)
       const imageRefs =
         (input.ingredientAssetIds?.length ?? 0) +
@@ -6496,7 +6509,7 @@ export const generateVideo: Operation<{
       const shapeError =
         refAll > 0 && (input.firstFrameAssetId || input.lastFrameAssetId)
           ? `${label} takes first/last frames OR references, not both: its reference endpoint has no frame slots. Drop one side.`
-          : input.lastFrameAssetId && !input.firstFrameAssetId
+          : input.model !== 'happywan' && input.lastFrameAssetId && !input.firstFrameAssetId
             ? `${label} needs a start frame (firstFrameAssetId) with a last frame.`
             : overCap
               ? `${label} takes at most ${overCap[1]} ${overCap[2]} (you passed ${overCap[0]}).`
@@ -6652,6 +6665,12 @@ export const generateVideo: Operation<{
       if (overCap) return ok(overCap)
     }
 
+    // Require the happywan desktop capability after all offline param/shape guards
+    // and before any desktop transport call.
+    if (input.model === 'happywan') {
+      await ctx.desktop().requireCapability('happywan', 'HappyWan video generation')
+    }
+
     // Resolve every asset reference (UUID or badge code) against the
     // project AT CALL TIME. Codes the user just spoke ("a8 is the one")
     // resolve to whatever exists NOW — including assets created in the UI
@@ -6728,13 +6747,13 @@ export const generateVideo: Operation<{
     // and corrects upward): it under-quotes, which is worse than asking. Wan 3.0 bills reference video
     // seconds on top of output seconds too, and Omni Flash's per-clip cap needs every length to check.
     const isSeedance = input.model.startsWith('seedance')
-    const needsRefSeconds = !desktopQuotes && (isSeedance || input.model === 'wan-3.0' || input.model === 'omni-flash-1-2')
+    const needsRefSeconds = !desktopQuotes && (isSeedance || input.model === 'happywan' || input.model === 'omni-flash-1-2')
     if (input.videoReferenceAssetId && needsRefSeconds && !input.videoReferenceSeconds) {
       return ok({
         requires_clarification: true,
         missing: ['videoReferenceSeconds'],
         message:
-          `A Seedance or Wan 3.0 video reference bills on combined input+output seconds (on a Seedance 2.5 Face row, max(input, output) + output), and Omni Flash caps each clip at ${omniFlashRefClipMax}s. Pass videoReferenceSeconds (the reference clip's duration, shown in slates_list_assets) so the pre-flight quote matches the bill.`,
+          `A Seedance or HappyWan video reference bills on combined input+output seconds (on a Seedance 2.5 Face row, max(input, output) + output), and Omni Flash caps each clip at ${omniFlashRefClipMax}s. Pass videoReferenceSeconds (the reference clip's duration, shown in slates_list_assets) so the pre-flight quote matches the bill.`,
       })
     }
     const pluralRefCount = input.videoReferenceAssetIds?.length ?? 0
@@ -6746,7 +6765,7 @@ export const generateVideo: Operation<{
         requires_clarification: true,
         missing: ['videoReferenceSecondsEach'],
         message:
-          `A Seedance or Wan 3.0 video reference bills on combined input+output seconds (on a Seedance 2.5 Face row, max(input, output) + output), and Omni Flash caps each clip at ${omniFlashRefClipMax}s. Pass videoReferenceSecondsEach with exactly ${pluralRefCount} duration${pluralRefCount === 1 ? '' : 's'}, in the same order as videoReferenceAssetIds (durations are shown in slates_list_assets), so the pre-flight quote matches the bill.`,
+          `A Seedance or HappyWan video reference bills on combined input+output seconds (on a Seedance 2.5 Face row, max(input, output) + output), and Omni Flash caps each clip at ${omniFlashRefClipMax}s. Pass videoReferenceSecondsEach with exactly ${pluralRefCount} duration${pluralRefCount === 1 ? '' : 's'}, in the same order as videoReferenceAssetIds (durations are shown in slates_list_assets), so the pre-flight quote matches the bill.`,
       })
     }
     // A desktop without Omni Flash 1.2 gets the 1.1 seat at the same price (`desktopModelId`), resolved before the
@@ -14244,7 +14263,7 @@ export function resolveGuideTopic(topic: string): string | null {
   if (t.startsWith('flux')) return 'slates-prompting-flux-3'
   if (t.startsWith('seedream')) return 'slates-prompting-seedream-5-5'
   if (t.startsWith('omni-flash') || t.startsWith('gemini-omni') || t === 'omni flash') return 'slates-prompting-omni-flash'
-  if (t.startsWith('wan') || t === 'alibaba-wan-3.0') return 'slates-prompting-wan-3'
+  if (t.startsWith('happywan') || t.startsWith('happy-wan') || t === 'alibaba-happy-wan' || t === 'black-falcon' || t.startsWith('wan') || t === 'alibaba-wan-3.0') return 'slates-prompting-happywan'
   if (t.startsWith('magi')) return 'slates-prompting-magi-2'
   // MiniMax H3 — both seats share one skill. Placed BEFORE the seed/seedance
   // block for the same reason seed-audio is: no prefix collision exists today,

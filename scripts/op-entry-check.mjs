@@ -48,13 +48,13 @@ if (process.argv.includes('--self-test')) {
 // capability check agrees with the price check. An illegal value still fails with the op's own words.
 const shared = await import(new URL('../packages/shared/dist/index.js', import.meta.url))
 const video = shared.ALL_OPERATIONS.find((o) => o.id === 'slates_generate_video')
-for (const [model, duration] of [['wan-3.0', '5'], ['wan-3.0', '6'], ['seedance-2.5', '5']]) {
+for (const [model, duration] of [['happywan', '5'], ['happywan', '6'], ['seedance-2.5', '5']]) {
   const p = shared.prepareOperation(video, { projectId: '8652884a-16ac-4531-b1f0-3d5ec5ea2b52', model, prompt: 'lava', duration, videoResolution: '720p' })
   if (!p.ok || p.call.input.duration !== Number(duration)) throw new Error(`${model} ${duration}s did not parse to a number: ${p.message ?? p.call.input.duration}`)
   const err = shared.checkDuration(model, p.call.input.duration, { videoResolution: '720p' })
   if (err) throw new Error(`${model} ${duration}s refused after the parse: ${err}`)
 }
-const bad = shared.prepareOperation(video, { projectId: '8652884a-16ac-4531-b1f0-3d5ec5ea2b52', model: 'wan-3.0', prompt: 'x', duration: 'five' })
+const bad = shared.prepareOperation(video, { projectId: '8652884a-16ac-4531-b1f0-3d5ec5ea2b52', model: 'happywan', prompt: 'x', duration: 'five' })
 if (bad.ok || !/duration/.test(bad.message)) throw new Error('a non-numeric duration must still fail, naming duration')
 
 const found = HOSTS.flatMap((dir) =>

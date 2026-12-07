@@ -73,6 +73,8 @@ export const RETIRED_SEATS: Readonly<Record<string, RetiredSeat>> = {
   // to the nearest rung Seedance has.
   'ltx-2-5': { replacement: 'seedance-2.5', label: 'LTX-2.5', retiredOn: '2026-11-25', keysBilledUntil: 'update-floor', oldGuide: 'slates-prompting-ltx-2-5', terms: LTX_TERMS, serverFiles: LTX_SERVER_FILES },
   'ltx-2-5-pro': { replacement: 'seedance-2.5', label: 'LTX-2.5 Pro', retiredOn: '2026-11-25', keysBilledUntil: 'update-floor', oldGuide: 'slates-prompting-ltx-2-5', terms: LTX_TERMS, serverFiles: LTX_SERVER_FILES },
+  // 2026-12-07 (Eric): HappyWan replaced Wan 3.0 at the same list price ($0.05/$0.10/$0.20 per sec) with 45s takes and 70 refs.
+  'wan-3.0': { replacement: 'happywan', label: 'Wan 3.0', retiredOn: '2026-12-07', keysBilledUntil: 'update-floor', oldGuide: 'slates-prompting-wan-3', terms: [] },
 }
 
 /**

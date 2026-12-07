@@ -11,7 +11,7 @@ const noTransport = { desktop: () => { throw new Error('no desktop call expected
 
 // audioReferenceSpokenText pairs by position on EVERY model: one line for two clips
 // would send clip A with clip B's words. It was enforced only inside the MiniMax block.
-for (const model of ['seedance-2.5', 'wan-3.0', 'magi-2', 'minimax-h3']) {
+for (const model of ['seedance-2.5', 'happywan', 'magi-2', 'minimax-h3']) {
   const r = await generateVideo.run(generateVideo.input.parse({
     model, projectId, prompt: 'Two people talk.', aspectRatio: '16:9', duration: 5,
     ingredientAssetIds: ['IMG-A1'], audioReferenceAssetIds: ['AUD-S1', 'AUD-S2'], audioReferenceSpokenText: ['the words in clip two'],
@@ -103,10 +103,11 @@ for (const model of VIDEO_MODELS) {
     if (rowBasis === 'actual' && max > 0 && clipsFit && verdict.actual <= max) assert.equal(verdict.error, null, `${model} [${clips.join(', ')}]s is ${verdict.actual.toFixed(1)}s measured, inside its ${max}s cap`)
     if (rowBasis === 'billed' && max > 0 && verdict.billed > max) assert.ok(verdict.error, `${model} [${clips.join(', ')}]s bills ${verdict.billed}s, past its ${max}s cap`)
   }
-  // kie-magi-2-docs.md sets a strict 30s maximum. Other rails allow small probe rounding errors.
+  // Rails with referenceSecondsTolerance: 0 (MAGI-2, HappyWan) enforce a strict maximum. Other rails allow small probe rounding errors.
   if (clip) {
     const justOver = checkReferenceSeconds(model, 'video', [clip.max + 0.03]).error ?? ''
-    assert.equal(/long\. Trim/.test(justOver), model === 'magi-2', `${model}: unexpected per-clip allowance at ${clip.max + 0.03}s`)
+    const strict = MODEL_CAPABILITIES[model]?.referenceSecondsTolerance === 0
+    assert.equal(/long\. Trim/.test(justOver), strict, `${model}: unexpected per-clip allowance at ${clip.max + 0.03}s`)
     assert.match(checkReferenceSeconds(model, 'video', [clip.max + 0.2]).error ?? '', /long\. Trim/, `${model}: a ${clip.max + 0.2}s clip is over its ${clip.max}s ceiling`)
   }
 }
@@ -126,7 +127,7 @@ for (const batch of [{ model: 'magi-2', duration: 8, batch: true }, { model: 'ma
   assert.equal(await estimateKey(batch), videoCostKey({ model: 'magi-2', duration: 8, batch: true }), `the estimate quotes the batch key for ${JSON.stringify(batch)}`)
 }
 assert.equal(await estimateKey({ model: 'magi-2', duration: 8, batch: false }), 'magi-2-1080p-8s')
-for (const model of VIDEO_MODELS.filter((m) => MODEL_CAPABILITIES[m].referenceVideoSecondsBasis === 'billed' || m === 'wan-3.0')) {
+for (const model of VIDEO_MODELS.filter((m) => MODEL_CAPABILITIES[m].referenceVideoSecondsBasis === 'billed' || m === 'happywan')) {
   const clips = [2.3, 2.3, 2.3]
   const key = videoCostKey({ model, duration: 5, videoReferenceSecondsEach: clips })
   assert.match(key, /-vref-.*-14s$/, `${model}: three 2.3s clips bill 9s in (3 each) plus 5s out, got ${key}`)
@@ -162,7 +163,7 @@ for (const seconds of recommended) assert.equal(await sfx(seconds), null, `the r
 // ── Pre-flight quality interceptors + video-ref look-first gate ─────────────
 {
   assert.ok(previsModelIssue('magi-2'), 'capability SSOT marks magi-2 poor for previs')
-  assert.ok(previsModelIssue('wan-3.0'), 'capability SSOT marks wan-3.0 poor for previs')
+  assert.ok(previsModelIssue('happywan'), 'capability SSOT marks happywan poor for previs')
   assert.equal(previsModelIssue('seedance-2.5'), null, 'capability SSOT marks seedance-2.5 supported for previs')
 
   const imgId = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000001'
@@ -184,7 +185,7 @@ for (const seconds of recommended) assert.equal(await sfx(seconds), null, `the r
       { id: liveVidId, code: 'VID-V2', label: 'Dancer clip', filePath: '/tmp/dancer.mp4', type: 'video', duration: 5 },
       { id: underscoreVidId, code: 'VID-V3', label: 'Garage clip', filePath: '/tmp/garage_blocking_v2.mp4', type: 'video', duration: 5 },
       // A generated clip is labelled from its prompt; a finished take keeps the previs it came from in its prompt.
-      { id: genClipId, code: 'VID-V4', label: 'A Goalkeeper Blocking A', prompt: 'A goalkeeper blocking a penalty.', model: 'wan-3.0', filePath: '/tmp/keeper.mp4', type: 'video', duration: 5 },
+      { id: genClipId, code: 'VID-V4', label: 'A Goalkeeper Blocking A', prompt: 'A goalkeeper blocking a penalty.', model: 'happywan', filePath: '/tmp/keeper.mp4', type: 'video', duration: 5 },
       { id: finishedTakeId, code: 'VID-V5', label: 'Neon take', prompt: 'VID-V2 = the blocking previz; cinematic neon rain street', model: 'seedance-2.5', filePath: '/tmp/take.mp4', type: 'video', duration: 5 },
       { id: uploadLabelId, code: 'VID-V6', label: 'Garage blocking v2', prompt: 'Imported file', model: 'uploaded', filePath: '/tmp/clip_a.mp4', type: 'video', duration: 5 },
       { id: uploadPathId, code: 'VID-V7', label: 'Clip B', prompt: 'Imported file', model: 'uploaded', filePath: '/tmp/garage_blocking_v2.mp4', type: 'video', duration: 5 },
@@ -239,7 +240,7 @@ for (const seconds of recommended) assert.equal(await sfx(seconds), null, `the r
       { model: 'seedance-2.5-720p-5s', cost_credits: 30 },
       { model: 'seedance-2.5-1080p-5s', cost_credits: 60 },
       { model: 'seedance-2.5-480p-5s', cost_credits: 14 },
-      { model: 'wan-3.0-vref-720p-10s', cost_credits: 22 },
+      { model: 'happywan-vref-720p-10s', cost_credits: 22 },
       { model: 'magi-2-1080p-5s', cost_credits: 25 },
     ]
     const cloud = {
@@ -268,8 +269,8 @@ for (const seconds of recommended) assert.equal(await sfx(seconds), null, `the r
     assert.equal(calls.posts.length, 1, 'override submits generation')
   }
 
-  // Interceptor 1b: blocking clip routed to Wan 3.0 or MAGI-2 refused even WITH image refs; Seedance + image ref passes look-first gate with video keyframes!
-  for (const badModel of ['wan-3.0', 'magi-2']) {
+  // Interceptor 1b: blocking clip routed to HappyWan or MAGI-2 refused even WITH image refs; Seedance + image ref passes look-first gate with video keyframes!
+  for (const badModel of ['happywan', 'magi-2']) {
     const { ctx, calls } = makeMockCtx()
     const res = await generateVideo.run(generateVideo.input.parse({
       model: badModel, projectId, prompt: 'A red drift car slides around the corner.', aspectRatio: '16:9', duration: 5,
@@ -347,15 +348,25 @@ for (const seconds of recommended) assert.equal(await sfx(seconds), null, `the r
       model: 'seedance-2.5', projectId, prompt: 'A red drift car slides around the corner.', aspectRatio: '16:9', duration: 5, videoResolution: '720p',
       videoReferenceAssetIds: ['VID-V1'], videoReferenceSecondsEach: [5], confirm: true, ...extra,
     })
-    // "blocking" as a verb in a live clip's prompt: not previs, so wan-3.0 with an image ref runs.
+    // "blocking" as a verb in a live clip's prompt: not previs, so happywan with an image ref runs.
     {
       const { ctx, calls } = makeMockCtx()
       const res = await generateVideo.run(generateVideo.input.parse({
-        model: 'wan-3.0', projectId, prompt: 'A goalkeeper blocking a penalty.', aspectRatio: '16:9', duration: 5, videoResolution: '720p',
+        model: 'happywan', projectId, prompt: 'A goalkeeper blocking a penalty.', aspectRatio: '16:9', duration: 5, videoResolution: '720p',
         ingredientAssetIds: ['IMG-A1'], videoReferenceAssetIds: ['VID-V2'], videoReferenceSecondsEach: [5], confirm: true,
       }), ctx)
       assert.equal(res.data?.requires_advisory_confirm, undefined, '"a goalkeeper blocking a penalty" is not previs')
       assert.equal(calls.posts.length, 1)
+    }
+    // Retired wan-3.0 is explicitly refused on generate (not silently rewritten), matching estimate.
+    {
+      const { ctx } = makeMockCtx()
+      await assert.rejects(
+        generateVideo.run(generateVideo.input.parse({
+          model: 'wan-3.0', projectId, prompt: 'Rain over a quiet pier.', aspectRatio: '16:9', duration: 5, videoResolution: '720p', confirm: true,
+        }), ctx),
+        /wan-3\.0 was retired and happywan replaced it/
+      )
     }
     // An underscore is a word boundary in an asset filename: garage_blocking_v2.mp4 is a bare previs clip.
     {
@@ -405,7 +416,7 @@ for (const seconds of recommended) assert.equal(await sfx(seconds), null, `the r
       const blockingRef = { kind: 'video', number: 1, durationSeconds: 5, label: 'Blocking: drift', note: 'slates:blender-blocking' }
       const named = { ...text(shot1, 'SHOT-A', 'A car drifts.'), name: 'Shot 1', referenceCount: 1, references: [blockingRef] }
       assert.equal((await shotQuote([named])).data?.advisory?.kind, 'bare-previs', 'a Shot named "Shot 1" with a Blender blocking clip is caught')
-      assert.equal((await shotQuote([{ ...named, model: 'wan-3.0' }])).data?.advisory?.kind, 'wrong-previs-model', 'the same clip on wan-3.0 is a wrong-model advisory')
+      assert.equal((await shotQuote([{ ...named, model: 'happywan' }])).data?.advisory?.kind, 'wrong-previs-model', 'the same clip on happywan is a wrong-model advisory')
       const live = { ...text(shot1, 'SHOT-A', 'A goalkeeper blocking a penalty.'), referenceCount: 2, references: [{ kind: 'video', number: 1, durationSeconds: 5, label: 'Match clip' }, { kind: 'image', number: 1, durationSeconds: null }] }
       assert.equal((await shotQuote([live])).data?.advisory, undefined, 'a live clip whose prompt says "blocking a penalty" is not previs')
     }
@@ -419,9 +430,9 @@ for (const seconds of recommended) assert.equal(await sfx(seconds), null, `the r
       videoReferenceSecondsEach: [5], confirm: true, ...extra,
     })
     for (const code of ['VID-V4', 'VID-V5']) {
-      for (const model of ['wan-3.0', 'seedance-2.5']) {
+      for (const model of ['happywan', 'seedance-2.5']) {
         const { ctx, calls } = makeMockCtx()
-        const res = await generateVideo.run(call({ model, videoReferenceAssetIds: [code], ...(model === 'wan-3.0' ? { ingredientAssetIds: ['IMG-A1'] } : {}) }), ctx)
+        const res = await generateVideo.run(call({ model, videoReferenceAssetIds: [code], ...(model === 'happywan' ? { ingredientAssetIds: ['IMG-A1'] } : {}) }), ctx)
         assert.equal(res.data?.requires_advisory_confirm, undefined, `${code} on ${model} is a generated take, not previs`)
         assert.equal(calls.posts.length, 1, `${code} on ${model} runs`)
       }
@@ -429,7 +440,7 @@ for (const seconds of recommended) assert.equal(await sfx(seconds), null, `the r
     // The same clip WITH no model on the payload and only a verb in it is not previs either; a real marker still is.
     {
       const verb = makeMockCtx()
-      const res = await generateVideo.run(call({ model: 'wan-3.0', videoReferenceAssetIds: ['VID-V9'], ingredientAssetIds: ['IMG-A1'] }), verb.ctx)
+      const res = await generateVideo.run(call({ model: 'happywan', videoReferenceAssetIds: ['VID-V9'], ingredientAssetIds: ['IMG-A1'] }), verb.ctx)
       assert.equal(res.data?.requires_advisory_confirm, undefined, 'no `model` on the payload: "blocking" the verb is still not previs')
     }
     // An upload named, filed or tagged as blocking is.
@@ -439,18 +450,18 @@ for (const seconds of recommended) assert.equal(await sfx(seconds), null, `the r
       assert.equal(a.data?.advisory?.kind, 'bare-previs', `uploaded ${code} with no image refs is bare previs`)
       assert.equal(bare.calls.posts.length, 0)
       const wrong = makeMockCtx()
-      const b = await generateVideo.run(call({ model: 'wan-3.0', videoReferenceAssetIds: [code], ingredientAssetIds: ['IMG-A1'] }), wrong.ctx)
-      assert.equal(b.data?.advisory?.kind, 'wrong-previs-model', `uploaded ${code} on wan-3.0 is a wrong-model advisory`)
+      const b = await generateVideo.run(call({ model: 'happywan', videoReferenceAssetIds: [code], ingredientAssetIds: ['IMG-A1'] }), wrong.ctx)
+      assert.equal(b.data?.advisory?.kind, 'wrong-previs-model', `uploaded ${code} on happywan is a wrong-model advisory`)
     }
     // A trim of a generated goalkeeper clip (model 'trimmed') is not previs; a trim of a `Blocking:` Blender render is.
     {
       const keeper = makeMockCtx()
-      const k = await generateVideo.run(call({ model: 'wan-3.0', videoReferenceAssetIds: ['VID-V10'], ingredientAssetIds: ['IMG-A1'] }), keeper.ctx)
+      const k = await generateVideo.run(call({ model: 'happywan', videoReferenceAssetIds: ['VID-V10'], ingredientAssetIds: ['IMG-A1'] }), keeper.ctx)
       assert.equal(k.data?.requires_advisory_confirm, undefined, 'a trimmed generated clip "Blocking A" is not previs')
-      assert.equal(keeper.calls.posts.length, 1, 'it runs on wan-3.0 with an image ref')
+      assert.equal(keeper.calls.posts.length, 1, 'it runs on happywan with an image ref')
       const garage = makeMockCtx()
-      const g = await generateVideo.run(call({ model: 'wan-3.0', videoReferenceAssetIds: ['VID-V11'], ingredientAssetIds: ['IMG-A1'] }), garage.ctx)
-      assert.equal(g.data?.advisory?.kind, 'wrong-previs-model', 'a trimmed `Blocking: garage` render is previs on wan-3.0')
+      const g = await generateVideo.run(call({ model: 'happywan', videoReferenceAssetIds: ['VID-V11'], ingredientAssetIds: ['IMG-A1'] }), garage.ctx)
+      assert.equal(g.data?.advisory?.kind, 'wrong-previs-model', 'a trimmed `Blocking: garage` render is previs on happywan')
       const bare = makeMockCtx()
       const b = await generateVideo.run(call({ videoReferenceAssetIds: ['VID-V11'] }), bare.ctx)
       assert.equal(b.data?.advisory?.kind, 'bare-previs', 'a trimmed `Blocking: garage` render with no image ref is bare previs')
@@ -458,13 +469,13 @@ for (const seconds of recommended) assert.equal(await sfx(seconds), null, `the r
       // A trim whose inherited label carries a strict previs word is NOT previs; the tag on a trim still is.
       for (const code of ['VID-V12', 'VID-V13', 'VID-V14']) {
         const clean = makeMockCtx()
-        const c = await generateVideo.run(call({ model: 'wan-3.0', videoReferenceAssetIds: [code], ingredientAssetIds: ['IMG-A1'] }), clean.ctx)
+        const c = await generateVideo.run(call({ model: 'happywan', videoReferenceAssetIds: [code], ingredientAssetIds: ['IMG-A1'] }), clean.ctx)
         assert.equal(c.data?.requires_advisory_confirm, undefined, `trimmed ${code} (strict word in inherited label) is not previs`)
-        assert.equal(c.data?.advisory, undefined, `trimmed ${code} raises no advisory on wan-3.0`)
-        assert.equal(clean.calls.posts.length, 1, `trimmed ${code} runs on wan-3.0 with an image ref`)
+        assert.equal(c.data?.advisory, undefined, `trimmed ${code} raises no advisory on happywan`)
+        assert.equal(clean.calls.posts.length, 1, `trimmed ${code} runs on happywan with an image ref`)
       }
       const tagged = makeMockCtx()
-      const t = await generateVideo.run(call({ model: 'wan-3.0', videoReferenceAssetIds: ['VID-V15'], ingredientAssetIds: ['IMG-A1'] }), tagged.ctx)
+      const t = await generateVideo.run(call({ model: 'happywan', videoReferenceAssetIds: ['VID-V15'], ingredientAssetIds: ['IMG-A1'] }), tagged.ctx)
       assert.equal(t.data?.advisory?.kind, 'wrong-previs-model', 'a trim tagged slates:blender-blocking is still previs')
     }
     // Saved Shots: the route reports no `model`, so the asset list supplies it.

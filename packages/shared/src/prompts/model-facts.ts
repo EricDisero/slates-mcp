@@ -442,15 +442,15 @@ export const MODEL_FACTS: ModelFact[] = [
     notes: 'THE BUDGET SEAT of the MiniMax family: a second post-train of the H3 weights, billed at half H3 Max\'s rate at every tier. Its 1080p is a refinement of the native 768p render, not a native 1080p generation. INPUTS ARE FRAMES, NOT REFERENCES: text-to-video and start/end frames only, with no reference endpoint, so reference-driven consistency goes to H3 Max or base H3. Route here for drafts, volume and cheap coverage, then re-run the keeper on H3 Max or a hero seat.',
   },
   {
-    id: 'wan-3.0',
-    tipsKey: 'wan-3',
+    id: 'happywan',
+    tipsKey: 'happywan',
     route: 'generate',
     tier: 'specialist',
-    label: 'Wan 3.0',
+    label: 'HappyWan',
     kind: 'video',
-    // 10 images + 5 videos (15s total) + 5 audio (15s total), 20 files max.
-    ...caps('wan-3.0'),
-    notes: 'Alibaba\'s video model, added 2026-10-17: first on Artificial Analysis text-to-video that day, at about a third of Seedance 2.5\'s price per second at 1080p. Long single takes, multi-shot sequences with timestamps, sound on or off. Start frame with an optional last frame, or references across images, videos and audio cited as Image N / Video N / Audio N (audio-only allowed); frames and references never mix. Reference video seconds bill on top of the output. Route here for long takes, timed multi-shot scenes and reference-driven shots on a budget; Seedance 2.5 stays the default. VIDEO-ONLY.',
+    // 50 images + 10 videos (45s total, 24-60 fps) + 10 audio (45s total), 70 files max.
+    ...caps('happywan'),
+    notes: 'Alibaba\'s flagship all-in-one video model, added 2026-12-07: extended single-pass takes with native dialogue, sound effects and music, sound on or off, and no server-side prompt rewriting. First frame, last frame, or both, or heavy multimodal references across images, videos and audio cited as Image N / Video N / Audio N (audio-only allowed); frames and references never mix. Reference video seconds bill on top of the output. Route here for long single-pass takes, timed multi-shot scenes and reference-heavy shots on a budget; Seedance 2.5 stays the default. VIDEO-ONLY.',
   },
   {
     id: 'magi-2',

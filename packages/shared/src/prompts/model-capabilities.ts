@@ -100,13 +100,12 @@ const KLING_V4_ASPECT_RATIOS: AspectRatio[] = ['16:9', '9:16', '1:1', '21:9']
 const OMNI_FLASH_ASPECT_RATIOS: AspectRatio[] = ['16:9', '9:16']
 
 /**
- * Wan 3.0: five. Read off fal's live OpenAPI 2026-10-17 for all three
- * `alibaba/wan-3.0/*` endpoints: `adaptive`, `16:9`, `4:3`, `1:1`, `3:4`,
- * `9:16`. We never send `adaptive` (it is not an AspectRatio in this
- * vocabulary, and the composer always has an explicit ratio), the same call
- * the H3 rows make.
+ * HappyWan: six explicit ratios (fal OpenAPI 2026-12-07 for alibaba/happy-wan/*:
+ * `adaptive`, `21:9`, `16:9`, `4:3`, `1:1`, `3:4`, `9:16`). Kept as its own
+ * constant rather than sharing Seedance or MAGI-2. `adaptive` is omitted from
+ * the picker vocabulary and applied by omitting `aspect_ratio` on i2v.
  */
-const WAN_3_ASPECT_RATIOS: AspectRatio[] = ['16:9', '4:3', '1:1', '3:4', '9:16']
+const HAPPYWAN_ASPECT_RATIOS: AspectRatio[] = ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16']
 
 /**
  * MAGI-2: six, on the text-to-video and reference-to-video requests (Kie's
@@ -435,6 +434,8 @@ export const VIDEO_REFERENCE_UPLOAD_BYTES = 200 * 1024 * 1024
 
 export interface ModelCapability {
   soundCanBeDisabled?: boolean
+  /** True when the model accepts an end frame alone (without a start frame) on image-to-video. */
+  standaloneLastFrame?: boolean
   maxPromptLength?: number
   promptOptionalWithFirstFrame?: boolean
   imageResolutions?: ImageResolution[]
@@ -813,39 +814,41 @@ export const MODEL_CAPABILITIES: Record<string, ModelCapability> = {
     maxIngredientImages: 0,
   },
 
-  // ── Wan 3.0 (Alibaba, on fal — added 2026-10-17) ──────────────────────────
+  // ── HappyWan (Alibaba, on fal — replaced Wan 3.0 on 2026-12-07) ──────────
   //
-  // Every value READ OFF fal's live OpenAPI, 2026-10-17:
-  //   alibaba/wan-3.0/{text-to-video,image-to-video,reference-to-video}
-  // Wan 3.0 Prime (`alibaba/wan-3.0-prime/*`, the same model faster and 40%
-  // dearer) is deliberately absent. Frames ride image-to-video and references
-  // ride reference-to-video; Alibaba: "First-and-last-frame mode and
-  // all-reference mode are mutually exclusive."
+  // Every value READ OFF fal's live OpenAPI and Alibaba Cloud Model Studio docs,
+  // ripped 2026-12-07 (second-brain business/projects/slates/provider-docs/
+  // fal-happywan-openapi-schemas.md and alibaba-happywan-docs.md):
+  //   alibaba/happy-wan/{text-to-video,image-to-video,reference-to-video}
+  // HappyWan Prime (`alibaba/happy-wan/prime/*`, faster at +40%) and edit/extend
+  // endpoints are excluded at the allowlist. `wan-3.0` is in RETIRED_SEATS;
+  // slates-api keeps its keys billable for older desktops. Frames and references
+  // never mix.
 
-  'wan-3.0': {
+  'happywan': {
     soundCanBeDisabled: true,
+    standaloneLastFrame: true,
     maxPromptLength: 20000,
-    aspectRatios: WAN_3_ASPECT_RATIOS,
-    // fal enum 480p / 720p / 1080p, schema default 1080p. Our default is 720p
-    // for the Seedance 2.5 reason: a 30s take at 1080p is 300 credits, and
-    // reaching a tier and defaulting to it are different decisions.
+    aspectRatios: HAPPYWAN_ASPECT_RATIOS,
+    // fal enum 480p / 720p / 1080p, schema default 1080p. Default 720p so a 45s
+    // take does not surprise at 450 credits.
     videoResolution: { options: ['480p', '720p', '1080p'], default: '720p' },
-    // integer 2-30, or null for "smart duration" (the model picks the length).
-    // We never send null: there is no key for a length we did not choose.
-    duration: { min: 2, max: 30, mode: 'continuous' },
-    // reference_image_urls maxItems 10; reference_video_urls maxItems 5,
-    // "totaling at most 15 seconds. Each clip must be at least 16 fps. Input
-    // video duration is billed in addition to output duration.";
-    // reference_audio_urls maxItems 5, "totaling at most 15 seconds".
-    // Alibaba: "up to 20 multi-modal reference materials" per request.
-    maxIngredientImages: 10,
-    maxReferenceVideos: 5,
-    maxReferenceAudio: 5,
-    maxReferenceFilesTotal: 20,
-    maxReferenceVideoSeconds: 15,
-    maxReferenceAudioSeconds: 15,
+    // integer 2-45, or null ("smart duration", refused server-side).
+    duration: { min: 2, max: 45, mode: 'continuous' },
+    // fal reference-to-video OpenAPI: maxItems 50 images, 10 videos (2-45s each,
+    // 24-60 fps, <=100 MB, 45s total), 10 audio (2-45s each, <=15 MB, 45s total);
+    // Alibaba API ref: up to 70 reference inputs combined. Exact 45s cap (no 0.05s slack).
+    maxIngredientImages: 50,
+    maxReferenceVideos: 10,
+    maxReferenceAudio: 10,
+    maxReferenceFilesTotal: 70,
+    referenceVideoDuration: { min: 2, max: 45 },
+    referenceAudioDuration: { min: 2, max: 45 },
+    maxReferenceVideoSeconds: 45,
+    maxReferenceAudioSeconds: 45,
+    referenceSecondsTolerance: 0,
     previsSupport: 'poor',
-    previsUnsupportedReason: 'Wan 3.0 does not reliably hold grey-box Blender previs blocking paths; route previs clips to seedance-2.5.',
+    previsUnsupportedReason: 'HappyWan has not been verified on grey-box Blender previs blocking paths; route previs clips to seedance-2.5.',
   },
 
   // ── MAGI-2 (added 2026-11-26) ─────────────────────────────────────────────
@@ -1467,9 +1470,11 @@ export function videoPromptError(model: string, prompt: unknown, firstFrame: boo
 /** Whether the aspect ratio shapes this request. With a start frame the frame
  *  decides, unless the row's frame request carries a ratio
  *  (`aspectRatioWithFirstFrame`). */
-export function aspectRatioApplies(model: string, opts: { firstFrame?: boolean; referenceImages?: number } = {}): boolean {
-  if (!opts.firstFrame) return true
-  const rule = MODEL_CAPABILITIES[model]?.aspectRatioWithFirstFrame
+export function aspectRatioApplies(model: string, opts: { firstFrame?: boolean; lastFrame?: boolean; referenceImages?: number } = {}): boolean {
+  const cap = MODEL_CAPABILITIES[model]
+  const hasFrame = !!opts.firstFrame || (!!opts.lastFrame && !!cap?.standaloneLastFrame)
+  if (!hasFrame) return true
+  const rule = cap?.aspectRatioWithFirstFrame
   return rule === 'always' || (rule === 'with-references' && (opts.referenceImages ?? 0) > 0)
 }
 
@@ -1582,7 +1587,7 @@ export function checkVideoParams(
 ): { field: 'aspectRatio' | 'videoResolution' | 'references' | 'duration'; message: string } | null {
   const name = req.label ?? model
   const refs = req.referenceImages ?? 0
-  const ratio = aspectRatioApplies(model, { firstFrame: req.firstFrame, referenceImages: refs })
+  const ratio = aspectRatioApplies(model, { firstFrame: req.firstFrame, lastFrame: req.lastFrame, referenceImages: refs })
     ? checkAspectRatio(model, req.aspectRatio, req.provider, name)
     : null
   if (ratio) return { field: 'aspectRatio', message: ratio }
