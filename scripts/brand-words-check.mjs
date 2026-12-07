@@ -66,6 +66,8 @@ function selfTest() {
   const cases = [
     ['a description fails', "description: 'Search the HyperFrames registry'", 1],
     ['the company in a string fails', "const hint = 'Sign in to HeyGen'", 1],
+    ['the slow-motion model’s name fails', "const label = 'RIFE'", 1],
+    ['a word it is inside passes', "const line = 'strife is rifer'", 0],
     ['a comment passes', '// HyperFrames blocks', 0],
     ['an import passes', "import { x } from '../skills/hyperframes.js'", 0],
     ['an identifier in a template passes', 'const t = `topic motion/${HYPERFRAMES_MAPPING}`', 0],
