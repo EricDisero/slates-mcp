@@ -90,6 +90,7 @@ const REQUIRED_CAPABILITIES: Array<[token: string, what: string, fallback?: stri
   ['board-progress', 'board progress'],
   ['cut-edit', 'editing a cut'],
   ['seedance-drafts', 'finishing draft takes and cuts'],
+  ['video-batch', 'Batch video'],
   ['recipe-lookup', 'what made an exported ad'],
   ['sheet-tool-seats', 'sheet tools on the default image seat'],
   ['image-variations', 'more than 4 images per call'],

@@ -28,6 +28,20 @@ for (const model of ['seedance-2.5', 'wan-3.0', 'magi-2', 'minimax-h3']) {
   assert.match((await magi({ ingredientAssetIds: Array.from({ length: 11 }, (_, i) => `IMG-A${i}`) })).data?.message ?? '', /at most 10 reference images/, 'magi-2: the eleventh image is refused')
   assert.equal(videoCostKey({ model: 'magi-2', duration: 8 }), 'magi-2-1080p-8s')
   assert.equal(videoCostKey({ model: 'magi-2', duration: 8, videoReferenceSecondsEach: [10, 12] }), 'magi-2-1080p-8s', 'magi-2: reference video adds nothing to the key')
+  // Batch: its own key, magi-2 only, no frames, and never sent to a desktop that would drop the flag.
+  assert.equal(videoCostKey({ model: 'magi-2', duration: 8, batch: true }), 'magi-2-batch-1080p-8s')
+  for (const frame of [{ firstFrameAssetId: 'IMG-F1' }, { lastFrameAssetId: 'IMG-F2' }]) {
+    await assert.rejects(magi({ batch: true, ...frame }), /cannot use a start or end frame/, `magi-2: batch with ${Object.keys(frame)[0]} is refused`)
+    await assert.rejects(createShot.run(createShot.input.parse({ projectId, prompt: 'A runner.', model: 'magi-2', params: { batch: true }, ...frame }), noTransport), /cannot use a start or end frame/)
+  }
+  const oldDesktop = { ...noTransport, desktop: () => ({ requireCapability: async (cap) => { throw new Error(`no ${cap}`) } }) }
+  await assert.rejects(generateVideo.run(generateVideo.input.parse({ model: 'magi-2', projectId, prompt: 'A runner.', aspectRatio: '16:9', duration: 8, batch: true }), oldDesktop), /no video-batch/)
+  for (const model of VIDEO_MODELS.filter((m) => m !== 'magi-2')) {
+    const call = { model, prompt: 'A runner.', duration: 5, batch: true }
+    await assert.rejects(generateVideo.run(generateVideo.input.parse({ ...call, projectId }), noTransport), /magi-2 only/, `${model}: batch is refused by generate`)
+    await assert.rejects(estimateGenerationCost.run(estimateGenerationCost.input.parse(call), noTransport), /magi-2 only/, `${model}: batch is refused by the estimate`)
+    await assert.rejects(createShot.run(createShot.input.parse({ projectId, prompt: 'A runner.', model, params: { batch: true } }), noTransport), /magi-2 only/, `${model}: batch is refused on a Shot`)
+  }
 }
 
 // The Shot path pairs through the same rule.
@@ -108,6 +122,10 @@ const estimateKey = async (input) => {
     return /^No price for (\S+):/.exec(e.message)?.[1] ?? `no key (${e.message})`
   }
 }
+for (const batch of [{ model: 'magi-2', duration: 8, batch: true }, { model: 'magi-2-1080p-8s', batch: true }, { model: 'magi-2-batch-1080p', duration: 8 }]) {
+  assert.equal(await estimateKey(batch), videoCostKey({ model: 'magi-2', duration: 8, batch: true }), `the estimate quotes the batch key for ${JSON.stringify(batch)}`)
+}
+assert.equal(await estimateKey({ model: 'magi-2', duration: 8, batch: false }), 'magi-2-1080p-8s')
 for (const model of VIDEO_MODELS.filter((m) => MODEL_CAPABILITIES[m].referenceVideoSecondsBasis === 'billed' || m === 'wan-3.0')) {
   const clips = [2.3, 2.3, 2.3]
   const key = videoCostKey({ model, duration: 5, videoReferenceSecondsEach: clips })

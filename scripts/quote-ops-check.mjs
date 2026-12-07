@@ -237,7 +237,16 @@ try {
       assert.equal(sent.model, 'magi-2')
       assert.equal(sent.aspectRatio, shape.aspectRatio)
       assert.equal(sent.prompt, shape.prompt ?? '')
+      assert.equal('batch' in sent, false, 'a live request carries no batch field')
     }
+    // Batch: the quote and the send carry the flag, and no call waits 24 hours.
+    quote = { costKey: videoCostKey({ model: 'magi-2', duration: 5, batch: true }), credits: 13 }
+    const batch = await generateVideo.run({ ...magi, aspectRatio: '16:9', prompt: 'A runner.', batch: true, confirm: true }, ctxFor(d, cloud({ [quote.costKey]: 13 })))
+    assert.deepEqual([batch.data.variant, batch.data.cost_credits], ['magi-2-batch-1080p-5s', 13])
+    assert.match(batch.text, /up to 24 hours/)
+    assert.equal(d.sent('POST /agent/generation/video-quote').at(-1).request.batch, true)
+    const sentBatch = d.sent('POST /agent/generation/video').at(-1)
+    assert.deepEqual([sentBatch.batch, sentBatch.background, sentBatch.maxCredits], [true, true, 13])
     for (const shape of [{}, { prompt: '😀'.repeat(15001) }]) {
       assert.deepEqual((await generateVideo.run({ ...magi, ...shape }, ctx)).data.missing, ['prompt'])
     }

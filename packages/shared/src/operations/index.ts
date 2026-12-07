@@ -605,14 +605,18 @@ function backgroundSubmitted(
   kind: string,
   ids: string[],
   extra: Record<string, unknown>,
-  note?: string
+  note?: string,
+  batch?: boolean
 ): OperationResult {
   const idText = ids.length > 0 ? ids.join(', ') : '(no id returned)'
   return {
     text:
       `Submitted ${kind} in the background — generationId(s): ${idText}. ` +
-      `Call slates_get_generation_status with waitSeconds: 45 (it long-polls and returns on completion — ` +
-      `never a rapid loop; video renders commonly take 1-5 minutes). Generations survive app restarts. ` +
+      (batch
+        ? 'Batch can take up to 24 hours: tell the user, do not wait for it, and call slates_get_generation_status when they ask. '
+        : `Call slates_get_generation_status with waitSeconds: 45 (it long-polls and returns on completion — ` +
+          `never a rapid loop; video renders commonly take 1-5 minutes). `) +
+      `Generations survive app restarts. ` +
       BACKGROUND_REVIEW_POINTER +
       (note ? ` ${note}` : ''),
     data: { generationIds: ids, status: 'processing', ...extra },
@@ -2407,6 +2411,8 @@ function editClipBounds(model: string): { min: number; max: number } {
   return { min: d.min, max: d.max }
 }
 
+const BATCH_DESCRIBE = 'magi-2 only: costs less, can take up to 24 hours, no start or end frame.'
+
 /** Resolutions any edit engine exposes as a PARAM. Seedance's and Omni Flash's
  *  edit prices move with resolution; the Kling rows follow the source. */
 const EDIT_VIDEO_RESOLUTIONS = videoResolutionUnion(['seedance-2.5-edit', 'omni-flash-1-2-edit'])
@@ -2427,6 +2433,7 @@ export const estimateGenerationCost: Operation<{
   aspectRatio?: string
   sound?: boolean
   seedanceDraft?: boolean
+  batch?: boolean
   seedanceFace?: boolean
   seedanceRealFace?: boolean
   referenceImages?: number
@@ -2464,6 +2471,7 @@ export const estimateGenerationCost: Operation<{
     aspectRatio: z.string().optional().describe('GPT Image: the frame shape changes the price; pass the generation\'s value.'),
     sound: z.boolean().optional().describe('Kling 3.0: a silent take prices differently from one with sound. Omitted means sound on, as generation bills it; pass false to price a silent take. Kling 4K keys include audio.'),
     seedanceDraft: z.boolean().optional().describe('Create a finishable Seedance 2.5 preview at 480p.'),
+    batch: z.boolean().optional().describe(BATCH_DESCRIBE),
     seedanceFace: z.boolean().optional().describe('Seedance Face row, for an AI character\'s face.'),
     seedanceRealFace: z.boolean().optional().describe('Seedance with a consented real person (premium key).'),
     videoReferenceSecondsEach: z.array(z.number().nonnegative()).optional().describe('Seconds of each reference video, one per clip. Never the sum.'),
@@ -2486,11 +2494,12 @@ export const estimateGenerationCost: Operation<{
       const video = resolveVideoModel(input.model)
       input.videoResolution = draftResolution(video?.model, input.videoResolution ?? video?.videoResolution)
     }
+    if (input.batch) assertBatch(resolveVideoModel(input.model)?.model)
     const registry = await ctx.cloud().get<ModelRegistryResponse>('/api/agent/models')
     const byKey = new Map(registry.models.filter((m) => !retiredModelOfKey(m.model)).map((m) => [m.model, creditCost(m)]))
 
     // 1) exact registry cost key
-    let key: string | null = !input.seedanceDraft && byKey.has(input.model) ? input.model : null
+    let key: string | null = !input.seedanceDraft && !input.batch && byKey.has(input.model) ? input.model : null
     // 2) image base id + resolution (+ quality for GPT Image)
     if (!key) {
       // IMAGE_MODELS, never a second hand-typed copy: this list is declared
@@ -2637,6 +2646,7 @@ export const estimateGenerationCost: Operation<{
           seedanceRealFace: input.seedanceRealFace ?? resolved.seedanceRealFace,
           referenceImages: input.referenceImages ?? resolved.referenceImages,
           videoReferenceSecondsEach: referenceVideoClips(input), audioRefSeconds: input.audioRefSeconds,
+          batch: input.batch || resolved.batch,
         })
       }
     }
@@ -5715,6 +5725,7 @@ export function videoCostKey(input: {
    *  (which it re-derives from the request itself). */
   referenceImages?: number
   audioRefSeconds?: number
+  batch?: boolean
 }): string {
   const refVideo = checkReferenceSeconds(input.model, 'video', referenceVideoClips(input))
   // EXACT-ID MAP, NEVER A PREFIX: 'minimax-h3-max' starts with 'minimax-h3'.
@@ -5804,8 +5815,8 @@ export function videoCostKey(input: {
   if (input.model === 'magi-2') {
     // Mirrors magiCreditKey() in slate/src/shared/pricing.ts. One resolution
     // and one rate per output second on every endpoint: references, sound and
-    // frames do not move the price, so the key is the length alone.
-    return `magi-2-1080p-${input.duration}s`
+    // frames do not move the price, so the key is the length, and Batch or not.
+    return `magi-2-${input.batch ? 'batch-' : ''}1080p-${input.duration}s`
   }
   throw new Error(`Unknown video model: ${input.model}`)
 }
@@ -5956,6 +5967,7 @@ function resolveVideoModel(raw: string): {
   seedanceFace?: boolean
   seedanceRealFace?: boolean
   referenceImages?: number
+  batch?: boolean
 } | null {
   let s = raw.trim().toLowerCase()
   const out: ReturnType<typeof resolveVideoModel> = { model: 'kling-v3.0-std' }
@@ -5999,6 +6011,10 @@ function resolveVideoModel(raw: string): {
     if (face[1] === 'realface') out!.seedanceRealFace = true
     else out!.seedanceFace = true
     s = s.replace(face[0], '')
+  }
+  if (/-batch\b/.test(s)) {
+    out!.batch = true
+    s = s.replace(/-batch\b/, '')
   }
   const direct = (VIDEO_MODELS as readonly string[]).find((m) => m === s)
   if (direct) {
@@ -6169,6 +6185,12 @@ function draftResolution(model: string | undefined, resolution?: string): '480p'
   return '480p'
 }
 
+/** Batch is magi-2's alone and takes no frames. The desktop's `batchRefusal` is the same rule. */
+function assertBatch(model: string | undefined, hasFrame = false): void {
+  if (model !== 'magi-2') throw new Error('Batch works on magi-2 only. Pass model magi-2, or leave batch out.')
+  if (hasFrame) throw new Error('Batch cannot use a start or end frame. Remove the frame, or leave batch out.')
+}
+
 export const generateVideo: Operation<{
   prompt?: string
   // Accepts base ids AND registry cost-key spellings — normalized by
@@ -6195,6 +6217,7 @@ export const generateVideo: Operation<{
   audioLanguage?: 'EN' | 'ZH' | 'JA' | 'KO' | 'ES'
   generateMusic?: boolean
   seedanceDraft?: boolean
+  batch?: boolean
   seedanceFace?: boolean
   seedanceRealFace?: boolean
   realFaceConsent?: boolean
@@ -6289,6 +6312,7 @@ export const generateVideo: Operation<{
     audioLanguage: z.enum(['EN', 'ZH', 'JA', 'KO', 'ES']).optional().describe('Any Kling 3.0 model with sound on — language for dialogue.'),
     generateMusic: z.boolean().optional().describe('Any Kling 3.0 model with sound on — auto-generate background music.'),
     seedanceDraft: z.boolean().optional().describe('Create a finishable Seedance 2.5 preview at 480p.'),
+    batch: z.boolean().optional().describe(BATCH_DESCRIBE),
     seedanceFace: z.boolean().optional().describe('Seedance only: a reference shows an AI character\'s face. Without it, faces are blocked; the estimate prices it. A real person fails here with [REAL_FACE_DETECTED]; see seedanceRealFace.'),
     seedanceRealFace: z.boolean().optional().describe('Seedance ONLY: a reference shows a REAL person. The real-person tier, priced above Face: estimate it with the flag set first. REQUIRES realFaceConsent=true.'),
     realFaceConsent: z.boolean().optional().describe('MANDATORY with seedanceRealFace: true ONLY after the user has explicitly confirmed they hold rights/consent to this likeness and it does not impersonate or misrepresent them. Refused without it; public figures fail on every tier.'),
@@ -6319,6 +6343,11 @@ export const generateVideo: Operation<{
       await ctx.desktop().requireCapability('seedance-drafts', 'Seedance 2.5 drafts and 4K output')
     }
     if (input.seedanceDraft) input.videoResolution = draftResolution(input.model, input.videoResolution ?? resolved.videoResolution)
+    input.batch ||= resolved.batch
+    if (input.batch) {
+      assertBatch(input.model, !!(input.firstFrameAssetId || input.lastFrameAssetId))
+      await ctx.desktop().requireCapability('video-batch', 'Batch video')
+    }
     const imageRefs = (input.firstFrameAssetId ? 1 : 0) + (input.lastFrameAssetId ? 1 : 0) +
       (input.ingredientAssetIds?.length ?? 0) + (input.characterAssetIds?.length ?? 0) +
       (input.environmentAssetIds?.length ?? 0) + (input.styleAssetIds?.length ?? 0)
@@ -6760,6 +6789,7 @@ export const generateVideo: Operation<{
       seedanceFace: input.seedanceFace,
       seedanceRealFace: input.seedanceRealFace,
       seedanceDraft: input.seedanceDraft,
+      ...(input.batch ? { batch: true } : {}),
       realFaceConsent: input.realFaceConsent,
       negativePrompt: input.negativePrompt,
       ...folderBody(input.folderId),
@@ -6788,6 +6818,7 @@ export const generateVideo: Operation<{
           // Every reference clip, both shapes: quoting only the singular would
           // understate a multi-clip call.
           videoReferenceSecondsEach: referenceClips,
+          batch: input.batch,
         }))
     // Hard consent gate, checked before any spend: the real-face route is
     // consent-attested by design (the desktop enforces it too).
@@ -7059,7 +7090,9 @@ export const generateVideo: Operation<{
       }
     }
 
-    if (input.background) {
+    // Batch can take 24 hours, so no call waits for one.
+    const background = input.background || input.batch
+    if (background) {
       await desktop.requireCapability('background-generation', 'background generation')
     }
     const approved = approvedSpend(ctx, input)
@@ -7078,7 +7111,7 @@ export const generateVideo: Operation<{
       // The desktop composes the request again and sends nothing that prices above its own quote, which the
       // check above holds at or below the approved credits, for the quote they were approved for.
       ...(quote ? heldBody(quote.credits, approved.quoteFingerprint) : {}),
-      background: input.background,
+      background,
     })
     if (result.quoteExceeded) {
       return ok(videoPriceChanged(input.model, result.quoteExceeded.costKey, result.quoteExceeded.credits, quotedCredits))
@@ -7106,7 +7139,8 @@ export const generateVideo: Operation<{
             ...(resolvedRefs.get(ref) ?? { id: ref, code: null, label: null }),
           })),
         },
-        [refEcho, seat.note, ...warnings].filter(Boolean).join(' ')
+        [refEcho, seat.note, ...warnings].filter(Boolean).join(' '),
+        input.batch
       )
     }
     const draftExpiresAt = result.draftExpiresAt ?? extractDraftExpiresAt(result.asset)
@@ -12324,6 +12358,7 @@ function shotParamsShape(described: boolean): z.ZodRawShape {
     negativePrompt: z.string().optional(),
     sound: d(z.boolean().optional(), 'Video models that co-generate audio.'),
     seedanceDraft: d(z.boolean().optional(), 'Make a finishable Seedance 2.5 preview at 480p.'),
+    batch: d(z.boolean().optional(), BATCH_DESCRIBE),
     seedanceFace: d(
       z.boolean().optional(),
       "Seedance only — a reference shows an AI character's face; without it faces are blocked. The estimate prices it."
@@ -12605,9 +12640,11 @@ function namedSpecPatch(
  */
 function assertShotCapabilities(
   model: string | undefined,
-  params: ShotOpParams | undefined
+  params: ShotOpParams | undefined,
+  hasFrame = false
 ): OperationResult | null {
   if (params?.seedanceDraft && model) draftResolution(model, params.videoResolution)
+  if (params?.batch && model) assertBatch(model, hasFrame)
   if (model && (IMAGE_MODELS as readonly string[]).includes(model)) {
     const err = assertImageCapabilities(
       { model, aspectRatio: params?.aspectRatio, resolution: params?.imageResolution },
@@ -12652,7 +12689,7 @@ async function shotRowId(ref: string, read: () => Promise<ShotDetail>): Promise<
 }
 
 /** Params whose legality depends on the Shot's model. */
-const MODEL_BOUND_SHOT_PARAMS = ['aspectRatio', 'videoResolution', 'imageResolution', 'duration', 'seedanceDraft'] as const
+const MODEL_BOUND_SHOT_PARAMS = ['aspectRatio', 'videoResolution', 'imageResolution', 'duration', 'seedanceDraft', 'batch'] as const
 
 /** An edit that names no model is checked against the stored Shot's, the gate create runs. */
 async function assertStoredShotCapabilities(
@@ -12670,6 +12707,7 @@ async function assertStoredShotCapabilities(
 }
 
 async function requireDraftShotDesktop(desktop: SlatesDesktopClient, model: string | undefined, params: ShotOpParams | undefined, read?: () => Promise<ShotDetail>) {
+  if (params?.batch) await desktop.requireCapability('video-batch', 'saving a Batch Shot')
   if (params?.seedanceDraft) {
     await desktop.requireCapability('seedance-drafts', 'saving a Seedance 2.5 draft')
   } else if (params?.videoResolution === '4k') {
@@ -12825,7 +12863,7 @@ export const createShot: Operation<
     if (!input.prompt && !input.fromAssetId) throw new Error('Pass a prompt, or fromAssetId to save a result\'s recorded recipe as the Shot.')
     const lengthError = promptLengthError(input.model, input.prompt)
     if (lengthError) throw new Error(lengthError)
-    const capErr = assertShotCapabilities(input.model, input.params)
+    const capErr = assertShotCapabilities(input.model, input.params, !!(input.firstFrameAssetId || input.lastFrameAssetId))
     if (capErr) return capErr
     const alignErr = checkSpokenTextAlignment(input)
     if (alignErr) return alignErr
@@ -12941,7 +12979,7 @@ export const updateShot: Operation<
     ...shotScriptSchemaTerse,
   }),
   async run(input, ctx) {
-    const capErr = assertShotCapabilities(input.model, input.params)
+    const capErr = assertShotCapabilities(input.model, input.params, !!(input.firstFrameAssetId || input.lastFrameAssetId))
     if (capErr) return capErr
     const alignErr = checkSpokenTextAlignment(input)
     if (alignErr) return alignErr
@@ -13723,7 +13761,7 @@ export const generateFromShots: Operation<{
   id: 'slates_generate_from_shots',
   billable: true,
   description:
-    'Generate results for saved Shots, spending credits. Call without confirm for the itemized prices the Generate panel shows and a fingerprint; show the user the total and wait for their OK, then pass confirm with that fingerprint. Changed recipes require a fresh price. Runs sequentially; after a timeout inspect generations (slates_list_generations, status processing) instead of re-firing. Pass draft to generate previews instead: one picture for each Shot that has none, kept as a take of that Shot; the Shot\'s recipe does not change.',
+    'Generate results for saved Shots, spending credits. Call without confirm for the itemized prices the Generate panel shows and a fingerprint; show the user the total and wait for their OK, then pass confirm with that fingerprint. Changed recipes require a fresh price. Runs sequentially (a Batch Shot comes back processing); after a timeout inspect generations (slates_list_generations, status processing) instead of re-firing. Pass draft to generate previews instead: one picture for each Shot that has none, kept as a take of that Shot; the Shot\'s recipe does not change.',
   input: z.object({
     shotIds: z.array(z.string()).min(1).max(20),
     projectId: z.string().uuid().optional().describe("The Shots' project. A SHOT-A code is unique only within its project, so pass this with codes."),
