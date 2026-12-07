@@ -11159,6 +11159,36 @@ export const isolateVoice: Operation<{
   },
 }
 
+// ── Level dialogue (routes-audio-pro.ts) ─
+
+const LEVELER_ENGINE_IDS = ['auto', 'neural', 'energy'] as const
+
+export const levelDialogue: Operation<{
+  projectId?: string; timelineId?: string; trackId?: string; clipId?: string; targetLufs?: number | 'auto'; strength?: number; maxBoostDb?: number; maxCutDb?: number
+  engine?: (typeof LEVELER_ENGINE_IDS)[number]; clear?: boolean
+}> = {
+  id: 'slates_level_dialogue',
+  billable: false,
+  description:
+    "Even out a voice, as the Inspector's Level dialogue does: each spoken phrase is brought toward one loudness, like a hand on the fader. Only speech is measured, so breaths, pauses and room tone are never turned up. Name trackId to match every unmuted clip on a lane to the same loudness (a voiceover or VSL cut from many takes), or clipId for one. It writes a keyed gain on each clip (the effect with id dialogue-leveler, before any compressor, de-esser, limiter or voice_enhance), which splits, trims and moves keep. Run slates_isolate_voice first on noisy sound; run this again after changing a clip's sound or speed. Returns clipsLeveled, phraseCount, beforeSpreadDb and afterSpreadDb (how far apart the phrases are), maxBoostAppliedDb, maxCutAppliedDb, engineUsed and each clip's loudness, never the keys. Free. Requires dialogue-leveler; update Slates on capability refusal.",
+  input: z.object({
+    projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
+    timelineId: z.string().min(1).optional().describe("Defaults to the lane's or clip's own timeline."),
+    trackId: z.string().min(1).optional().describe('A lane with sound (slates_get_timeline): all its clips, to one loudness. This or clipId.'),
+    clipId: z.string().min(1).optional().describe('One clip with sound. This or trackId.'),
+    targetLufs: z.union([z.number().min(-24).max(-10), z.literal('auto')]).optional().describe("The loudness speech is brought to, or auto for the voice's own middle loudness. Default -16."),
+    strength: z.number().min(0.1).max(1).optional().describe('How much of the way each phrase goes: 1 evens it fully, less keeps some of the performance. Default 0.75.'),
+    maxBoostDb: z.number().min(0).max(12).optional().describe('The most a phrase is turned up. Default 8.'),
+    maxCutDb: z.number().min(0).max(24).optional().describe('The most a phrase is turned down. Default 10.'),
+    engine: z.enum(LEVELER_ENGINE_IDS).optional().describe('What finds the speech. auto (default) takes the best this machine has; neural downloads a small model once; energy needs no download.'),
+    clear: z.boolean().optional().describe('true takes the leveling off.'),
+  }).strict(),
+  async run(input, ctx) {
+    await ctx.desktop().requireCapability('dialogue-leveler', 'leveling dialogue')
+    return ok(await ctx.desktop().post('/agent/timeline/level-dialogue', input))
+  },
+}
+
 // ── Smooth slow motion (routes-retiming.ts) ─
 
 export const setOpticalFlow: Operation<{
@@ -14837,6 +14867,7 @@ export const ALL_OPERATIONS: ReadonlyArray<Operation<unknown>> = [
   setMotionBlur as unknown as Operation<unknown>,
   setCameraShake as unknown as Operation<unknown>,
   isolateVoice as unknown as Operation<unknown>,
+  levelDialogue as unknown as Operation<unknown>,
   setOpticalFlow as unknown as Operation<unknown>,
   exportTimelineXml as unknown as Operation<unknown>,
   revealFile as unknown as Operation<unknown>,

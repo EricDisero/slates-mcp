@@ -48,6 +48,8 @@ const QUESTIONS = [
   ['add motion blur to my text animation', ['Timeline: motion effects']],
   ['remove the background noise from my interview', ['Timeline: voice isolation']],
   ['isolate the voice in a noisy clip', ['Timeline: voice isolation']],
+  ['my takes are at different volumes, even out the voice', ['Timeline: Level dialogue']],
+  ['dialogue leveler', ['Timeline: Level dialogue']],
   ['my slow motion is choppy', ['Timeline: Smooth slow-mo']],
   ['export without moving the window', ['Timeline: export in the background']],
   ['can I export ProRes camera footage', ['Timeline: export in the background']],
