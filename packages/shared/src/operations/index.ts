@@ -2767,12 +2767,21 @@ export const getProject: Operation<{ id: string }> = {
 
 // ── Assets ──────────────────────────────────────────────────────
 
+function extractDraftExpiresAt(asset: unknown): string | undefined {
+  const row = asset as { settings?: { draftReceipt?: { expiresAt?: unknown } } } | null | undefined
+  const expiresAt = row?.settings?.draftReceipt?.expiresAt
+  return typeof expiresAt === 'string' && expiresAt.length > 0 && Number.isFinite(Date.parse(expiresAt))
+    ? expiresAt
+    : undefined
+}
+
 /** Compact projection of a raw asset row — the full row (prompt, settings,
  * paths, thumbnails) is 20-50x heavier and was the single biggest context
  * leak in early agent sessions (494 assets ≈ 130KB ≈ 33k tokens in ONE
  * tool result). Every op that embeds asset lists uses this. */
 function compactAsset(a: unknown): Record<string, unknown> {
   const r = a as Record<string, unknown>
+  const draftExpiresAt = extractDraftExpiresAt(a)
   return {
     id: r.id,
     code: r.code ?? null,
@@ -2790,6 +2799,7 @@ function compactAsset(a: unknown): Record<string, unknown> {
     // Only when it IS one. A compact row pays for every key on every asset,
     // and "not a favorite" is the default the app writes — absent says it.
     ...(r.isFavorite === true ? { isFavorite: true } : {}),
+    ...(draftExpiresAt ? { draftExpiresAt } : {}),
     created_at: r.createdAt ?? r.created_at ?? undefined,
   }
 }
@@ -6759,7 +6769,7 @@ export const generateVideo: Operation<{
     // The desktop's quote: the key its handler bills and its credits, which the submission below is
     // held to (`maxCredits`). Null on a desktop before 'video-quote'.
     const quote = desktopQuotes
-      ? await desktop.quote<{ costKey: string; credits: number }>('/agent/generation/video-quote', 'request', request)
+      ? await desktop.quote<{ costKey: string; credits: number; warnings?: string[] }>('/agent/generation/video-quote', 'request', request)
       : null
     const costKey = quote?.costKey ?? (input.model === 'minimax-h3-max'
       // The older desktop's one quote: H3 Max, whose reference tokens only it can count.
@@ -6820,7 +6830,7 @@ export const generateVideo: Operation<{
           `Seedance 2.5 reads ${intentHits.map((w) => `"${w}"`).join(', ')} in this prompt as an EDIT or EXTEND instruction and may run it as a video edit, ` +
           `which fails after the job has queued. If you mean to edit an existing clip, call slates_edit_video with model "seedance-2.5-edit". ` +
           `If you mean a fresh shot, describe the finished frame instead of an instruction to change one ("the workshop bench, clear and uncluttered" rather than "remove the tripod"). ` +
-          `Sending it as written costs ${fmtCredits(totalCents)}. Pass confirm=true to send it as written.`,
+          `Sending it as written costs ${fmtCredits(totalCents)}. Pass confirm=true, approvedCredits=${quotedCredits} to send it as written.`,
       })
     }
 
@@ -6955,8 +6965,8 @@ export const generateVideo: Operation<{
         duration: input.duration,
         videoResolution: '480p',
         sound: input.sound,
-        seedanceFace: input.seedanceFace,
-        seedanceRealFace: input.seedanceRealFace,
+        seedanceFace: quote?.costKey ? quote.costKey.includes('-face-') : input.seedanceFace,
+        seedanceRealFace: quote?.costKey ? quote.costKey.includes('-realface-') : input.seedanceRealFace,
         referenceImages: minimaxRefImageCount(input),
       })
       const draftEntry = registry.models.find((m) => m.model === draftKey)
@@ -6975,7 +6985,8 @@ export const generateVideo: Operation<{
 
     // Pre-flight confirm gate. Fires when:
     //   (a) cost above CONFIRM_CREDITS (the cost gate), OR
-    //   (b) any reference assets are involved (the look-first gate)
+    //   (b) any reference assets are involved (the look-first gate), OR
+    //   (c) the desktop quote has warnings to review
     // When references are present, the response inlines them as image
     // content blocks (and video keyframes for video refs) so the LLM
     // literally sees what it's about to use before committing spend.
@@ -7004,8 +7015,9 @@ export const generateVideo: Operation<{
       referenceRefs.push({ id, type: 'video', role: 'video reference' })
     }
     const hasReferences = referenceRefs.length > 0
+    const quoteWarnings = quote?.warnings
 
-    if ((totalCents > CONFIRM_CREDITS || hasReferences) && !input.confirm) {
+    if ((totalCents > CONFIRM_CREDITS || hasReferences || quoteWarnings?.length) && !input.confirm) {
       const previews = hasReferences ? await previewAssets(ctx, referenceRefs) : []
       const refLines = previews.map((p) => `  - ${p.role}: ${p.ref}`).join('\n')
       const refSummary = hasReferences
@@ -7017,6 +7029,7 @@ export const generateVideo: Operation<{
         text:
           `Pre-flight for ${input.duration}s ${input.model} (${costKey}): ` +
           `${fmtCredits(totalCents)}.` +
+          (quoteWarnings?.length ? `\n${quoteWarnings.join('\n')}` : '') +
           (draftHint ? `\n${draftHint}` : '') +
           (bareNonBlockingVideoHint ? `\n${bareNonBlockingVideoHint}` : '') +
           refSummary +
@@ -7030,6 +7043,7 @@ export const generateVideo: Operation<{
           estimated_cents: totalCents,
           estimated_credits: totalCents,
           approvedCredits: quotedCredits,
+          ...(quoteWarnings?.length ? { warnings: quoteWarnings } : {}),
           ...(draftHint ? { draft_hint: draftHint, draft_credits: draftCredits } : {}),
           ...(bareNonBlockingVideoHint ? { video_ref_hint: bareNonBlockingVideoHint } : {}),
           references: previews.map((p) => ({
@@ -7057,6 +7071,8 @@ export const generateVideo: Operation<{
       generationIds?: string[]
       error?: string
       quoteExceeded?: { credits: number; costKey: string }
+      warnings?: string[]
+      draftExpiresAt?: string
     }>('/agent/generation/video', {
       ...request,
       // The desktop composes the request again and sends nothing that prices above its own quote, which the
@@ -7070,6 +7086,8 @@ export const generateVideo: Operation<{
     if (!result.success) {
       throw new Error(result.error ?? 'Generation failed')
     }
+    const warnings = result.warnings ?? []
+    const warningFields = warnings.length ? { warnings } : {}
     if (result.background) {
       const ids = result.generationIds ?? (result.generationId ? [result.generationId] : [])
       return backgroundSubmitted(
@@ -7082,14 +7100,16 @@ export const generateVideo: Operation<{
           projectId: input.projectId,
           cost_cents: totalCents,
           cost_credits: totalCents,
+          ...warningFields,
           references: refInputs.map(({ ref, role }) => ({
             role,
             ...(resolvedRefs.get(ref) ?? { id: ref, code: null, label: null }),
           })),
         },
-        [refEcho, seat.note].filter(Boolean).join(' ')
+        [refEcho, seat.note, ...warnings].filter(Boolean).join(' ')
       )
     }
+    const draftExpiresAt = result.draftExpiresAt ?? extractDraftExpiresAt(result.asset)
     return {
       text:
         // No frames come back with a video generation, so unlike the image op
@@ -7100,7 +7120,9 @@ export const generateVideo: Operation<{
         `for ${fmtCredits(totalCents)}. ` +
         `Prompt: "${input.prompt.slice(0, 60)}${input.prompt.length > 60 ? '...' : ''}"` +
         (refEcho ? ` ${refEcho}` : '') +
-        (seat.note ? ` ${seat.note}` : ''),
+        (seat.note ? ` ${seat.note}` : '') +
+        (warnings.length ? ` ${warnings.join(' ')}` : '') +
+        (draftExpiresAt ? ` Draft expires ${draftExpiresAt}.` : ''),
       data: {
         model: input.model,
         ...(seat.note ? { ranOn: seat.model } : {}),
@@ -7112,6 +7134,8 @@ export const generateVideo: Operation<{
         cost_credits: totalCents,
         asset: result.asset,
         generationId: result.generationId,
+        ...warningFields,
+        ...(draftExpiresAt ? { draftExpiresAt } : {}),
       },
     }
   },
@@ -8233,6 +8257,7 @@ export const getGenerationStatus: Operation<{ generationId: string; waitSeconds?
         note?: string
         generation?: Record<string, unknown>
         asset?: Record<string, unknown> | null
+        draftExpiresAt?: string
       }>('/agent/generation/status', { id: input.generationId })
       const g = r.generation
       const status = (g?.status as string | undefined) ?? r.status
@@ -8241,15 +8266,19 @@ export const getGenerationStatus: Operation<{ generationId: string; waitSeconds?
       const terminal = status === 'completed' || failed || status === 'cancelled'
       if (terminal || Date.now() >= deadline) {
         if (!g) return ok(r)
+        const draftExpiresAt = r.draftExpiresAt ?? extractDraftExpiresAt(r.asset)
         // Slim the payload: the raw generation row (full prompt/settings)
         // and full asset row are context bloat — return the fields the
         // agent acts on, with the EXACT billed cost front and center.
         return ok({
           status,
-          cost_credits: g.cost != null ? creditsFromDollars(g.cost as number) : null,
+          cost_credits: typeof g.draftFinishCredits === 'number'
+            ? g.draftFinishCredits
+            : g.cost != null ? creditsFromDollars(g.cost as number) : null,
           error: g.error ?? null,
           model: g.model,
           completed_at: g.completedAt ?? null,
+          ...(draftExpiresAt ? { draftExpiresAt } : {}),
           asset: r.asset
             ? { ...compactAsset(r.asset), file_path: (r.asset as { filePath?: string }).filePath }
             : null,
