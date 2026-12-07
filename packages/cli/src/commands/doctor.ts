@@ -158,6 +158,8 @@ const REQUIRED_CAPABILITIES: Array<[token: string, what: string, fallback?: stri
   ['motion-effects', 'motion blur and camera shake on a clip'],
   ['pro-audio', 'voice isolation, and the compressor, limiter, de-esser and stereo pan'],
   ['dialogue-leveler', 'leveling the dialogue on a lane or a clip'],
+  ['audio-presets', 'audio presets, and Auto on a compressor, de-esser or limiter'],
+  ['waveform-sync', 'lining up cameras and a recorder by their sound'],
   ['retiming-and-headless', 'smooth slow motion, and exports that leave the window alone'],
   ['editor-superpowers', 'WYSIWYG frame capture, audio event analysis, timeline checkpoints, editing parity and post-export verification'],
 ]

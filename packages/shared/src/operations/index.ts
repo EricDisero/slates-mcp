@@ -9665,7 +9665,7 @@ const audioEffectList = z
     z
       .object({
         id: z.string().max(64).optional().describe('Kept when sent back; a new effect gets one.'),
-        type: z.enum(['volume', 'eq', 'denoise', 'voice_enhance', 'compressor', 'limiter', 'de_esser', 'pan']).describe("volume: gain in dB (param gainDb, -60 silent to +12). eq: ten bands in this order: a high-pass, a low shelf, six bells, a high shelf, a low-pass; send the ones it plays as bands. An older eq's 'lowpass.frequency' and 'lowpass.q' read as the low-pass at 12 dB. denoise: pushes the noise between words down (amount 0 to 1, floorDb -48 to -12). voice_enhance: a broadcast voice chain, EQ and levelling (amount 0 to 1). compressor: turns loud parts down (threshold -60 to 0 dB, ratio 1 to 20, attack and release in seconds, knee 0 to 40 dB, makeupDb 0 to 24). limiter: no peak passes ceilingDb (-12 to 0); driveDb 0 to 24 pushes into it, release in seconds. de_esser: softens a harsh s (frequency 3000 to 11000 Hz, amount 0 to 1, threshold -45 to 0 dB). pan: pan -1 left to 1 right."),
+        type: z.enum(['volume', 'eq', 'denoise', 'voice_enhance', 'compressor', 'limiter', 'de_esser', 'pan']).describe("volume: gain in dB (param gainDb, -60 silent to +12). eq: ten bands in this order: a high-pass, a low shelf, six bells, a high shelf, a low-pass; send the ones it plays as bands. An older eq's 'lowpass.frequency' and 'lowpass.q' read as the low-pass at 12 dB. denoise: pushes the noise between words down (amount 0 to 1, floorDb -48 to -12). voice_enhance: a broadcast voice chain, EQ and levelling (amount 0 to 1). compressor: turns loud parts down (threshold -60 to 0 dB, ratio 1 to 20, attack and release in seconds, knee 0 to 40 dB, makeupDb 0 to 24). limiter: no peak passes ceilingDb (-12 to 0); driveDb -18 to 24 pushes into it for loudness, or under 0 turns a hot mix down; release in seconds. de_esser: softens a harsh s (frequency 3000 to 11000 Hz, amount 0 to 1, threshold -45 to 0 dB). pan: pan -1 left to 1 right."),
         bypass: z.boolean().optional(),
         params: z.record(z.number()).optional().describe("Fixed values by parameter name ('gainDb'; an eq's '<band>.<name>', as 'bell3.gain' or 'highpass.slope')."),
         keyframes: z.record(keyframeKeys.max(4000)).optional().describe('Keys by parameter name; a keyed parameter reads its keys instead of its fixed value.'),
@@ -11215,6 +11215,82 @@ export const levelDialogue: Operation<{
   async run(input, ctx) {
     await ctx.desktop().requireCapability('dialogue-leveler', 'leveling dialogue')
     return ok(await ctx.desktop().post('/agent/timeline/level-dialogue', input))
+  },
+}
+
+// ── Audio presets (routes-audio-pro.ts) ─
+
+const AUDIO_PRESETS_CAPABILITY = 'audio presets'
+const AUDIO_PRESET_IDS = ['standardize-dialogue', 'podcast-dialogue', 'master-broadcast'] as const
+const CALIBRATED_EFFECTS = ['compressor', 'de_esser', 'limiter'] as const
+const audioTargetInput = {
+  projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
+  timelineId: z.string().min(1).describe('From slates_get_timeline.'),
+  clipId: z.string().min(1).optional().describe('One clip with sound. This, trackId or master.'),
+  trackId: z.string().min(1).optional().describe('A lane with sound (slates_get_timeline). This, clipId or master.'),
+  master: z.boolean().optional().describe('true: the whole mix. This, clipId or trackId.'),
+}
+
+export const applyAudioPreset: Operation<{
+  projectId?: string; timelineId: string; presetId: (typeof AUDIO_PRESET_IDS)[number]; clipId?: string; trackId?: string; master?: boolean
+  includeVoiceIsolation?: boolean; includeMasterLimiter?: boolean; levelerStrength?: number
+}> = {
+  id: 'slates_apply_audio_preset',
+  billable: false,
+  description:
+    "Make a voice or a whole mix sound finished in one call, as the Inspector's audio presets do: it listens to the sound and sets every effect to suit it. Use this first for a voiceover, talking head, VSL, ad or podcast. standardize-dialogue (clipId or trackId) is a clean, even, ad-ready voice: voice isolation on one clip, then EQ, the dialogue level, a compressor and a de-esser after it (so the compressor cannot bring the s back up), and a limiter on the master at -14 LUFS. podcast-dialogue is warmer and firmer, with no isolation and no limiter. master-broadcast (master: true) is a gentle compressor and a limiter at -14 LUFS under -1 dB. Name a lane's trackId for a voice cut from many takes: the chain goes on the lane, and each clip is leveled. It replaces the EQ, voice_enhance, de-esser and compressor there and keeps other effects, each still editable with slates_update_clip, slates_update_timeline_track or slates_update_timeline_settings. Returns the effects written, calibrations (what each was set to, and by what it heard), leveled, and checkpointId, which slates_timeline_restore goes back to. Free. Requires audio-presets; update Slates on capability refusal.",
+  input: z.object({
+    ...audioTargetInput,
+    presetId: z.enum(AUDIO_PRESET_IDS),
+    includeVoiceIsolation: z.boolean().optional().describe('Dialogue presets. Default: only standardize-dialogue on one clip. true on a lane isolates every clip.'),
+    includeMasterLimiter: z.boolean().optional().describe('Dialogue presets: also a limiter on the master. Default: only standardize-dialogue.'),
+    levelerStrength: z.number().min(0.1).max(1).optional().describe('Dialogue presets: how much of the way each phrase goes to one loudness. Default 0.75, podcast 0.8.'),
+  }).strict(),
+  async run(input, ctx) {
+    await ctx.desktop().requireCapability('audio-presets', AUDIO_PRESETS_CAPABILITY)
+    return ok(await ctx.desktop().post('/agent/timeline/apply-audio-preset', input))
+  },
+}
+
+export const autoCalibrateEffect: Operation<{
+  projectId?: string; timelineId: string; effectType: (typeof CALIBRATED_EFFECTS)[number]; effectId?: string; clipId?: string; trackId?: string; master?: boolean
+}> = {
+  id: 'slates_auto_calibrate_effect',
+  billable: false,
+  description:
+    "Set one compressor, de-esser or limiter by listening to the sound that plays into it, as its Auto button in the Inspector does. compressor: about 3 dB off the loudest words, and the level given back. de_esser: at the frequency the voice's s is loudest, taking more off the harsher the s stands over the voice (4 to 9 dB, heard.cutDb). limiter: driven to -14 LUFS on the master, -16 on a clip or lane, under a -1 dB true-peak ceiling; a mix already louder is turned down to it. With no such effect there it adds one, last. It replaces that effect's values and their keys. Run it again after changing the sound before it. For a whole chain use slates_apply_audio_preset. Returns calibration (params, and what it heard in dB or LUFS) and the effects there now. Free. Requires audio-presets; update Slates on capability refusal.",
+  input: z.object({
+    ...audioTargetInput,
+    effectType: z.enum(CALIBRATED_EFFECTS),
+    effectId: z.string().min(1).optional().describe('Which one, when there are several. Default the first of its type.'),
+  }).strict(),
+  async run(input, ctx) {
+    await ctx.desktop().requireCapability('audio-presets', AUDIO_PRESETS_CAPABILITY)
+    return ok(await ctx.desktop().post('/agent/timeline/auto-calibrate-effect', input))
+  },
+}
+
+export const syncAudioWaveform: Operation<{
+  projectId?: string; timelineId: string; clipIds?: string[]; referenceClipIds?: string[]; targetClipIds?: string[]
+  cameraAudioAction?: 'mute-linked' | 'keep' | 'replace'; applyDriftCorrection?: boolean; dryRun?: boolean
+}> = {
+  id: 'slates_sync_audio_waveform',
+  billable: false,
+  description:
+    "Line up cameras and the recorder or microphone that ran beside them by their sound, as the timeline's Sync audio button does. Use it for multi-camera and separate-sound shoots. Name clipIds, or referenceClipIds (what stays) and targetClipIds (what lines up with it), or neither for every camera and recorder on the cut. A camera against a recorder: the picture stays, and its own piece of the recording goes under it to the sample, linked; the recording's clip is cut into those pieces. A camera against a camera: the target moves to the reference and keeps its own speed, so drift between two cameras is measured (driftPpm) and not corrected (offsetOnly: true). Between a camera and a recorder, clock drift past half a frame over a clip is played out by the recording's speed (driftCorrected); under a minute of shared sound no drift can be read. A recorder that ran for only part of a take goes under that part, and the camera keeps its own sound playing (partialCoverage, coveredRange in frames). A clip under 5 seconds, or one it is not sure of, is left in place: never move those by guesswork, ask instead. It runs on this machine, a few seconds for ten minutes of sound. Returns summary (one line to tell the user), matched, uncertain and unmatched (each clip's offsetMs into the reference's file, driftPpm, roughPeakRatio, windowAgreement, and reason when left), driftPpmByPair, and checkpointId, which slates_timeline_restore goes back to. Free. Requires waveform-sync; update Slates on capability refusal.",
+  input: z.object({
+    projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
+    timelineId: z.string().min(1).describe('From slates_get_timeline.'),
+    clipIds: z.array(z.string().min(1)).min(2).optional().describe('The recordings to line up with each other. This, or the two lists below.'),
+    referenceClipIds: z.array(z.string().min(1)).min(1).optional().describe('What stays: a recorder, or the main camera.'),
+    targetClipIds: z.array(z.string().min(1)).min(1).optional().describe('What lines up with it.'),
+    cameraAudioAction: z.enum(['mute-linked', 'keep', 'replace']).optional().describe("A synced camera's own sound. mute-linked (default) mutes it and keeps it linked; keep leaves it playing; replace takes it off the timeline."),
+    applyDriftCorrection: z.boolean().optional().describe('Default true. false lines clips up at their start and leaves any drift.'),
+    dryRun: z.boolean().optional().describe('true: hear and report, move nothing.'),
+  }).strict(),
+  async run(input, ctx) {
+    await ctx.desktop().requireCapability('waveform-sync', 'syncing audio by its waveform')
+    return ok(await ctx.desktop().post('/agent/timeline/sync-audio-waveform', input))
   },
 }
 
@@ -14897,6 +14973,9 @@ export const ALL_OPERATIONS: ReadonlyArray<Operation<unknown>> = [
   setCameraShake as unknown as Operation<unknown>,
   isolateVoice as unknown as Operation<unknown>,
   levelDialogue as unknown as Operation<unknown>,
+  applyAudioPreset as unknown as Operation<unknown>,
+  autoCalibrateEffect as unknown as Operation<unknown>,
+  syncAudioWaveform as unknown as Operation<unknown>,
   setOpticalFlow as unknown as Operation<unknown>,
   exportTimelineXml as unknown as Operation<unknown>,
   revealFile as unknown as Operation<unknown>,

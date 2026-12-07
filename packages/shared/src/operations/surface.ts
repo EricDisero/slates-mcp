@@ -105,6 +105,8 @@ const DESTRUCTIVE_IDS = new Set([
   'slates_blender_execute',
   'slates_export_template',
   'slates_timeline_restore',
+  // It cuts the recording's clip into pieces, and `replace` takes a camera's own sound off the timeline.
+  'slates_sync_audio_waveform',
 ])
 
 /** Same input, same end state — `update`/`set`/`reorder`/`rename` all overwrite
@@ -290,6 +292,9 @@ export const OPERATION_GROUPS: Record<OperationGroup, readonly string[]> = {
     'slates_set_camera_shake',
     'slates_isolate_voice',
     'slates_level_dialogue',
+    'slates_apply_audio_preset',
+    'slates_auto_calibrate_effect',
+    'slates_sync_audio_waveform',
     'slates_set_optical_flow',
   ],
   // Rename, delete, reorder. The 63-op CRUD tail the review measured at 39.5 KB.
