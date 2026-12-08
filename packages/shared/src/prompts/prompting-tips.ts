@@ -67,6 +67,7 @@ export type PromptingTipsKey =
   | 'gpt-image-2-6'
   | 'seed-audio'
   | 'eleven-sfx'
+  | 'seed-tts-3'
   | 'inworld-tts-2'
 
 const SEEDANCE: PromptingTipsEntry = {
@@ -466,10 +467,10 @@ const GPT_IMAGE_26: PromptingTipsEntry = {
 }
 
 const NANO_BANANA: PromptingTipsEntry = {
-  label: 'Nano Banana 2.1',
+  label: 'Nano Banana 3',
   intro: [
-    'Nano Banana 2.1 is a language model that outputs pixels, and it reasons before it draws. Brief it in sentences like a creative director, not like a Stable-Diffusion tag tool. The biggest realism lever: specificity that mimics how real photographers describe their work.',
-    "Google's 4 official rules: Be specific. Use positive framing (describe what you want, not what you don't). Control the camera with cinematic terms. Iterate conversationally.",
+    'Brief the subject, framing, light and texture in sentences. Describe the picture you want and say what every reference supplies.',
+    'For graphics, quote the exact text, name the font, and assign hex colors to specific elements. Use a transparent background for assets that need an alpha channel.',
   ],
   columns: [
     [
@@ -551,15 +552,15 @@ const NANO_BANANA: PromptingTipsEntry = {
 // what the surface actually wants.
 
 const SEED_AUDIO: PromptingTipsEntry = {
-  label: 'Seed Audio 1.0',
+  label: 'Seed Audio 1.5',
   intro: [
-    'Seed Audio builds a whole audio scene — dialogue, effects and ambience together — from one plain sentence. Write it the way you would describe the moment to a person standing next to you, not the way you would write a video prompt.',
+    'Seed Audio 1.5 builds a whole 44.1 kHz audio scene — multi-speaker dialogue, effects and ambience together — from plain description (up to 10,000 characters). Write it the way you would describe the moment to a person standing next to you, not like a video prompt.',
     'It has no duration setting. Length comes from the words, so Slates appends your chosen duration to the prompt ("… 15 seconds") and bills exactly that. Set the duration control to what you actually want and let the sentence stay clean.',
   ],
   columns: [
     [
       {
-        heading: 'One plain sentence',
+        heading: 'One plain scene description',
         example: 'nature soundscape, wide open field cicadas and birds and a loon.',
         note: 'No shot language, no production jargon, no formatting. Plain description outperforms anything that reads like a spec sheet.',
       },
@@ -587,18 +588,18 @@ const SEED_AUDIO: PromptingTipsEntry = {
         critical: true,
       },
       {
-        heading: 'Dialogue in quotes',
-        example: 'a tired bartender says, "we closed twenty minutes ago", glasses clinking behind him',
-        note: 'Speech goes in quotes inside the same sentence as the room. Pick a preset voice for a specific speaker, or leave it unset and let the scene cast itself.',
+        heading: 'Dialogue in quotes with explicit speaker binding',
+        example: 'Emma (@Audio 1, tired): "We closed twenty minutes ago," glasses clinking behind her.',
+        note: 'Speech goes in quotes inside the scene. Name speakers and tone directly, or bind a speaker to a reference clip with @Audio 1–@Audio 6.',
       },
       {
-        heading: 'References',
-        example: 'match the room tone of @Audio1',
-        note: 'Up to 3 audio clips (max 30s each), referenced as @Audio1–@Audio3 — OR one image to score what is in frame. Never both in the same generation.',
+        heading: 'References (up to 6 clips)',
+        example: 'match the room tone of @Audio 1; Liam (@Audio 2) replies softly',
+        note: 'Up to 6 audio clips (2–30s each, wav/mp3, 180s combined), referenced as @Audio 1–@Audio 6 — OR one image to score what is in frame. Never both in the same generation.',
       },
       {
         heading: 'Know its role',
-        note: 'Scenes, beds, room tone and dialogue in one pass. For a single effect that has to land on a specific frame, use Sound Effects.',
+        note: 'Scenes, beds, room tone and multi-speaker dialogue in one pass. For a single clean voiceover take, use Seed TTS 3.0; for one hit on a frame, use Sound Effects.',
       },
     ],
   ],
@@ -706,6 +707,60 @@ const MINIMAX_H3: PromptingTipsEntry = {
   ],
   footer: [
     'Slates disables the provider\'s prompt expander, so what you write is what the model reads — nothing will pad a thin prompt. Aim for a 350-500 word body on a reference-carrying shot, and let dialogue-heavy scenes run longer if that is what fits the spoken timeline.',
+  ],
+}
+
+const SEED_TTS_3: PromptingTipsEntry = {
+  label: 'Seed TTS 3.0',
+  intro: [
+    'The default voice model: one named voice saying your exact words at 44.1 kHz, billed per character (up to 10,000 characters per take). The prompt is not a description of what you want — it IS the script that gets spoken verbatim.',
+    'Choose a preset voice (Marcus is pinned first). Use Inworld TTS-2 to clone a reference clip or design a new voice while Seed TTS 3.0 cloning is paused.',
+  ],
+  columns: [
+    [
+      {
+        heading: 'Direct delivery with square-bracket Audio Tags',
+        example: '✓ [whispering] Nobody can hear us.',
+        note: 'Bracketed English Audio Tags steer emotion, pacing and vocal events without being spoken aloud. Parentheses ARE read aloud. Tags count toward billable characters.',
+        critical: true,
+      },
+      {
+        heading: 'Tags persist until changed',
+        example: '[sad] We waited until dark. [surprised] Then the lights came back on.',
+        note: 'An emotion or style tag stays active across sentences until a new tag replaces it.',
+        critical: true,
+      },
+      {
+        heading: 'Non-verbal reactions land inline',
+        example: '[sighs] · [laughs] · [chuckles] · [gasps] · [coughs] · [yawns]',
+        note: 'Place vocal reactions exactly where they belong in the line. Use standard English spelling — mistyped tags can be read aloud or ignored.',
+      },
+      {
+        heading: 'Natural-language delivery direction',
+        example: 'Speak warmly at a measured documentary pace',
+        note: 'Use voiceInstruction (or speed 0.5–2.0, pitch -12..+12, volume 0.5–2.0) to shape the whole read without stuffing tags into every sentence.',
+      },
+    ],
+    [
+      {
+        heading: 'Cloning from a clip',
+        note: 'Switch to Inworld TTS-2 and supply a clean single-speaker reference. Confirm you hold rights to the voice before cloning.',
+        critical: true,
+      },
+      {
+        heading: 'Punctuation sets rhythm',
+        example: 'Wait. Stop.  ≠  Wait, stop.',
+        note: 'Periods buy real pauses; commas keep momentum. Spell out ambiguous numbers, dates and acronyms as they should sound.',
+      },
+      {
+        heading: 'One beat per take',
+        note: 'Up to 10,000 characters fit in one call, but splitting scenes line by line makes re-rolls cheaper and easier to cut on the timeline.',
+      },
+      {
+        heading: 'Need voice design from words?',
+        note: 'Switch to Inworld TTS-2 and describe how the voice should sound.',
+      },
+    ],
   ],
 }
 
@@ -878,6 +933,7 @@ export const PROMPTING_TIPS: Record<PromptingTipsKey, PromptingTipsEntry> = {
 
   'seed-audio': SEED_AUDIO,
   'eleven-sfx': ELEVEN_SFX,
+  'seed-tts-3': SEED_TTS_3,
   'inworld-tts-2': INWORLD_TTS,
 }
 

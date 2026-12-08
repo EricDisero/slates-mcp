@@ -28,3 +28,8 @@ export function parseSkillMetadata(markdown: string, expectedName?: string): Ski
   }
   return { name, description: description.trim() }
 }
+
+/** Source receipts are for guide authors. Keep other comments for the guide parsers. */
+export function stripGuideSources(markdown: string): string {
+  return markdown.replace(/<!--\s*src:[^\r\n]*?-->/g, '')
+}

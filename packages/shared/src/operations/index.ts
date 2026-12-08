@@ -54,7 +54,7 @@ import {
 // round trip on `4:5` + Seedance: accepted here, queued, credits reserved,
 // rejected by the provider asynchronously.
 import {
-  AGENT_ROUTE_PROVIDER, defaultImageResolutionFor,
+  AGENT_ROUTE_PROVIDER, IMAGE_RESOLUTIONS, defaultImageResolutionFor,
   aspectRatioUnion, videoResolutionUnion, durationBounds,
   aspectRatioApplies, promptLengthError, promptLengthFor, videoPromptError, aspectRatiosFor, videoResolutionsFor, getModelCapability, defaultVideoResolutionFor,
   maxIngredientImagesFor, maxReferenceVideosFor,
@@ -62,7 +62,11 @@ import {
   checkAspectRatio, checkVideoResolution,
   describeAspectRatios, describeVideoResolutions, describeDurations,
   describeReferenceImageCaps,
-  type AspectRatio, type VideoResolution,
+  NB3_RESOLUTIONS, NB3_UPSAMPLE_RESOLUTIONS, NB3_STUDIO_ASPECT_RATIOS, NB3_LAYER_MIN, NB3_LAYER_MAX, NB3_LAYER_DEFAULT,
+  NB3_SEGMENT_MIN, NB3_SEGMENT_MAX, NB3_PERCEPTION_TASKS, NB3_SEGMENT_PLACEMENTS, ANTIGRAVITY_IMAGE_ASPECT_RATIOS,
+  nb3UpsampleCostKey, nb3LayersCostKey, nb3SegmentCostKey, nb3SvgCostKey, nb3VideoToImageCostKey, nb3PerceptionCostKey,
+  type Nb3UpsampleResolution,
+  type AspectRatio, type ImageResolution, type VideoResolution,
 } from '../prompts/model-capabilities.js'
 // Per-model warnings are extracted from skill @banned blocks. They ride the
 // selected model's estimate and submitted-prompt result, never another model's schema.
@@ -488,20 +492,29 @@ export const ELEVEN_SFX_DEFAULT_SECONDS = 4
 // to delete. `getModelCapability` throws nothing on a miss, so the `??` would
 // hide a renamed model: assert instead, at module load, where it fails the
 // build rather than shipping a bucket ceiling of `undefined`.
-export const TTS_MODEL = 'inworld-tts-2' as const
+export const TTS_MODEL = 'seed-tts-3' as const
+export const TTS_MODELS = ['seed-tts-3', 'inworld-tts-2'] as const
+export type TtsModel = (typeof TTS_MODELS)[number]
+export function isTtsModel(model: string): model is TtsModel {
+  return (TTS_MODELS as readonly string[]).includes(model)
+}
 export const TTS_BUCKET_CHARS = 250
-export const TTS_MAX_CHARACTERS = (() => {
-  const max = getModelCapability(TTS_MODEL)?.maxCharacters
-  if (!max) throw new Error(`MODEL_CAPABILITIES['${TTS_MODEL}'] must declare maxCharacters`)
+export function ttsMaxCharactersFor(model: TtsModel = TTS_MODEL): number {
+  const max = getModelCapability(model)?.maxCharacters
+  if (!max) throw new Error(`MODEL_CAPABILITIES['${model}'] must declare maxCharacters`)
   return max
-})()
-export const TTS_BUCKET_COUNT = TTS_MAX_CHARACTERS / TTS_BUCKET_CHARS // 8
-/** The seat's cloning spec — reference-clip bounds, the design-prompt bounds
- *  and the workspace-wide clone rate — read from the SSOT for the same reason
- *  as the cap: every number in it was MEASURED and lives in exactly one row. */
+}
+export const TTS_MAX_CHARACTERS = ttsMaxCharactersFor(TTS_MODEL)
+export const TTS_BUCKET_COUNT = TTS_MAX_CHARACTERS / TTS_BUCKET_CHARS // 40 (seed-tts-3)
+/** The default TTS seat's cloning spec — reference-clip bounds and rate — read from the SSOT. */
 export const TTS_VOICE_CLONE = (() => {
   const spec = getModelCapability(TTS_MODEL)?.voiceClone
   if (!spec) throw new Error(`MODEL_CAPABILITIES['${TTS_MODEL}'] must declare voiceClone`)
+  return spec
+})()
+export const INWORLD_VOICE_CLONE = (() => {
+  const spec = getModelCapability('inworld-tts-2')?.voiceClone
+  if (!spec || !spec.designPromptChars) throw new Error("MODEL_CAPABILITIES['inworld-tts-2'] must declare voiceClone with designPromptChars")
   return spec
 })()
 
@@ -1459,7 +1472,10 @@ export const setComposer: Operation<{
     // A length given as text ("15", "15s") is the same length: the 10-second check must see it.
     const asked = input.params?.duration
     const duration = typeof asked === 'number' ? asked : typeof asked === 'string' && Number.isFinite(Number.parseFloat(asked)) ? Number.parseFloat(asked) : undefined
-    const seat = await desktopModelId(ctx.desktop(), input.model, `staging ${input.model}`, duration)
+    const seat = await desktopModelId(ctx.desktop(), input.model, `staging ${input.model}`, duration, {
+      resolution: typeof input.params?.imageResolution === 'string' ? input.params.imageResolution : undefined,
+      backgroundMode: typeof input.params?.gptBackground === 'string' ? input.params.gptBackground : undefined,
+    })
     const r = await ctx.desktop().post<{ report: ComposerReport | null; reason?: string; skipped?: string[] }>('/agent/composer', { ...input, ...(seat.note ? { model: seat.model } : {}) })
     if (!r.report) return { text: `Nothing was staged (${r.reason ?? 'no answer'}).`, data: { report: null } }
     const skipped = r.skipped?.length ? `\nNot applied:\n- ${r.skipped.join('\n- ')}` : ''
@@ -1509,7 +1525,7 @@ export const getUsage: Operation<{ period?: 'week' | 'month' | 'all' }> = {
 export const getAppSettings: Operation<Record<string, never>> = {
   id: 'slates_get_app_settings',
   description:
-    "The app's own settings an agent may read: the app version, the projects folder, which tab a never-opened project lands on (newProjectLens), whether ChatGPT images is on, (from Slates 1.6.1) who does Slates Director's thinking (studioAgentHost: slates, codex or claude) with each host's model and thinking level ('' is its default), and (newer Slates) makeProxiesAtImport (off by default) with proxies: what the clips' proxies take on disk, per project. Never keys or sign-in.",
+    "The app's own settings an agent may read: the app version, the projects folder, which tab a never-opened project lands on (newProjectLens), whether ChatGPT Images and Antigravity Images are enabled, which host runs Slates Director (slates, codex or claude) with each host's model and thinking level ('' is its default), and makeProxiesAtImport (off by default) with proxies: what the clips' proxies take on disk, per project. Keys and sign-in are private.",
   input: z.object({}).strict(),
   async run(_input, ctx) {
     await ctx.desktop().requireCapability('app-settings', 'app settings')
@@ -1520,6 +1536,7 @@ export const getAppSettings: Operation<Record<string, never>> = {
 type AppSettingsPatch = {
   newProjectLens?: 'media' | 'script' | 'board'
   chatGptImagesEnabled?: boolean
+  antigravityImagesEnabled?: boolean
   studioAgentHost?: 'slates' | 'codex' | 'claude'
   studioAgentCodexModel?: string
   studioAgentCodexEffort?: string
@@ -1534,11 +1551,12 @@ const HOST_KEYS = ['studioAgentHost', 'studioAgentCodexModel', 'studioAgentCodex
 export const setAppSettings: Operation<AppSettingsPatch> = {
   id: 'slates_set_app_settings',
   description:
-    "Change an app setting the user asked you to: newProjectLens (the tab a never-opened project lands on: media, script or board), chatGptImagesEnabled (Settings → AI tools → ChatGPT images), or who does Slates Director's thinking: studioAgentHost (slates, codex for the user's own Codex on their ChatGPT plan, claude for their own Claude Code on their Claude plan) and each host's model and thinking level, ids from the host's own list or '' for its default; makeProxiesAtImport (Settings → Storage → Make proxies automatically at import: never turn it on unless the user asked, it starts off); clearProxies ('all', or a project id) deletes those proxies, which the clips' own files replace until one is made again. The projects folder, keys and sign-in are the user's to change.",
+    "Change an app setting the user asked you to: newProjectLens (the first tab: media, script or board), chatGptImagesEnabled and antigravityImagesEnabled (Settings → AI tools), or who runs Slates Director: studioAgentHost (slates, codex on the user's ChatGPT plan, claude on their Claude plan) and each host's model and thinking level, using ids from that host or '' for its default. makeProxiesAtImport starts off. clearProxies ('all', or a project id) deletes those proxies, and clips use their original files until proxies are made again. The projects folder, keys and sign-in are the user's to change.",
   input: z
     .object({
       newProjectLens: z.enum(['media', 'script', 'board']).optional(),
       chatGptImagesEnabled: z.boolean().optional(),
+      antigravityImagesEnabled: z.boolean().optional(),
       studioAgentHost: z.enum(['slates', 'codex', 'claude']).optional(),
       studioAgentCodexModel: z.string().max(120).optional(),
       studioAgentCodexEffort: z.string().max(120).optional(),
@@ -1550,6 +1568,9 @@ export const setAppSettings: Operation<AppSettingsPatch> = {
     .strict(),
   async run(input, ctx) {
     await ctx.desktop().requireCapability('app-settings', 'app settings')
+    if (input.antigravityImagesEnabled !== undefined) {
+      await ctx.desktop().requireCapability('antigravity-images-v1', 'Antigravity Images settings')
+    }
     // An older desktop has the route but not these keys: ask it by capability, so it says "update Slates".
     if (HOST_KEYS.some((key) => input[key] !== undefined)) {
       await ctx.desktop().requireCapability('agent-host', "choosing who does Slates Director's thinking")
@@ -2424,13 +2445,15 @@ export const estimateGenerationCost: Operation<{
   prompt?: string
   quantity?: number
   duration?: number
-  /** inworld-tts-2 only — the character count of the text, which is what it
-   *  bills on. That surface has no duration dimension at all. */
+  /** TTS models (`seed-tts-3` | `inworld-tts-2`) only — the character count of the text, which is what they
+   *  bill on. Those surfaces have no duration dimension at all. */
   characters?: number
+  /** `seed-tts-3` only — quote a cloned voice take: `'activate'` includes the one-time setup charge on a clip's first synthesis; `'reuse'` prices repeat takes (speech only). */
+  voiceClone?: 'activate' | 'reuse'
   /** The FULL union — the runtime Zod enum is generated from MODEL_CAPABILITIES
    *  and `assertVideoCapabilities` is the per-model narrowing authority. */
   videoResolution?: VideoResolution
-  resolution?: '1k' | '2k' | '3k' | '4k'
+  resolution?: ImageResolution
   quality?: GptQualityId
   aspectRatio?: string
   sound?: boolean
@@ -2460,15 +2483,18 @@ export const estimateGenerationCost: Operation<{
     // text on every turn, and it would go stale in exactly one direction — the
     // one where someone edits a table and forgets there were two.
     duration: z.number().int().min(1).max(360).optional().describe(
-      `Seconds; cost scales linearly. Required with a video or PER-SECOND audio base id. Per-model windows: see slates_generate_video's duration. Audio: seed-audio ${SEED_AUDIO_MIN_SECONDS}-${SEED_AUDIO_MAX_SECONDS} (⚠️ the requested duration IS the bill), eleven-sfx ${ELEVEN_SFX_MIN_SECONDS}-${ELEVEN_SFX_MAX_SECONDS}. ⛔ NOT for ${TTS_MODEL} — pass \`characters\`.`
+      `Seconds for video or per-second audio (seed-audio-1.5 ${SEED_AUDIO_MIN_SECONDS}-${SEED_AUDIO_MAX_SECONDS}, eleven-sfx ${ELEVEN_SFX_MIN_SECONDS}-${ELEVEN_SFX_MAX_SECONDS}). Not for TTS — pass characters.`
     ),
     characters: z.number().int().min(1).max(TTS_MAX_CHARACTERS).optional().describe(
-      `${TTS_MODEL} only — the LENGTH OF THE TEXT to speak (${TTS_BUCKET_CHARS}-char buckets).`
+      `TTS text length (${TTS_BUCKET_CHARS}-char buckets; Han chars count as 2 on seed-tts-3).`
+    ),
+    voiceClone: z.enum(['activate', 'reuse']).optional().describe(
+      'seed-tts-3 cloned voice: "activate" (first take + setup) or "reuse" (repeat takes).'
     ),
     videoResolution: zEnum(VIDEO_RESOLUTIONS).optional().describe(
       'Video only. Omitted, each model quotes at its own default. Ladders: see slates_generate_video\'s videoResolution.'
     ),
-    resolution: z.enum(['1k', '2k', '3k', '4k']).optional().describe('Image only. Omit for the model default; pass the same value to generation.'),
+    resolution: z.enum(IMAGE_RESOLUTIONS).optional().describe('Image only. Omit for the model default; pass the same value to generation.'),
     quality: z.enum(GPT_QUALITY_TIERS).optional().describe(`GPT Image tier; default ${DEFAULT_GPT_QUALITY}.`),
     aspectRatio: z.string().optional().describe('GPT Image: the frame shape changes the price; pass the generation\'s value.'),
     sound: z.boolean().optional().describe('Kling 3.0: a silent take prices differently from one with sound. Omitted means sound on, as generation bills it; pass false to price a silent take. Kling 4K keys include audio.'),
@@ -2529,33 +2555,34 @@ export const estimateGenerationCost: Operation<{
     //     a seedance spelling.
     if (!key && (AUDIO_MODELS as readonly string[]).includes(input.model)) {
       const m = input.model as AudioModel
-      // The TTS seat prices on CHARACTERS, so it leaves this per-second lane
+      // The TTS seats price on CHARACTERS, so they leave this per-second lane
       // entirely. Asking for a duration here would quote a number that does not
-      // exist for it.
-      if (m === TTS_MODEL) {
+      // exist for them.
+      if (isTtsModel(m)) {
+        const maxChars = ttsMaxCharactersFor(m)
         if (!input.characters) {
           return ok({
             requires_clarification: true,
             missing: ['characters'],
-            message: `${TTS_MODEL} bills per character, not per second — there is no duration to pass. Send the LENGTH OF THE TEXT to be spoken as \`characters\` (1-${TTS_MAX_CHARACTERS}).`,
+            message: `${m} bills per character, not per second — there is no duration to pass. Send the LENGTH OF THE TEXT to be spoken as \`characters\` (1-${maxChars}).`,
           })
         }
-        if (input.characters > TTS_MAX_CHARACTERS) {
+        if (input.characters > maxChars) {
           return ok({
             requires_clarification: true,
             missing: ['characters'],
-            message: `${TTS_MODEL} accepts up to ${TTS_MAX_CHARACTERS} characters in one take — ${input.characters} would be refused at generation time. Split the text and quote each line.`,
+            message: `${m} accepts up to ${maxChars} characters in one take — ${input.characters} would be refused at generation time. Split the text and quote each line.`,
           })
         }
-        key = audioCostKey({ model: m, characters: input.characters })
+        key = audioCostKey({ model: m, characters: input.characters, cloneMode: m === 'seed-tts-3' ? input.voiceClone : undefined })
       }
       if (!key && !input.duration) {
         return ok({
           requires_clarification: true,
           missing: ['duration'],
           message:
-            m === 'seed-audio'
-              ? 'Seed Audio cost scales with the REQUESTED duration — and that duration is what the user is billed regardless of what comes back (it has no duration parameter; the number is written into the prompt). Pass duration in seconds (3-120).'
+            m === 'seed-audio-1.5'
+              ? 'Seed Audio 1.5 cost scales with the REQUESTED duration — and that duration is what the user is billed regardless of what comes back (it has no duration parameter; the number is written into the prompt). Pass duration in seconds (3-120).'
               : 'Sound Effects bills per second — pass duration in seconds (1-22).',
         })
       }
@@ -2569,11 +2596,11 @@ export const estimateGenerationCost: Operation<{
       // ids rather than by AudioModel so adding a third surface on a different
       // unit is a compile error here instead of a silent `undefined` bounds
       // lookup that would throw at quote time.
-      const audioBounds: Record<'seed-audio' | 'eleven-sfx', { min: number; max: number }> = {
-        'seed-audio': { min: SEED_AUDIO_MIN_SECONDS, max: SEED_AUDIO_MAX_SECONDS },
+      const audioBounds: Record<'seed-audio-1.5' | 'eleven-sfx', { min: number; max: number }> = {
+        'seed-audio-1.5': { min: SEED_AUDIO_MIN_SECONDS, max: SEED_AUDIO_MAX_SECONDS },
         'eleven-sfx': { min: ELEVEN_SFX_MIN_SECONDS, max: ELEVEN_SFX_MAX_SECONDS },
       }
-      if (!key && m !== TTS_MODEL && input.duration) {
+      if (!key && !isTtsModel(m) && input.duration) {
         const bounds = audioBounds[m]
         if (input.duration < bounds.min || input.duration > bounds.max) {
           return ok({
@@ -3367,6 +3394,36 @@ export const generateChatGptImage: Operation<{
   },
 }
 
+const antigravityImageInput = z.object({
+  projectId: z.string().uuid(),
+  prompt: z.string().min(1),
+  aspectRatio: z.enum(ANTIGRAVITY_IMAGE_ASPECT_RATIOS).optional(),
+  referenceAssetIds: z.array(z.string().min(1)).max(14).optional(),
+  folderId: folderIdField,
+  requestId: z.string().uuid().optional(),
+}).strict()
+
+export const generateAntigravityImage: Operation<z.infer<typeof antigravityImageInput>> = {
+  id: 'slates_generate_antigravity_image',
+  description: 'Generate or edit an image through the connected Google Antigravity account and save it to the project. Uses the account’s quota. Reuse the same requestId when retrying an intended generation.',
+  input: antigravityImageInput,
+  async run(input, ctx) {
+    const desktop = ctx.desktop()
+    await desktop.requireCapability('antigravity-images-v1', 'Antigravity Images')
+    if (input.folderId !== undefined) await desktop.requireCapability('media-folder', 'choosing the folder a result lands in')
+    const references = input.referenceAssetIds ?? []
+    const refs = await resolveAssetRefs(ctx, input.projectId, references)
+    const requestId = input.requestId ?? randomUUID()
+    const result = await desktop.post<Record<string, unknown>>('/agent/generation/antigravity-image', {
+      ...input, requestId, referenceAssetIds: references.map(ref => refs.id(ref)),
+    }).catch((error: unknown) => {
+      throw new Error(`${error instanceof Error ? error.message : String(error)} Retry with requestId=${requestId}.`, { cause: error })
+    })
+    const echo = describeResolvedRefs(references.map(ref => ({ ref, role: 'reference image' })), refs)
+    return ok({ ...result, requestId }, [JSON.stringify({ ...result, requestId }), echo].filter(Boolean).join('\n'))
+  },
+}
+
 export const saveExternalImage: Operation<{
   projectId: string
   filePath?: string
@@ -3821,7 +3878,7 @@ export const generateCharacterIdentity: Operation<{
   projectId: string
   baseAssetId: string
   userNotes?: string
-  model?: 'nano-banana-2-1' | 'gpt-image-2-6-flare' | 'gpt-image-2-6-sunburst' | 'seedream-5-5'
+  model?: 'nano-banana-3' | 'gpt-image-2-6-flare' | 'gpt-image-2-6-sunburst' | 'seedream-5-5'
   confirm?: boolean
 }> = {
   id: 'slates_generate_character_identity',
@@ -3835,7 +3892,7 @@ export const generateCharacterIdentity: Operation<{
     baseAssetId: z.string().uuid().describe('The base portrait asset the identity is generated from. ' + ASSET_UUID_ONLY),
     userNotes: z.string().optional().describe('Extra instruction, e.g. "use the woman on the left".'),
     model: z
-      .enum(['nano-banana-2-1', 'gpt-image-2-6-flare', 'gpt-image-2-6-sunburst', 'seedream-5-5'])
+      .enum(['nano-banana-3', 'gpt-image-2-6-flare', 'gpt-image-2-6-sunburst', 'seedream-5-5'])
       .optional()
       .describe(`Image model for the sheet. Omit for the sheet tool's seat (${toolModelFor('character-sheet')}), which is what the app's own button uses. Pass another only to compare seats side by side.`),
     confirm: z.boolean().optional().describe(CONFIRM_PARAM),
@@ -3848,12 +3905,8 @@ export const generateCharacterIdentity: Operation<{
     // and `editImage` gate against; this op was simply missed when the gate was
     // introduced, and the 2.5 swap is what makes it reachable in practice.
     requireGuideRead(ctx, input.model ?? toolModelFor('character-sheet'))
-    let sentModel: string | undefined = input.model
-    if (input.model && isGptImageModel(input.model)) {
-      sentModel = await gptImageSeatFor(ctx.desktop(), input.model, `${input.model} character identity`)
-    } else if (isImageModelV4(input.model)) {
-      await ctx.desktop().requireCapability('image-models-v4', `${input.model} character identity`)
-    }
+    const desktopSeat = await desktopModelId(ctx.desktop(), input.model, `${input.model} character identity`)
+    const sentModel = desktopSeat.model
     // 1.5.8 renders an unnamed model as Nano Banana 2 and every model at 2k, so
     // an unnamed or GPT Image seat needs a desktop that renders the seat quoted.
     if (!input.model || isGptImageModel(input.model)) {
@@ -3870,7 +3923,7 @@ export const generateCharacterIdentity: Operation<{
       userNotes: input.userNotes,
       model: sentModel,
     })
-    const substitution = input.model && sentModel ? gptImageSubstitution(input.model, sentModel) : seat.note
+    const substitution = desktopSeat.note || seat.note
     return ok(made, substitution ? `${substitution} ${JSON.stringify(made)}` : undefined)
   },
 }
@@ -4236,7 +4289,7 @@ async function previewAssets(
 // sends a retired id lands on the replacement: the desktop's agent routes run it
 // through slate `migrateRetiredModel` before anything reads it.
 export type ImageModelId =
-  | 'nano-banana-2-1'
+  | 'nano-banana-3'
   | 'gpt-image-2-6-flare'
   | 'gpt-image-2-6-sunburst'
   | 'flux-3'
@@ -4249,7 +4302,7 @@ export const THREE_K_IMAGE_MODELS = Object.keys(MODEL_CAPABILITIES).filter(
 )
 
 export const IMAGE_MODELS = [
-  'nano-banana-2-1',
+  'nano-banana-3',
   'gpt-image-2-6-flare',
   'gpt-image-2-6-sunburst',
   'flux-3',
@@ -4296,14 +4349,32 @@ function gptImageSubstitution(asked: string, sent: string): string {
 }
 
 /**
- * The image seats that take `backgroundMode` (transparent / opaque / auto): both
- * GPT Image seats and Seedream 5.5 (BytePlus `background`, read 2026-11-16). The
- * desktop's twin is the `transparentBackground` feature on its registry rows,
- * which shows the Background control; the wire field is `gptBackground` for
- * every seat, a name kept from when GPT Image was the only one.
+ * The desktop's Background control uses its `transparentBackground` feature.
+ * All seats send it as `gptBackground` to the desktop.
  */
 export function takesBackgroundMode(model: string | undefined): boolean {
-  return isGptImageModel(model) || model === 'seedream-5-5'
+  return isGptImageModel(model) || model === 'seedream-5-5' || !!(model && MODEL_CAPABILITIES[model]?.transparentBackground)
+}
+
+type NanoBananaOptions = { resolution?: string; backgroundMode?: string }
+
+/** Nano Banana 2.1 has the same prices through 4K. New controls require v7. */
+async function nanoBananaSeatFor(
+  desktop: Pick<SlatesDesktopClient, 'requireCapability'>,
+  feature: string,
+  { resolution, backgroundMode }: NanoBananaOptions = {}
+): Promise<{ model: string; note: string }> {
+  try {
+    await desktop.requireCapability('image-models-v7', feature)
+  } catch (error) {
+    if (resolution === '8k' || (backgroundMode && backgroundMode !== 'auto')) throw error
+    await desktop.requireCapability('image-models-v4', feature)
+    return {
+      model: 'nano-banana-2-1',
+      note: 'Nano Banana 2.1 ran at the same price. Update Slates to run Nano Banana 3.',
+    }
+  }
+  return { model: 'nano-banana-3', note: '' }
 }
 
 /** The default image seat before Seedream 5.5 took it, which an older desktop still renders. */
@@ -4402,7 +4473,8 @@ async function desktopModelId<M extends string | null | undefined>(
   desktop: Pick<SlatesDesktopClient, 'requireCapability'>,
   model: M,
   feature: string,
-  seconds?: number
+  seconds?: number,
+  imageOptions?: NanoBananaOptions
 ): Promise<{ model: M; note: string }> {
   if (model === 'happywan') {
     await desktop.requireCapability('happywan', feature)
@@ -4411,6 +4483,10 @@ async function desktopModelId<M extends string | null | undefined>(
   if (model && isOmniFlash12Model(model)) {
     const sent = (await omniFlashSeatFor(desktop, model, feature, seconds)) as M & string
     return { model: sent, note: omniFlashSubstitution(model, sent) }
+  }
+  if (model === 'nano-banana-3') {
+    const seat = await nanoBananaSeatFor(desktop, feature, imageOptions)
+    return { model: seat.model as M, note: seat.note }
   }
   if (!model || !isGptImageModel(model)) return { model, note: '' }
   const sent = (await gptImageSeatFor(desktop, model, feature)) as M & string
@@ -4438,7 +4514,7 @@ export function isImageModelV4(model: string | undefined): boolean {
 }
 
 /** The one image seat with a headless path (no projectId): the MCP asks the proxy for it directly. */
-const HEADLESS_IMAGE_MODEL = 'nano-banana-2-1' satisfies ImageModelId
+export const HEADLESS_IMAGE_MODEL = 'nano-banana-3' satisfies ImageModelId
 
 /**
  * GPT Image's quality ladder (2.5, and 2.6 unchanged) — the full enum fal
@@ -4577,7 +4653,7 @@ function droppedImageParams(
 
 // Registry cost-key for an image model+resolution. Mirrors imageCreditKey()
 // in slate/src/shared/pricing.ts — MUST byte-match it (the same hard rule as
-// videoCostKey): Nano Banana 2.1 and FLUX 3 price per resolution, Seedream is
+// videoCostKey): Nano Banana 3 and FLUX 3 price per resolution, Seedream is
 // flat, GPT Image is quality × resolution-class over ALL FIVE exposed tiers.
 //
 // 🚨 THE KEY SUFFIX IS `med` WHILE THE WIRE VALUE IS `medium` — the one
@@ -4616,7 +4692,7 @@ function billsEachInputImage(model: string): boolean {
 
 export function imageCostKey(
   model: ImageModelId,
-  resolution: '1k' | '2k' | '3k' | '4k',
+  resolution: ImageResolution,
   quality: GptQualityId = DEFAULT_GPT_QUALITY,
   aspectRatio?: string,
   referenceCount = 0
@@ -4624,10 +4700,11 @@ export function imageCostKey(
   if (model === 'flux-3') return `flux-3-${resolution}`
   if (billsEachInputImage(model)) return seedream55CostKey(resolution, referenceCount)
   if (isGptImageModel(model)) return `${model}-${gptKeyTier(quality)}-${resolution}${gptKeyAspect(aspectRatio)}`
-  return `nano-banana-2-1-${resolution}`
+  const valid = MODEL_CAPABILITIES[model]?.imageResolutions
+  return `nano-banana-3-${valid?.includes(resolution) ? resolution : defaultImageResolutionFor(model)}`
 }
 
-type CheaperImageOption = { model: ImageModelId; credits: number; resolution: '1k' | '2k' | '3k' | '4k'; quality?: GptQualityId }
+type CheaperImageOption = { model: ImageModelId; credits: number; resolution: ImageResolution; quality?: GptQualityId }
 
 /**
  * Image settings on the price list that cost less per image than `than`: each
@@ -4684,7 +4761,7 @@ if (!(IMAGE_MODELS as readonly string[]).includes(DEFAULT_IMAGE_MODEL)) {
   throw new Error(`slates_generate_image: default image seat ${DEFAULT_IMAGE_MODEL} is not in IMAGE_MODELS`)
 }
 
-/** The headless path's one provider request: `maxBatchImages` owns it. Nano Banana 2.1 declares none, so one image. */
+/** The headless path sends one provider request, bounded by the model's batch cap. */
 const HEADLESS_BATCH_CAP = MODEL_CAPABILITIES[HEADLESS_IMAGE_MODEL]?.maxBatchImages ?? 1
 /** A 1.5.8 desktop's own clamp on a project batch, frozen with that build. */
 const LEGACY_DESKTOP_IMAGE_BATCH = 4
@@ -4693,13 +4770,14 @@ export const generateImage: Operation<{
   prompt: string
   model?: ImageModelId
   projectId?: string
-  resolution?: '1k' | '2k' | '3k' | '4k'
+  resolution?: ImageResolution
   aspectRatio?: AspectRatio
   quality?: GptQualityId
   backgroundMode?: GptBackgroundId
   count?: number
   referenceImageUrls?: string[]
   referenceAssetIds?: string[]
+  videoReferenceAssetId?: string
   background?: boolean
   confirm?: boolean
   approvedCredits?: number
@@ -4728,15 +4806,16 @@ export const generateImage: Operation<{
         'Full table: the slates-model-selection skill.'
     ),
     projectId: z.string().uuid().optional().describe(`Save into this Slates project. Renderer refreshes live. Required for every model except ${HEADLESS_IMAGE_MODEL}.`),
-    resolution: z.enum(['1k', '2k', '3k', '4k']).optional().describe('Omit for the selected model default. Override for a specific delivery size; use the same setting when estimating.'),
+    resolution: z.enum(IMAGE_RESOLUTIONS).optional().describe('Omit for the model default. Use the same size when estimating.'),
     quality: z.enum(GPT_QUALITY_TIERS).optional().describe(`GPT Image only. Default ${DEFAULT_GPT_QUALITY}; estimate the chosen tier before generation.`),
-    backgroundMode: z.enum(GPT_BACKGROUNDS).optional().describe(`${IMAGE_MODELS.filter(takesBackgroundMode).join(', ')} only. transparent = alpha channel (PNG). Free.`),
+    backgroundMode: z.enum(GPT_BACKGROUNDS).optional().describe('Nano Banana 3, GPT Image, Seedream 5.5. transparent = PNG with alpha.'),
     aspectRatio: zEnum(IMAGE_ASPECT_RATIOS).optional().describe(
       `Pick from the use case: cinematic 16:9 · TikTok/Reels 9:16 · IG square 1:1 · ultra-wide 21:9. 1:1 costs most on GPT Image. Per model: ${describeAspectRatios(IMAGE_MODELS)}`
     ),
     count: z.number().int().min(1).max(MAX_IMAGE_VARIATIONS).optional().describe(`Variations of this one prompt: every image gets the same prompt, so different subjects are separate calls. Up to ${MAX_IMAGE_VARIATIONS} with projectId; headless caps at ${HEADLESS_BATCH_CAP}. A 2x2 or 3x3 grid in one picture is a Shot's or the prompt box's Grid (params.gridMode), not count.`),
     referenceImageUrls: z.array(z.string().url()).max(imageReferenceCap(HEADLESS_IMAGE_MODEL)).optional().describe(`Headless (no projectId) ${HEADLESS_IMAGE_MODEL} only. With a projectId, upload via slates_upload_reference_image. Label every image role in the prompt.`),
     referenceAssetIds: z.array(z.string()).max(Math.max(...IMAGE_MODELS.map(imageReferenceCap))).optional().describe(`Project assets as references — UUIDs or badge codes ("IMG-A8"), resolved at call time. Requires projectId. Caps: ${describeReferenceImageCaps(IMAGE_MODELS)}; over a model's cap is refused, never trimmed. Label every reference role in the prompt.`),
+    videoReferenceAssetId: z.string().min(1).optional().describe('Nano Banana 3 project video clip (up to 15 MB and 30s).'),
     background: z.boolean().optional().describe(BACKGROUND_DESCRIBE),
     confirm: z.boolean().optional().describe(CONFIRM_PARAM),
     approvedCredits: z.number().int().positive().optional().describe('With confirm=true: the approvedCredits a reply named (its quote, or a quote_exceeded price), once the user has approved it. The desktop counts @mention pictures as paid inputs on seedream-5-5 and runs nothing above it.'),
@@ -4755,8 +4834,15 @@ export const generateImage: Operation<{
     // HEADLESS_IMAGE_MODEL without one, because it is the only headless seat. The
     // desktop resolves the same seat for its cost and plan-model guards
     // (`imageModelFor`, slate src/main/studio-agent/guards.ts): change both together.
+    const videoReference = input.videoReferenceAssetId !== undefined
+    if (videoReference) {
+      if (!input.projectId) return ok({ requires_clarification: true, missing: ['projectId'], message: 'Video to Image requires a project.' })
+      if (input.model && input.model !== 'nano-banana-3') throw new Error('Video to Image requires Nano Banana 3.')
+      if (input.backgroundMode && input.backgroundMode !== 'auto') throw new Error('Video to Image has no background mode.')
+      await ctx.desktop().requireCapability('nb3-studio-v1', 'Nano Banana 3 Video to Image')
+    }
     const seat = input.projectId
-      ? await defaultImageSeatFor(() => ctx.desktop(), input.model, `${input.model ?? DEFAULT_IMAGE_MODEL} generation`)
+      ? await defaultImageSeatFor(() => ctx.desktop(), videoReference ? 'nano-banana-3' : input.model, `${input.model ?? DEFAULT_IMAGE_MODEL} generation`)
       : { model: input.model ?? HEADLESS_IMAGE_MODEL, note: '' }
     const imageModel: ImageModelId = seat.model
     const lengthError = promptLengthError(imageModel, input.prompt)
@@ -4766,7 +4852,7 @@ export const generateImage: Operation<{
     // A desktop before the folder rule ignores folderId and files at the root.
     if (input.folderId !== undefined) await ctx.desktop().requireCapability('media-folder', 'choosing the folder a result lands in')
     const multiReference = (input.referenceAssetIds?.length ?? 0) + (input.referenceImageUrls?.length ?? 0) > 1
-    requireGuideRead(ctx, imageModel, undefined, !multiReference && !hasReferenceMention(input.prompt) && (input.count ?? 1) === 1 ? generateImage.id : undefined)
+    requireGuideRead(ctx, imageModel, undefined, !videoReference && !multiReference && !hasReferenceMention(input.prompt) && (input.count ?? 1) === 1 ? generateImage.id : undefined)
     const promptWarning = bannedTokenWarning(input.prompt, 'image', promptingSkillFor(imageModel))
     input = { ...input, resolution: input.resolution ?? defaultImageResolutionFor(imageModel) }
     if (!input.aspectRatio || !input.resolution) {
@@ -4819,11 +4905,7 @@ export const generateImage: Operation<{
           'background=true routes through the desktop generation pipeline (so slates_get_generation_status can poll it) — pass a projectId, or drop background for a blocking headless run.',
       })
     }
-    // 🚨 THE HEADLESS PATH IS ONE PROVIDER REQUEST, so its batch bound binds
-    // here and nowhere else: `maxBatchImages` on HEADLESS_IMAGE_MODEL, which
-    // Nano Banana 2.1 leaves unset (one image; model-capabilities.ts says why).
-    // Refused rather than clamped: a silent clamp would make one image against a
-    // request for ten and read to the caller as a partial failure to retry.
+    // Project batches fan out on the desktop. The headless request has one batch cap.
     if (!input.projectId && (input.count ?? 1) > HEADLESS_BATCH_CAP) {
       return ok({
         requires_clarification: true,
@@ -4839,11 +4921,14 @@ export const generateImage: Operation<{
     let refEcho = ''
     if (referenceAssetIds.length > 0) {
       await ctx.desktop().requireCapability('image-references', 'reference images on image generation')
-      // UUIDs or badge codes — resolved against the project at call time
-      // (stale-code guessing is a real, observed failure mode).
-      const resolved = await resolveAssetRefs(ctx, input.projectId as string, referenceAssetIds)
-      const refInputs = referenceAssetIds.map((ref) => ({ ref, role: 'reference' }))
-      referenceAssetIds = referenceAssetIds.map((ref) => resolved.get(ref)?.id ?? ref)
+    }
+    let videoReferenceAssetId = input.videoReferenceAssetId
+    if (referenceAssetIds.length > 0 || videoReferenceAssetId !== undefined) {
+      const refInputs = referenceAssetIds.map(ref => ({ ref, role: 'reference' }))
+      if (videoReferenceAssetId !== undefined) refInputs.push({ ref: videoReferenceAssetId, role: 'video reference' })
+      const resolved = await resolveAssetRefs(ctx, input.projectId, refInputs.map(({ ref }) => ref))
+      referenceAssetIds = referenceAssetIds.map(ref => resolved.id(ref))
+      if (videoReferenceAssetId !== undefined) videoReferenceAssetId = resolved.id(videoReferenceAssetId)
       refEcho = describeResolvedRefs(refInputs, resolved)
     }
     if (input.background) {
@@ -4852,19 +4937,23 @@ export const generateImage: Operation<{
     // New-roster models need a desktop that knows them — an older desktop's
     // allowlist would silently fall back to its Nano Banana path while we quote
     // the new model's price.
-    let sentModel: string = imageModel
-    if (input.projectId && isGptImageModel(imageModel)) {
-      // A desktop that knows 2.5 and not 2.6 gets the 2.5 seat; one that knows
-      // neither refuses (gptImageSeatFor says why).
-      sentModel = await gptImageSeatFor(ctx.desktop(), imageModel, `${imageModel} generation`)
-    } else if (input.projectId && isImageModelV4(imageModel)) {
+    const desktopSeat = input.projectId
+      ? await desktopModelId(ctx.desktop(), imageModel, `${imageModel} generation`, undefined, input)
+      : { model: imageModel, note: '' }
+    const sentModel: string = desktopSeat.model
+    if (videoReference && sentModel !== 'nano-banana-3') throw new Error('Video to Image requires Nano Banana 3 on this desktop.')
+    if (input.projectId && isImageModelV4(imageModel)) {
       await ctx.desktop().requireCapability('image-models-v4', `${imageModel} generation`)
     }
     // 1.5.8 clamps a project batch to its own 4 and bills 4 against this op's quote for all of them.
     if (input.projectId && (input.count ?? 1) > LEGACY_DESKTOP_IMAGE_BATCH) {
       await ctx.desktop().requireCapability('image-variations', 'more than 4 images per call')
     }
-    const costKey = imageCostKey(imageModel, resolution, input.quality, input.aspectRatio ?? '1:1', referenceAssetIds.length)
+    const videoRung = videoReference ? NB3_RESOLUTIONS.find(rung => rung === resolution) : undefined
+    if (videoReference && !videoRung) throw new Error('Invalid Nano Banana 3 resolution.')
+    const costKey = videoRung
+      ? nb3VideoToImageCostKey(videoRung)
+      : imageCostKey(imageModel, resolution, input.quality, input.aspectRatio ?? '1:1', referenceAssetIds.length)
     const cloud = ctx.cloud()
     const registry = await cloud.get<ModelRegistryResponse>('/api/agent/models')
     const entry = registry.models.find((m) => m.model === costKey) ??
@@ -4873,9 +4962,9 @@ export const generateImage: Operation<{
     const totalCents = creditCost(entry) * (input.count ?? 1)
     // A seat that bills each input picture is held to a ceiling in the desktop's unit (list credits): the quote, or a
     // higher approved figure, which a confirm shows the user first (`toolCeiling`).
-    const perInput = !!input.projectId && billsEachInputImage(sentModel)
+    const holdQuote = !!input.projectId && (videoReference || billsEachInputImage(sentModel))
     const listQuote = listCredits(entry) * (input.count ?? 1)
-    const ceiling = toolCeiling(listQuote, perInput ? requestedCredits(ctx, input) : undefined)
+    const ceiling = toolCeiling(listQuote, holdQuote ? requestedCredits(ctx, input) : undefined)
     // A headless purchase is made under an id minted here and named in every reply, so a call whose answer is lost
     // is repeated with it and returns what it bought (`/proxy/generate` keeps one live job per id).
     const pressId = input.projectId ? undefined : (input.requestId ?? randomUUID())
@@ -4885,8 +4974,8 @@ export const generateImage: Operation<{
     // slates_generate_video) whenever reference assets are involved
     // regardless of cost — the LLM must see what it's referencing before
     // committing spend.
-    if ((totalCents > CONFIRM_CREDITS || referenceAssetIds.length > 0 || ceiling.raised) && !input.confirm) {
-      if (referenceAssetIds.length === 0) {
+    if ((totalCents > CONFIRM_CREDITS || referenceAssetIds.length > 0 || videoReferenceAssetId || ceiling.raised) && !input.confirm) {
+      if (referenceAssetIds.length === 0 && !videoReferenceAssetId) {
         return ok({
           requires_confirm: true,
           model: costKey,
@@ -4902,14 +4991,17 @@ export const generateImage: Operation<{
       }
       const previews = await previewAssets(
         ctx,
-        referenceAssetIds.map((id) => ({ id, type: 'image' as const, role: 'reference' }))
+        [
+          ...referenceAssetIds.map(id => ({ id, type: 'image' as const, role: 'reference' })),
+          ...(videoReferenceAssetId ? [{ id: videoReferenceAssetId, type: 'video' as const, role: 'video reference' }] : []),
+        ]
       )
       const refLines = previews.map((p) => `  - ${p.role}: ${p.ref}`).join('\n')
       return {
         text:
           `Pre-flight for ${imageModel} (${costKey}): ` +
           `${fmtCredits(totalCents)}.` +
-          `\n\nReference images attached above:\n${refLines}\n\n` +
+          `\n\nReference previews attached above:\n${refLines}\n\n` +
           `Review them against your prompt — every reference's role must be labeled in the prompt text. ` +
           `If the references suggest a different composition / style than the current prompt captures, REVISE the prompt before confirming. ` +
           `When you talk to the user about this gen, refer to each reference by its code (e.g. "${previews[0]?.ref ?? 'IMG-A?'}") — they'll see the matching badge in the Slates gallery.` +
@@ -4947,7 +5039,7 @@ export const generateImage: Operation<{
     if (input.projectId) {
       const desktop = ctx.desktop()
       const approved = approvedSpend(ctx, input)
-      if (perInput && approved.approvedCredits != null && listQuote > approved.approvedCredits) {
+      if (holdQuote && approved.approvedCredits != null && listQuote > approved.approvedCredits) {
         return toolPriceChanged(`${imageModel} image`, approved.approvedCredits, { credits: listQuote, costKey })
       }
       const result = await desktop.post<{
@@ -4967,11 +5059,12 @@ export const generateImage: Operation<{
         aspectRatio: input.aspectRatio ?? '1:1',
         count: input.count ?? 1,
         ...(isGptImageModel(imageModel) ? { gptQuality: input.quality ?? DEFAULT_GPT_QUALITY } : {}),
-        ...(takesBackgroundMode(imageModel) ? { gptBackground: input.backgroundMode } : {}),
+        ...(!videoReference && takesBackgroundMode(sentModel) ? { gptBackground: input.backgroundMode } : {}),
         ...(referenceAssetIds.length > 0 ? { referenceAssetIds } : {}),
+        ...(videoReferenceAssetId ? { videoReferenceAssetId } : {}),
         // The desktop adds @mention pictures this op cannot see; on a seat that bills
         // each input it runs nothing above what the user was quoted or approved.
-        ...(perInput ? heldBody(approved.approvedCredits ?? listQuote, approved.quoteFingerprint) : {}),
+        ...(holdQuote ? heldBody(approved.approvedCredits ?? listQuote, approved.quoteFingerprint) : {}),
         ...folderBody(input.folderId),
         background: input.background,
       })
@@ -4986,7 +5079,7 @@ export const generateImage: Operation<{
           approvedCredits: credits,
           ...(fingerprint ? { quote_fingerprint: fingerprint } : {}),
           message:
-            `Nothing ran. The @mention pictures in the prompt are paid inputs on ${imageModel}: this call bills ${fmtCredits(credits)} (${billedKey}), ` +
+            `Nothing ran. This call bills ${fmtCredits(credits)} (${billedKey}), ` +
             `not the ${fmtCredits(totalCents)} quoted. Tell the user, and once they approve, re-call with confirm=true and approvedCredits=${credits}.`,
         })
       }
@@ -4999,7 +5092,7 @@ export const generateImage: Operation<{
       if (!result.success && !partialFailure) {
         throw new Error(result.error ?? 'Generation failed')
       }
-      const substitution = [seat.note, gptImageSubstitution(imageModel, sentModel)].filter(Boolean).join(' ')
+      const substitution = [seat.note, desktopSeat.note].filter(Boolean).join(' ')
       if (result.background) {
         const ids = result.generationIds ?? (result.generationId ? [result.generationId] : [])
         return backgroundSubmitted(
@@ -5087,8 +5180,8 @@ export const generateImage: Operation<{
     const hasReferenceImages =
       !!input.referenceImageUrls && input.referenceImageUrls.length > 0
     const endpoint = hasReferenceImages
-      ? 'google/nano-banana-2.1/edit'
-      : 'google/nano-banana-2.1'
+      ? 'google/nano-banana-3/edit'
+      : 'google/nano-banana-3'
     // The server keeps the job a submit bought under this id, so an answer lost on the way back is asked for by it
     // (below), and a call that still cannot tell hands the id back to be repeated with, never a fresh one.
     const generationId = pressId as string
@@ -5106,24 +5199,17 @@ export const generateImage: Operation<{
       params: {
         prompt: input.prompt,
         aspect_ratio: input.aspectRatio ?? '1:1',
-        // 🚨 THE RESOLUTION HAS TO BE ON THE WIRE, BECAUSE IT IS IN THE KEY.
-        // `imageCostKey` above bills `nano-banana-2-1-{resolution}`; until
-        // 2026-09-10 this body omitted the field and fal rendered at its own
-        // default while we charged for the rung asked. The enum is fal's
-        // (`1K`/`2K`/`4K`), and the proxy recovers the rung from it rather than
-        // trusting the key. `3k` cannot reach here: the capability guard above
-        // refuses a rung the model does not declare.
-        resolution: ({ '1k': '1K', '2k': '2K', '4k': '4K' } as Record<string, string>)[resolution] ?? '2K',
+        // The proxy derives the billed rung from fal's uppercase enum.
+        resolution: resolution.toUpperCase(),
         // Sent, never left to fal's default: a default is a bill nobody chose.
         // `medium` is what the key's thinking allowance prices; the proxy
         // refuses `high`, which no key prices.
         thinking_level: 'medium',
-        // One image per request (HEADLESS_BATCH_CAP, guarded above). The proxy
-        // bills this count against the single-image key.
+        // The proxy bills this count against the single-image key.
         num_images: input.count ?? 1,
-        // Nano Banana 2's posture, kept: fal's string enum "1"-"6", default "4".
         safety_tolerance: '5',
         output_format: 'png',
+        ...(input.backgroundMode ? { background: input.backgroundMode } : {}),
         ...(hasReferenceImages
           ? { image_urls: input.referenceImageUrls }
           : {}),
@@ -5277,7 +5363,8 @@ export const editImage: Operation<{
   prompt: string
   editModel?: ImageModelId
   referenceAssetIds?: string[]
-  resolution?: '1k' | '2k' | '3k' | '4k'
+  maskImageAssetId?: string
+  resolution?: ImageResolution
   quality?: GptQualityId
   backgroundMode?: GptBackgroundId
   aspectRatio?: string
@@ -5295,9 +5382,10 @@ export const editImage: Operation<{
     prompt: z.string().min(1).describe('The change, not the whole image. @name and #look words attach nothing here: pass those pictures in referenceAssetIds.'),
     editModel: zEnum(IMAGE_MODELS).optional(),
     referenceAssetIds: z.array(z.string().uuid().describe(ASSET_UUID_ONLY)).max(Math.max(...IMAGE_MODELS.map(editReferenceCap))).optional().describe(`Images beside the source, which is image 1. Each model's own cap: ${IMAGE_MODELS.map((m) => `${m} ${editReferenceCap(m)}`).join(', ')}.`),
-    resolution: z.enum(['1k', '2k', '3k', '4k']).optional().describe(`Omit for the model's default. Per model: ${IMAGE_MODELS.map((m) => `${m} ${(MODEL_CAPABILITIES[m]?.imageResolutions ?? []).join('/')}`).join(', ')}.`),
+    maskImageAssetId: z.string().min(1).optional().describe('Nano Banana 3 white-on-black mask.'),
+    resolution: z.enum(IMAGE_RESOLUTIONS).optional().describe(`Omit for the model default. Sizes: ${IMAGE_MODELS.map((m) => `${m} ${(MODEL_CAPABILITIES[m]?.imageResolutions ?? []).join('/')}`).join(', ')}.`),
     quality: z.enum(GPT_QUALITY_TIERS).optional().describe(`GPT Image tier; default ${DEFAULT_GPT_QUALITY}.`),
-    backgroundMode: z.enum(GPT_BACKGROUNDS).optional().describe(`${IMAGE_MODELS.filter(takesBackgroundMode).join(', ')} only. transparent = alpha channel (PNG). Free.`),
+    backgroundMode: z.enum(GPT_BACKGROUNDS).optional().describe('Nano Banana 3, GPT Image, Seedream 5.5. transparent = PNG with alpha.'),
     aspectRatio: zEnum(IMAGE_ASPECT_RATIOS).optional().describe("Omit to keep the source picture's shape: the edit runs at the nearest ratio the model takes, and the reply names it. Each model's ratios: slates_generate_image's aspectRatio. A price dimension on GPT Image."),
     confirm: z.boolean().optional().describe(CONFIRM_PARAM),
     background: z.boolean().optional().describe(BACKGROUND_DESCRIBE),
@@ -5310,12 +5398,17 @@ export const editImage: Operation<{
     }
     // The image-edit tool's seat (TOOL_SEAT), the model the app's own Edit uses;
     // on a desktop that predates Seedream 5.5, the seat it knows (defaultImageSeatFor).
-    const seat = input.editModel
-      ? await defaultImageSeatFor(() => desktop, input.editModel, `${input.editModel} editing`)
+    const requestedModel = input.editModel ?? (input.maskImageAssetId !== undefined ? 'nano-banana-3' : undefined)
+    const seat = requestedModel
+      ? await defaultImageSeatFor(() => desktop, requestedModel, `${requestedModel} editing`)
       : toolModelFor('image-edit') === DEFAULT_IMAGE_MODEL
         ? await defaultImageSeatFor(() => desktop, undefined, 'image editing')
         : { model: toolModelFor('image-edit') as ImageModelId, note: '' }
     const editModel = seat.model
+    if (input.maskImageAssetId !== undefined) {
+      if (editModel !== 'nano-banana-3') throw new Error('Mask editing requires Nano Banana 3.')
+      await desktop.requireCapability('nb3-studio-v1', 'Nano Banana 3 mask editing')
+    }
     const lengthError = promptLengthError(editModel, input.prompt)
     if (lengthError) throw new Error(lengthError)
     const resolution = input.resolution ?? defaultImageResolutionFor(editModel)
@@ -5324,13 +5417,10 @@ export const editImage: Operation<{
       assertImageCapabilities({ model: editModel, aspectRatio: input.aspectRatio, resolution })
     if (refusal) return ok(refusal)
     requireGuideRead(ctx, editModel)
-    let sentModel: string = editModel
-    if (isGptImageModel(editModel)) {
-      // Like generateImage; this site was missed once already. A desktop that
-      // knows no GPT Image seat falls through to its Nano Banana path at a quoted
-      // GPT price, so it refuses; one that knows 2.5 and not 2.6 gets the 2.5 seat.
-      sentModel = await gptImageSeatFor(desktop, editModel, `${editModel} editing`)
-    } else if (isImageModelV4(editModel)) {
+    const desktopSeat = await desktopModelId(desktop, editModel, `${editModel} editing`, undefined, { resolution, backgroundMode: input.backgroundMode })
+    const sentModel: string = desktopSeat.model
+    if (input.maskImageAssetId !== undefined && sentModel !== 'nano-banana-3') throw new Error('Mask editing requires Nano Banana 3 on this desktop.')
+    if (isImageModelV4(editModel)) {
       await desktop.requireCapability('image-models-v4', `${editModel} editing`)
     }
     if (input.referenceAssetIds?.length && !LEGACY_EDIT_REFERENCE_MODELS.includes(editModel)) {
@@ -5339,11 +5429,14 @@ export const editImage: Operation<{
     // Past the model's cap the desktop sends the first ones and leaves the rest out: refused, never trimmed.
     const overCap = referenceCapRefusal(editModel, input.referenceAssetIds?.length ?? 0, editReferenceCap(editModel), 'referenceAssetIds', 'references beside the source')
     if (overCap) return ok(overCap)
+    const maskRefs = await resolveAssetRefs(ctx, input.projectId, input.maskImageAssetId !== undefined ? [input.maskImageAssetId] : [])
+    const maskEcho = input.maskImageAssetId ? describeResolvedRefs([{ ref: input.maskImageAssetId, role: 'mask' }], maskRefs) : ''
     const request = {
       projectId: input.projectId,
       sourceAssetId: input.sourceAssetId,
       editModel: sentModel,
       referenceAssetIds: input.referenceAssetIds,
+      ...(input.maskImageAssetId !== undefined ? { maskImageAssetId: maskRefs.id(input.maskImageAssetId) } : {}),
       resolution,
       ...(isGptImageModel(editModel) ? { gptQuality: input.quality ?? DEFAULT_GPT_QUALITY } : {}),
       aspectRatio: input.aspectRatio,
@@ -5401,11 +5494,11 @@ export const editImage: Operation<{
       // The ratio the quote named, so the run bills the key that was confirmed.
       aspectRatio,
       prompt: input.prompt,
-      ...(takesBackgroundMode(editModel) ? { gptBackground: input.backgroundMode } : {}),
+      ...(takesBackgroundMode(sentModel) ? { gptBackground: input.backgroundMode } : {}),
       background: input.background,
     })
     if (!result.success) throw new Error(result.error ?? 'Image edit failed')
-    const substitution = [seat.note, gptImageSubstitution(editModel, sentModel)].filter(Boolean).join(' ')
+    const substitution = [seat.note, desktopSeat.note].filter(Boolean).join(' ')
     if (result.background) {
       const ids = result.generationIds ?? (result.generationId ? [result.generationId] : [])
       return backgroundSubmitted(`${editModel} image edit`, ids, {
@@ -5417,7 +5510,7 @@ export const editImage: Operation<{
         cost_credits: totalCents,
         ...(result.note ? { note: result.note } : {}),
         ...(substitution ? { ranOn: sentModel } : {}),
-      }, [result.note ? `${result.note}.` : '', substitution].filter(Boolean).join(' ') || undefined)
+      }, [result.note ? `${result.note}.` : '', substitution, maskEcho].filter(Boolean).join(' ') || undefined)
     }
 
     // Inline the edited result so the LLM sees whether the surgery landed —
@@ -5441,7 +5534,8 @@ export const editImage: Operation<{
         `for ${fmtCredits(totalCents)} via ${editModel}. ` +
         `Edit: "${input.prompt.slice(0, 60)}${input.prompt.length > 60 ? '...' : ''}"` +
         (result.note ? ` ${result.note}.` : '') +
-        (substitution ? ` ${substitution}` : ''),
+        (substitution ? ` ${substitution}` : '') +
+        (maskEcho ? ` ${maskEcho}` : ''),
       images,
       data: {
         editModel,
@@ -5470,7 +5564,7 @@ export const editImage: Operation<{
  */
 
 /** The seats the viewer's Cells box offers. Mirrors slate's `GRID_EXTRACT_MODELS` (`shared/prompts/storyboard-grids.ts`), which this package cannot import. */
-const GRID_EXTRACT_SEATS = ['nano-banana-2-1', 'flux-3', 'seedream-5-5'] as const
+const GRID_EXTRACT_SEATS = ['nano-banana-3', 'flux-3', 'seedream-5-5'] as const
 
 interface ExtractQuote {
   gridCode: string | null
@@ -5491,7 +5585,7 @@ export const extractGridCells: Operation<{
   assetId: string
   cells: string[]
   model?: (typeof GRID_EXTRACT_SEATS)[number]
-  resolution?: '1k' | '2k' | '3k' | '4k'
+  resolution?: ImageResolution
   aspectRatio?: string
   prompt?: string
   referenceAssetIds?: string[]
@@ -5511,7 +5605,7 @@ export const extractGridCells: Operation<{
     assetId: z.string().min(1).describe('The grid picture — UUID or badge code. Must be a 2x2 or 3x3 grid.'),
     cells: z.array(z.string().regex(/^[1-3][A-Ca-c]$/, 'a cell is its row number then column letter, e.g. 1A')).min(1).max(9).describe('Cells to extract, e.g. ["1A","2C"].'),
     model: zEnum(GRID_EXTRACT_SEATS).optional(),
-    resolution: z.enum(['1k', '2k', '3k', '4k']).optional().describe("Default and ceiling are the seat's own, as in the viewer."),
+    resolution: z.enum(IMAGE_RESOLUTIONS).optional().describe("Default and ceiling are the seat's own, as in the viewer."),
     aspectRatio: z.string().optional().describe("Output aspect ratio, one the seat offers. Default: the ratio nearest the grid's own shape."),
     prompt: z.string().max(2500).optional().describe('Words for every cell (what the shot is). On the default seat @name and #look attach their pictures; the crop is image 1.'),
     referenceAssetIds: z.array(z.string()).max(13).optional().describe('Pictures added beside the crop (default seat only), UUIDs or badge codes.'),
@@ -5522,6 +5616,10 @@ export const extractGridCells: Operation<{
     requireGuideRead(ctx, input.model ?? toolModelFor('grid-extract'))
     const desktop = ctx.desktop()
     await desktop.requireCapability('grid-extract', 'extracting grid cells')
+    const seat = await desktopModelId(desktop, input.model, 'Nano Banana 3 grid extraction', undefined, input)
+    if (!input.model && input.resolution === '8k') {
+      await desktop.requireCapability('image-models-v7', '8K grid extraction')
+    }
     if (input.background) await desktop.requireCapability('background-generation', 'background generation')
     const refs = await resolveAssetRefs(ctx, input.projectId, [input.assetId, ...(input.referenceAssetIds ?? [])])
     const grid = refs.row(input.assetId)
@@ -5529,7 +5627,7 @@ export const extractGridCells: Operation<{
       projectId: input.projectId,
       assetId: grid.id,
       cells: input.cells.map((c) => c.toUpperCase()),
-      model: input.model,
+      model: seat.model,
       resolution: input.resolution,
       aspectRatio: input.aspectRatio,
       prompt: input.prompt,
@@ -5879,7 +5977,7 @@ export function seedanceEditCostKey(input: {
 // Exported: the exact `model` ids slates_generate_audio accepts — consumed
 // by the desktop Studio Agent system prompt (SSOT; never restate these ids
 // in prose that can drift). Mirrors VIDEO_MODELS for the third media type.
-export const AUDIO_MODELS = ['seed-audio', 'eleven-sfx', 'inworld-tts-2'] as const
+export const AUDIO_MODELS = ['seed-audio-1.5', 'eleven-sfx', 'seed-tts-3', 'inworld-tts-2'] as const
 
 export type AudioModel = (typeof AUDIO_MODELS)[number]
 
@@ -5916,20 +6014,23 @@ function clampInt(value: number, min: number, max: number): number {
  * while the desktop quotes the first bucket. Divergence at a value neither side
  * can bill is still divergence.
  */
-function clampTtsCharacters(value: number | undefined): number {
+function clampTtsCharacters(value: number | undefined, model: TtsModel = TTS_MODEL): number {
   if (value == null || !Number.isFinite(value)) return TTS_BUCKET_CHARS
+  const maxBuckets = ttsMaxCharactersFor(model) / TTS_BUCKET_CHARS
   const buckets = Math.ceil(value / TTS_BUCKET_CHARS)
-  return Math.min(TTS_BUCKET_COUNT, Math.max(1, buckets)) * TTS_BUCKET_CHARS
+  return Math.min(maxBuckets, Math.max(1, buckets)) * TTS_BUCKET_CHARS
 }
 
 export function audioCostKey(input: {
   model: AudioModel
-  /** seed-audio + eleven-sfx: the REQUESTED duration in seconds (ceiled). */
+  /** seed-audio-1.5 + eleven-sfx: the REQUESTED duration in seconds (ceiled). */
   durationSeconds?: number
-  /** inworld-tts-2 ONLY: the character count of the text being spoken. */
+  /** seed-tts-3 + inworld-tts-2 ONLY: the character count of the text being spoken. */
   characters?: number
+  /** seed-tts-3 ONLY: cloned voice take ('activate' = first synthesis + one-time slot fee, 'reuse' = repeat take). */
+  cloneMode?: 'activate' | 'reuse'
 }): string {
-  if (input.model === 'seed-audio') {
+  if (input.model === 'seed-audio-1.5') {
     // `?? default` before the clamp, not `?? 0` — the desktop resolves a missing
     // duration to the registry DEFAULT, and a quote that doesn't match what the
     // desktop would bill is the whole bug class this mirrors away.
@@ -5939,7 +6040,7 @@ export function audioCostKey(input: {
       SEED_AUDIO_MAX_SECONDS,
       SEED_AUDIO_DEFAULT_SECONDS
     )
-    return `seed-audio-${secs}s`
+    return `seed-audio-1.5-${secs}s`
   }
   if (input.model === 'eleven-sfx') {
     const secs = clampAudioSeconds(
@@ -5950,10 +6051,16 @@ export function audioCostKey(input: {
     )
     return `eleven-sfx-${secs}s`
   }
-  if (input.model === TTS_MODEL) {
+  if (input.model === 'seed-tts-3') {
+    const chars = clampTtsCharacters(input.characters, 'seed-tts-3')
+    if (input.cloneMode === 'activate') return `seed-tts-3-clone-activate-${chars}c`
+    if (input.cloneMode === 'reuse') return `seed-tts-3-clone-${chars}c`
+    return `seed-tts-3-${chars}c`
+  }
+  if (input.model === 'inworld-tts-2') {
     // `c` for characters, so the key can never be mistaken for a seconds key by
     // the `-\d+s$` tests the proxy and the desktop both run.
-    return `${TTS_MODEL}-${clampTtsCharacters(input.characters)}c`
+    return `inworld-tts-2-${clampTtsCharacters(input.characters, 'inworld-tts-2')}c`
   }
   throw new Error(`Unknown audio model: ${input.model}`)
 }
@@ -7204,18 +7311,21 @@ export const generateVideo: Operation<{
  * only pass a `voiceId` it had no way to discover. Disk reads on the desktop,
  * never a vendor call — browsing is free on every surface.
  */
-export const listVoices: Operation<{ gender?: string; accent?: string; age?: string; query?: string }> = {
+export const listVoices: Operation<{ model?: TtsModel; gender?: string; accent?: string; age?: string; query?: string }> = {
   id: 'slates_list_voices',
-  description: `Browse the ${TTS_MODEL} preset voices; browsing spends nothing. Pass a returned voiceId to slates_generate_audio with model ${TTS_MODEL}. Filters AND together.`,
+  description: `Browse preset voices (default ${TTS_MODEL}, or inworld-tts-2); browsing spends nothing. Pass a returned voiceId to slates_generate_audio with the same model. Filters AND together.`,
   input: z.object({
+    model: z.enum(TTS_MODELS).optional().describe(`Which TTS model's shelf to list (default ${TTS_MODEL}).`),
     gender: z.string().optional().describe('male | female'),
     accent: z.string().optional().describe('Region ("GB") or languageCode ("en-GB"); available accents come from the shelf.'),
     age: z.string().optional().describe('young | middle_aged | elderly'),
     query: z.string().optional().describe('Free text over name, description, tags.'),
   }),
   async run(input, ctx) {
+    const model = input.model ?? TTS_MODEL
     const desktop = ctx.desktop()
     await desktop.requireCapability('voices', 'the preset voice shelf')
+    if (model === 'seed-tts-3') await desktop.requireCapability('audio-models-v2', 'the Seed TTS 3.0 preset voice shelf')
     const shelf = await desktop.get<{
       available: boolean
       line: string
@@ -7227,10 +7337,11 @@ export const listVoices: Operation<{ gender?: string; accent?: string; age?: str
         gender: string
         ageGroup: string
         languageCode: string
+        featured?: boolean
       }>
-    }>('/agent/voices')
+    }>('/agent/voices', { model })
     if (!shelf.available) {
-      return ok({ available: false, voices: [], message: 'This desktop build shipped without the preset shelf.' })
+      return ok({ available: false, model, voices: [], message: 'This desktop build shipped without the preset shelf.' })
     }
     const terms = (input.query ?? '').toLowerCase().split(/\s+/).filter(Boolean)
     const region = input.accent?.includes('-') ? input.accent.split('-')[1] : input.accent
@@ -7245,7 +7356,7 @@ export const listVoices: Operation<{ gender?: string; accent?: string; age?: str
           .toLowerCase()
         return terms.every((t) => hay.includes(t))
       })
-      .map(({ voiceId, displayName, description, tags, gender, ageGroup, languageCode }) => ({
+      .map(({ voiceId, displayName, description, tags, gender, ageGroup, languageCode, featured }) => ({
         voiceId,
         displayName,
         description,
@@ -7253,13 +7364,15 @@ export const listVoices: Operation<{ gender?: string; accent?: string; age?: str
         gender,
         ageGroup,
         languageCode,
+        ...(featured ? { featured: true } : {}),
       }))
     return ok({
       available: true,
+      model,
       line: shelf.line,
       count: voices.length,
       voices,
-      next: `Pass a voiceId to slates_generate_audio (model ${TTS_MODEL}) as voiceId. To keep one for reuse, generate a clip with it and set it as a Library item's voice (slates_update_library_item voiceAssetId).`,
+      next: `Pass a voiceId to slates_generate_audio (model ${model}) as voiceId. To keep one for reuse, generate a clip with it and set it as a Library item's voice (slates_update_library_item voiceAssetId).`,
     })
   },
 }
@@ -7271,19 +7384,20 @@ export const generateAudio: Operation<{
   model: AudioModel
   prompt: string
   durationSeconds?: number
-  voice?: string
-  // inworld-tts-2 — EXACTLY ONE of these three says where the voice comes from:
-  // a vendor preset id, a clip to clone, or a description to build from. A
-  // CHARACTER's voice is a clip (`voiceAssetId` on the character row), so
+  // TTS (`seed-tts-3` | `inworld-tts-2`) — EXACTLY ONE voice source:
+  // a vendor preset id, a clip to clone, or (inworld-tts-2 only) a description.
+  // A CHARACTER's voice is a clip (`voiceAssetId` on the character row), so
   // "speak as Sarah" is `voiceReferenceAssetId: sarah.voiceAssetId` — never
   // `voiceId`, which the vendor would look up as one of its own voices.
   voiceId?: string
   voiceReferenceAssetId?: string
   voiceDescription?: string
+  voiceInstruction?: string
+  voiceConsentAccepted?: boolean
+  voiceReferenceSha256?: string
   speed?: number
   volume?: number
   pitch?: number
-  multilingual?: boolean
   loop?: boolean
   promptInfluence?: number
   audioReferenceAssetIds?: string[]
@@ -7296,8 +7410,8 @@ export const generateAudio: Operation<{
   billable: true,
   description:
     `Generate speech (voice-over), a scene sound bed or a sound effect into a project, using credits. The model param lists the surfaces and their routing. ` +
-    'The estimate returns the chosen surface\'s prompting card; its full guide (slates-prompting-seed-audio | slates-prompting-elevenlabs | slates-prompting-inworld-tts) covers what the card leaves out. ' +
-    'Seed Audio bills the requested duration, which is appended to the prompt regardless of output length. ' +
+    'The estimate returns the chosen surface\'s prompting card; its full guide (slates-prompting-seed-tts-3 | slates-prompting-seed-audio | slates-prompting-elevenlabs | slates-prompting-inworld-tts) covers what the card leaves out. ' +
+    'Seed Audio 1.5 bills the requested duration, which is appended to the prompt regardless of output length. ' +
     CONFIRM_GATE_SENTENCE,
   input: z.object({
     projectId: z.string().uuid().describe('Slates project the audio asset lands in. Required — the renderer refreshes live.'),
@@ -7311,58 +7425,72 @@ export const generateAudio: Operation<{
     prompt: z
       .string()
       .min(1)
-      .max(5000)
+      .max(10000)
       .describe(
-        'seed-audio: ONE plain sentence describing the scene (no production jargon, no "SFX:" prefixes; name the crowd/room size). eleven-sfx: the effect described by its physical CAUSE ("heavy oak door slams shut in a stone hallway"), max 450 chars. inworld-tts-2: THE WORDS TO SPEAK, verbatim, max ' + TTS_MAX_CHARACTERS + ' — its length is the bill.'
+        `seed-audio-1.5: plain scene description (no "SFX:" prefixes; name crowd/room size), max 10000 chars. eleven-sfx: physical CAUSE ("heavy oak door slams shut in a stone hallway"), max 450 chars. seed-tts-3 / inworld-tts-2: THE WORDS TO SPEAK verbatim (max ${ttsMaxCharactersFor('seed-tts-3')} on seed-tts-3, ${ttsMaxCharactersFor('inworld-tts-2')} on inworld-tts-2) — its length is the bill.`
       ),
     durationSeconds: z
       .number()
       .optional()
       .describe(
-        `seed-audio ${SEED_AUDIO_MIN_SECONDS}-${SEED_AUDIO_MAX_SECONDS} (default ${SEED_AUDIO_DEFAULT_SECONDS}) — ⚠️ THIS IS THE BILL: appended to the prompt and charged whatever comes back. eleven-sfx ${ELEVEN_SFX_MIN_SECONDS}-${ELEVEN_SFX_MAX_SECONDS} (default ${ELEVEN_SFX_DEFAULT_SECONDS}) — always sent explicitly so the per-second charge is deterministic. Not for ${TTS_MODEL}.`
-      ),
-    voice: z
-      .string()
-      .optional()
-      .describe(
-        'seed-audio only — a preset voice id (e.g. "cedric_en_zh"). Leave unset to let the scene cast itself. Agent-facing only.'
+        `seed-audio-1.5 ${SEED_AUDIO_MIN_SECONDS}-${SEED_AUDIO_MAX_SECONDS} (default ${SEED_AUDIO_DEFAULT_SECONDS}) — ⚠️ THIS IS THE BILL: appended to the prompt and charged whatever comes back. eleven-sfx ${ELEVEN_SFX_MIN_SECONDS}-${ELEVEN_SFX_MAX_SECONDS} (default ${ELEVEN_SFX_DEFAULT_SECONDS}) — always sent explicitly so the per-second charge is deterministic. Not for ${TTS_MODELS.join(' / ')}.`
       ),
     voiceId: z
       .string()
       .optional()
-      .describe(`${TTS_MODEL} — a preset voiceId from slates_list_voices, not a character or asset id. Exactly one voice source is required.`),
+      .describe(`${TTS_MODELS.join(' / ')} — a preset voiceId from slates_list_voices (for that model), not a character or asset id. Exactly one voice source is required.`),
     voiceReferenceAssetId: z
       .string()
       .optional()
-      .describe(`${TTS_MODEL} — clone this AUDIO asset's voice for the take (${TTS_VOICE_CLONE.minSeconds}-${TTS_VOICE_CLONE.maxSeconds}s, one clean speaker). To speak AS a character pass its voiceAssetId. Cloning: ${TTS_VOICE_CLONE.clonesPerMinute} new voices/min across all of Slates; a burst waits.`),
+      .describe(`inworld-tts-2 — clone this audio clip (${INWORLD_VOICE_CLONE.minSeconds}-${INWORLD_VOICE_CLONE.maxSeconds}s). Pass voiceConsentAccepted: true once the user confirms rights.`),
     voiceDescription: z
       .string()
-      .min(TTS_VOICE_CLONE.designPromptChars.min)
-      .max(TTS_VOICE_CLONE.designPromptChars.max)
+      .min(INWORLD_VOICE_CLONE.designPromptChars!.min)
+      .max(INWORLD_VOICE_CLONE.designPromptChars!.max)
       .optional()
-      .describe(`${TTS_MODEL} — a voice from words (${TTS_VOICE_CLONE.designPromptChars.min}-${TTS_VOICE_CLONE.designPromptChars.max} chars) for a character with no recording; keep it via slates_update_library_item voiceAssetId.`),
-    speed: z.number().min(0.5).max(2).optional().describe('seed-audio only — 0.5-2.0. Reach for it when dialogue races or drags against picture.'),
-    volume: z.number().min(0.5).max(2).optional().describe('seed-audio only — output gain, 0.5-2.0 (1 = unchanged). Prefer the timeline fader for mix decisions.'),
-    pitch: z.number().int().min(-12).max(12).optional().describe('seed-audio only — semitones. Small moves; ±3 is already a lot.'),
-    multilingual: z.boolean().optional().describe('seed-audio only — better non-English / mixed-language handling.'),
+      .describe(`inworld-tts-2 only — design a voice from words (${INWORLD_VOICE_CLONE.designPromptChars!.min}-${INWORLD_VOICE_CLONE.designPromptChars!.max} chars) when no recording exists; seed-tts-3 has no voice-design API.`),
+    voiceInstruction: z
+      .string()
+      .max(500)
+      .optional()
+      .describe('seed-tts-3 only — natural-language delivery/style direction (e.g. "warm documentary narrator, measured pace").'),
+    voiceConsentAccepted: z
+      .boolean()
+      .optional()
+      .describe('Required (true) with voiceReferenceAssetId: confirms the user holds rights/permission to clone the voice in that clip.'),
+    voiceReferenceSha256: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/i)
+      .optional()
+      .describe('Internal digest binding voice-cloning consent to the exact clip bytes approved by the user.'),
+    speed: z.number().min(0.5).max(2).optional().describe('seed-audio-1.5 / seed-tts-3 — speech rate 0.5-2.0 (1 = normal).'),
+    volume: z.number().min(0.5).max(2).optional().describe('seed-audio-1.5 / seed-tts-3 — output gain 0.5-2.0 (1 = normal).'),
+    pitch: z.number().int().min(-12).max(12).optional().describe('seed-audio-1.5 / seed-tts-3 — semitones (-12 to +12). Small moves; ±3 is already a lot.'),
     loop: z.boolean().optional().describe('eleven-sfx only — produce a seamless loop (rain, engine hum, crowd murmur).'),
     promptInfluence: z.number().min(0).max(1).optional().describe('eleven-sfx only — 0-1, default 0.3. Higher hugs your wording with less variation between takes.'),
     audioReferenceAssetIds: z
       .array(z.string())
-      .max(3)
+      .max(6)
       .optional()
       .describe(
-        'seed-audio only — up to 3 AUDIO assets (UUIDs or badge codes like "AUD-S1"), each ≤30s, referenced in the prompt as @Audio1-@Audio3 ("match the room tone of @Audio1"). MUTUALLY EXCLUSIVE with imageReferenceAssetId.'
+        'seed-audio-1.5 only — up to 6 AUDIO assets (UUIDs or badge codes like "AUD-S1"), 2-30s each (wav/mp3), referenced as @Audio 1-@Audio 6. MUTUALLY EXCLUSIVE with imageReferenceAssetId.'
       ),
     imageReferenceAssetId: z
       .string()
       .optional()
-      .describe('seed-audio only — ONE image asset to score what is in frame. MUTUALLY EXCLUSIVE with audioReferenceAssetIds.'),
+      .describe('seed-audio-1.5 only — ONE image asset to score what is in frame. MUTUALLY EXCLUSIVE with audioReferenceAssetIds.'),
     background: z.boolean().optional().describe(BACKGROUND_DESCRIBE),
     confirm: z.boolean().optional().describe(CONFIRM_PARAM),
     folderId: folderIdField,
   }),
   run: async (input, ctx) => {
+    if (input.model === 'seed-tts-3' && input.voiceReferenceAssetId) {
+      return ok({
+        requires_clarification: true,
+        missing: ['model'],
+        message: 'Seed TTS 3.0 voice cloning is temporarily unavailable while provider verification completes. Use model "inworld-tts-2" with voiceReferenceAssetId for cloning at no setup charge.',
+      })
+    }
     const multiReference = (input.audioReferenceAssetIds?.length ?? 0) + (input.imageReferenceAssetId ? 1 : 0) > 1
     requireGuideRead(ctx, input.model, undefined, multiReference ? undefined : generateAudio.id)
     const lengthError = promptLengthError(input.model, input.prompt)
@@ -7370,66 +7498,69 @@ export const generateAudio: Operation<{
     // A desktop before the folder rule ignores folderId and files at the root.
     if (input.folderId !== undefined) await ctx.desktop().requireCapability('media-folder', 'choosing the folder a result lands in')
     // ── Per-surface clarification + constraint gates ──
-    //
-    // `null` for the TTS seat is load-bearing rather than a placeholder: that
-    // surface has NO duration dimension at all (speech length falls out of the
-    // text), so there is no default that would be honest. A number here would
-    // flow into `audioCostKey` and quote a per-second price for a per-character
-    // generation.
     const cfgDefaults: Record<AudioModel, number | null> = {
-      'seed-audio': SEED_AUDIO_DEFAULT_SECONDS,
+      'seed-audio-1.5': SEED_AUDIO_DEFAULT_SECONDS,
       'eleven-sfx': ELEVEN_SFX_DEFAULT_SECONDS,
+      'seed-tts-3': null,
       'inworld-tts-2': null,
     }
     const seconds = input.durationSeconds ?? cfgDefaults[input.model] ?? undefined
 
-    if (input.model === TTS_MODEL) {
-      // The text IS the prompt on this surface — there is no separate field,
-      // because "the words that get spoken" and "what you asked for" are the
-      // same thing here. That also means the character count is knowable
-      // client-side, which is what makes the quote below exact.
+    if (isTtsModel(input.model)) {
+      const maxChars = ttsMaxCharactersFor(input.model)
       const characters = promptLengthFor(input.model, input.prompt)
-      if (characters > TTS_MAX_CHARACTERS) {
+      if (characters > maxChars) {
         throw new Error(
-          `${TTS_MODEL} accepts up to ${TTS_MAX_CHARACTERS} characters in one take — this text is ${characters}. Split it into separate lines and generate each one.`
+          `${input.model} accepts up to ${maxChars} characters in one take — this text is ${characters}. Split it into separate lines and generate each one.`
         )
       }
       if (input.durationSeconds != null) {
         throw new Error(
-          `${TTS_MODEL} has no duration parameter — speech length falls out of the text, and it bills per character. Drop durationSeconds.`
+          `${input.model} has no duration parameter — speech length falls out of the text, and it bills per character. Drop durationSeconds.`
         )
       }
-      // EXACTLY ONE voice source. Zero is a clarification (the agent should ask
-      // who is speaking, not guess); two or more is an error, because the three
-      // paths are genuinely different generations and silently picking one would
-      // spend credits on a voice the caller did not ask for.
+      if (input.model === 'seed-tts-3' && input.voiceDescription) {
+        throw new Error(
+          'Use model "inworld-tts-2" with voiceDescription to design a voice, or pass a preset voiceId on seed-tts-3.'
+        )
+      }
       const voiceSources = [input.voiceId, input.voiceReferenceAssetId, input.voiceDescription]
         .filter((v) => typeof v === 'string' && v.length > 0)
       if (voiceSources.length === 0) {
         return ok({
           requires_clarification: true,
           missing: ['voiceId'],
-          message: `${TTS_MODEL} needs a voice — exactly one of three. Speaking AS a character: pass its voiceAssetId (slates_list_characters) as voiceReferenceAssetId. A stock voice: slates_list_voices lists presets by gender, accent and age; pass one's voiceId. No recording of the voice: voiceDescription (words), or voiceReferenceAssetId with any clean clip of one speaker. A voice worth reusing can be kept on a Library item with slates_update_library_item, but nothing requires that — ask the user which they want only when the request does not say.`,
+          message:
+            input.model === 'seed-tts-3'
+              ? 'Pass a preset voiceId from slates_list_voices. For cloning or voice design, use model "inworld-tts-2".'
+              : `inworld-tts-2 needs a voice — pass voiceId (slates_list_voices with model "inworld-tts-2"), voiceReferenceAssetId (5-15s clip), or voiceDescription (words).`,
         })
       }
       if (voiceSources.length > 1) {
         throw new Error(
-          `${TTS_MODEL} takes exactly one voice source — pass voiceId OR voiceReferenceAssetId OR voiceDescription, not ${voiceSources.length} of them.`
+          'Pass exactly one voice source: voiceId, voiceReferenceAssetId, or voiceDescription.'
         )
+      }
+      if (input.voiceReferenceAssetId && !input.voiceConsentAccepted) {
+        return ok({
+          requires_clarification: true,
+          missing: ['voiceConsentAccepted'],
+          message: 'Ask the user to confirm they own the voice or hold documented permission to clone it, then call again with voiceConsentAccepted: true.',
+        })
       }
     }
 
-    if (input.model === 'seed-audio') {
+    if (input.model === 'seed-audio-1.5') {
       if (seconds == null || seconds < SEED_AUDIO_MIN_SECONDS || seconds > SEED_AUDIO_MAX_SECONDS) {
         return ok({
           requires_clarification: true,
           missing: ['durationSeconds'],
-          message: `Seed Audio needs a durationSeconds of ${SEED_AUDIO_MIN_SECONDS}-${SEED_AUDIO_MAX_SECONDS}. It has NO duration parameter — the number is written into the prompt AND is what the user is billed, so it must be a deliberate choice. Ask the user how long the bed should be (a few seconds longer than the clip it sits under, so the edit has handles).`,
+          message: `Seed Audio 1.5 needs a durationSeconds of ${SEED_AUDIO_MIN_SECONDS}-${SEED_AUDIO_MAX_SECONDS}. It has NO duration parameter — the number is written into the prompt AND is what the user is billed, so it must be a deliberate choice. Ask the user how long the bed should be (a few seconds longer than the clip it sits under, so the edit has handles).`,
         })
       }
       if ((input.audioReferenceAssetIds?.length ?? 0) > 0 && input.imageReferenceAssetId) {
         throw new Error(
-          'Seed Audio takes audio references OR one image reference, never both — the provider rejects the combination.'
+          'Seed Audio 1.5 takes audio references OR one image reference, never both — the provider rejects the combination.'
         )
       }
     }
@@ -7449,6 +7580,19 @@ export const generateAudio: Operation<{
     }
 
     await ctx.desktop().requireCapability('audio-generation', 'audio generation')
+    let wireModel: string = input.model
+    let legacyAudioNote = ''
+    if (input.model === 'seed-tts-3') {
+      await ctx.desktop().requireCapability('audio-models-v2', input.model)
+    } else if (input.model === 'seed-audio-1.5') {
+      try {
+        await ctx.desktop().requireCapability('audio-models-v2', input.model)
+      } catch (error) {
+        if ((input.audioReferenceAssetIds?.length ?? 0) > 0 || input.imageReferenceAssetId) throw error
+        wireModel = 'seed-audio'
+        legacyAudioNote = ' Ran as seed-audio (1.0) on this desktop; update Slates for Seed Audio 1.5.'
+      }
+    }
 
     // ── Resolve asset refs at CALL time (UUIDs or badge codes) ──
     const refInputs: Array<{ ref: string; role: string }> = []
@@ -7464,15 +7608,36 @@ export const generateAudio: Operation<{
     const rid = (v?: string): string | undefined => (v ? (resolvedRefs.get(v)?.id ?? v) : v)
     const refEcho = refInputs.length > 0 ? describeResolvedRefs(refInputs, resolvedRefs) : ''
 
+    // Determine seed-tts-3 clone billing mode (first-time activation +100 cr vs speech-only reuse).
+    let cloneMode: 'activate' | 'reuse' | undefined
+    let voiceReferenceSha256: string | undefined = input.voiceReferenceSha256
+    const resolvedVoiceRefId = rid(input.voiceReferenceAssetId)
+    if (input.model === 'seed-tts-3' && resolvedVoiceRefId) {
+      cloneMode = 'activate'
+      try {
+        const status = await ctx.desktop().get<{ activated?: boolean; sha256?: string }>('/agent/voices/clone-status', {
+          assetId: resolvedVoiceRefId,
+        })
+        if (status?.activated === true) cloneMode = 'reuse'
+        if (!voiceReferenceSha256 && status?.sha256) voiceReferenceSha256 = status.sha256
+      } catch {
+        // Conservative fallback: quote with activation fee if desktop cannot check status.
+      }
+    }
+
     // ── Cost — from the CLOUD registry, keyed by the SAME builder the desktop
     //    and the proxy use. Never quote a price from memory. ──
     const cloud = ctx.cloud()
     const registry = await cloud.get<ModelRegistryResponse>('/api/agent/models')
-    const costKey = audioCostKey({
-      model: input.model,
-      durationSeconds: seconds,
-      characters: input.model === TTS_MODEL ? promptLengthFor(input.model, input.prompt) : undefined,
-    })
+    const costKey =
+      wireModel === 'seed-audio'
+        ? `seed-audio-${clampAudioSeconds(seconds ?? SEED_AUDIO_DEFAULT_SECONDS, SEED_AUDIO_MIN_SECONDS, SEED_AUDIO_MAX_SECONDS, SEED_AUDIO_DEFAULT_SECONDS)}s`
+        : audioCostKey({
+            model: input.model,
+            durationSeconds: seconds,
+            characters: isTtsModel(input.model) ? promptLengthFor(input.model, input.prompt) : undefined,
+            cloneMode,
+          })
     const entry = registry.models.find((m) => m.model === costKey) ??
       (await cloud.get<ModelRegistryResponse>(`/api/agent/models?costKey=${encodeURIComponent(costKey)}`)).models[0]
     if (!entry) {
@@ -7491,9 +7656,11 @@ export const generateAudio: Operation<{
         cost_display: fmtCredits(totalCents),
         message:
           `${input.model} audio will cost ${fmtCredits(totalCents)}. ` +
-          (input.model === 'seed-audio'
+          (input.model === 'seed-audio-1.5'
             ? `You are billed for the ${seconds}s you requested regardless of the returned length. `
-            : '') +
+            : cloneMode === 'activate'
+              ? 'This includes the one-time voice clone setup charge for this clip (future takes with the same clip bill speech only). '
+              : '') +
           'Confirm with the user, then call again with confirm: true.',
       })
     }
@@ -7505,7 +7672,9 @@ export const generateAudio: Operation<{
       await desktop.requireCapability('background-generation', 'background generation')
     }
 
-    approvedSpend(ctx)
+    const approved = approvedSpend(ctx)
+    const maxCredits =
+      approved.approvedCredits !== undefined ? Math.min(totalCents, approved.approvedCredits) : totalCents
     const result = await desktop.post<{
       success: boolean
       background?: boolean
@@ -7514,17 +7683,19 @@ export const generateAudio: Operation<{
       error?: string
     }>('/agent/generation/audio', {
       projectId: input.projectId,
-      model: input.model,
+      model: wireModel,
       prompt: input.prompt,
       durationSeconds: seconds,
-      voice: input.voice,
       voiceId: input.voiceId,
-      voiceReferenceAssetId: rid(input.voiceReferenceAssetId),
+      voiceReferenceAssetId: resolvedVoiceRefId,
+      ...(resolvedVoiceRefId && voiceReferenceSha256 ? { voiceReferenceSha256 } : {}),
+      ...(input.model === 'seed-tts-3' ? { maxCredits } : {}),
       voiceDescription: input.voiceDescription,
+      voiceInstruction: input.voiceInstruction,
+      voiceConsentAccepted: input.voiceConsentAccepted,
       speed: input.speed,
       volume: input.volume,
       pitch: input.pitch,
-      multilingual: input.multilingual,
       loop: input.loop,
       promptInfluence: input.promptInfluence,
       audioReferenceAssetIds: (input.audioReferenceAssetIds ?? []).map((r) => rid(r)),
@@ -7546,11 +7717,12 @@ export const generateAudio: Operation<{
 
     return {
       text:
-        `Generated ${input.model} audio into project ${input.projectId} for ${fmtCredits(totalCents)}` +
+        `Generated ${wireModel} audio into project ${input.projectId} for ${fmtCredits(totalCents)}` +
         `. Prompt: "${input.prompt.slice(0, 60)}${input.prompt.length > 60 ? '...' : ''}"` +
-        (refEcho ? ` ${refEcho}` : ''),
+        (refEcho ? ` ${refEcho}` : '') +
+        legacyAudioNote,
       data: {
-        model: input.model,
+        model: wireModel,
         variant: costKey,
         projectId: input.projectId,
         durationSeconds: seconds,
@@ -7646,7 +7818,7 @@ interface ToolRunAnswer {
 }
 
 /** The reply when the desktop measured a tool's media above the credits it was sent: nothing ran, and that price is the one to approve. */
-function toolPriceChanged(tool: string, held: number, exceeded: { credits: number; costKey: string; fingerprint?: string }): OperationResult {
+function toolPriceChanged(tool: string, held: number, exceeded: { credits: number; costKey: string; fingerprint?: string }, takesApprovedCredits = true): OperationResult {
   return ok({
     requires_confirm: true,
     quote_exceeded: true,
@@ -7657,7 +7829,7 @@ function toolPriceChanged(tool: string, held: number, exceeded: { credits: numbe
     ...(exceeded.fingerprint ? { quote_fingerprint: exceeded.fingerprint } : {}),
     message:
       `Nothing ran. Slates measured this ${tool} at ${fmtCredits(exceeded.credits)} (${exceeded.costKey}), above the ${fmtCredits(held)} it was held to. ` +
-      `Tell the user, and once they approve, re-call with confirm=true and approvedCredits=${exceeded.credits}.`,
+      `Tell the user, and once they approve, re-call with confirm=true${takesApprovedCredits ? ` and approvedCredits=${exceeded.credits}` : ''}.`,
   })
 }
 
@@ -8780,50 +8952,167 @@ interface UpscaleQuote {
   assetId: string; code: string | null; factor: number; width: number; height: number; outWidth: number; outHeight: number
   credits: number | null; refused?: string
 }
-export const upscaleImage: Operation<{ projectId: string; assetId: string; factor: 2 | 4; confirm?: boolean; requestId?: string }> = {
+
+async function studioImagePrice(ctx: OperationContext, costKey: string) {
+  const registry = await ctx.cloud().get<ModelRegistryResponse>(`/api/agent/models?costKey=${encodeURIComponent(costKey)}`)
+  const entry = registry.models.find(model => model.model === costKey)
+  if (!entry || creditCost(entry) <= 0) throw new Error(`Model not in registry: ${costKey}`)
+  return { credits: creditCost(entry), list: listCredits(entry) }
+}
+
+const studioImageInput = z.object({
+  projectId: z.string().uuid(),
+  action: z.enum(['decompose_layers', 'segment_cutouts', 'svg_layering', 'dense_perception']),
+  sourceAssetId: z.string().min(1).optional(),
+  prompt: z.string().min(1).max(50_000).optional(),
+  resolution: z.enum(NB3_RESOLUTIONS).optional(),
+  numLayers: z.number().int().min(NB3_LAYER_MIN).max(NB3_LAYER_MAX).optional(),
+  layers: z.array(z.string().trim().min(1)).min(NB3_LAYER_MIN).max(NB3_LAYER_MAX).optional(),
+  objects: z.array(z.string().trim().min(1)).min(NB3_SEGMENT_MIN).max(NB3_SEGMENT_MAX).optional(),
+  placement: z.enum(NB3_SEGMENT_PLACEMENTS).optional(),
+  markedImageAssetId: z.string().min(1).optional(),
+  task: z.enum(NB3_PERCEPTION_TASKS).optional(),
+  target: z.string().max(5000).optional(),
+  aspectRatio: zEnum(NB3_STUDIO_ASPECT_RATIOS).optional(),
+  folderId: folderIdField,
+  requestId: z.string().uuid().optional().describe('Optional stable UUID; reuse on retry so one run never pays twice.'),
+  confirm: z.boolean().optional().describe(CONFIRM_PARAM),
+}).strict()
+
+export const imageStudio: Operation<z.infer<typeof studioImageInput>> = {
+  id: 'slates_image_studio',
+  description: 'Nano Banana 3 Studio decomposes an image into layers, cuts out named objects, makes a layered SVG, or builds an instance, depth or normals map. Pass a source image for every action except SVG, which requires a prompt. Segment requires objects and perception requires task. Reuse requestId on retry so one run never pays twice. ' + CONFIRM_GATE_SENTENCE,
+  billable: true,
+  input: studioImageInput,
+  async run(input, ctx) {
+    const { action, sourceAssetId, markedImageAssetId, layers, numLayers, objects, placement, task, target, requestId, confirm, ...request } = input
+    if (action !== 'svg_layering' && !sourceAssetId) throw new Error(`${action} requires sourceAssetId.`)
+    if (action !== 'decompose_layers' && (layers !== undefined || numLayers !== undefined)) throw new Error('Layer inputs require decompose_layers.')
+    if (action !== 'segment_cutouts' && (objects !== undefined || placement !== undefined || markedImageAssetId !== undefined)) throw new Error('Cutout inputs require segment_cutouts.')
+    if (action !== 'dense_perception' && (task !== undefined || target !== undefined)) throw new Error('Perception inputs require dense_perception.')
+    if (layers && numLayers !== undefined && layers.length !== numLayers) throw new Error('numLayers must match the number of layer names.')
+
+    const resolution = input.resolution ?? (action === 'svg_layering' ? '1k' : '2k')
+    let costKey: string
+    switch (action) {
+      case 'decompose_layers':
+        costKey = nb3LayersCostKey(resolution, layers?.length ?? numLayers ?? NB3_LAYER_DEFAULT)
+        break
+      case 'segment_cutouts':
+        if (!objects?.length) throw new Error('Segment requires objects.')
+        costKey = nb3SegmentCostKey(resolution, objects.length)
+        break
+      case 'svg_layering':
+        if (!input.prompt?.trim()) throw new Error('SVG layering requires a prompt.')
+        costKey = nb3SvgCostKey(resolution)
+        break
+      case 'dense_perception':
+        if (!task) throw new Error('Dense perception requires task.')
+        costKey = nb3PerceptionCostKey(resolution)
+        break
+    }
+    const desktop = ctx.desktop()
+    await desktop.requireCapability('nb3-studio-v1', 'Nano Banana 3 Studio')
+    if (input.folderId !== undefined) await desktop.requireCapability('media-folder', 'choosing the folder a result lands in')
+    requireGuideRead(ctx, 'nano-banana-3')
+    const refInputs = [
+      ...(sourceAssetId ? [{ ref: sourceAssetId, role: 'source image' }] : []),
+      ...(markedImageAssetId ? [{ ref: markedImageAssetId, role: 'marked image' }] : []),
+    ]
+    const refs = await resolveAssetRefs(ctx, input.projectId, refInputs.map(({ ref }) => ref))
+    const echo = describeResolvedRefs(refInputs, refs)
+    const price = await studioImagePrice(ctx, costKey)
+    if (price.credits > CONFIRM_CREDITS && !confirm) {
+      return ok({
+        requires_confirm: true, variant: costKey, estimated_credits: price.credits, approvedCredits: price.list,
+        message: `Cost: ${fmtCredits(price.credits)}. ${echo ? echo + ' ' : ''}Re-call with confirm=true after the user approves.`,
+      })
+    }
+    const approved = approvedSpend(ctx)
+    if (approved.approvedCredits != null && price.list > approved.approvedCredits) {
+      return toolPriceChanged('Nano Banana 3 Studio', approved.approvedCredits, { credits: price.list, costKey }, false)
+    }
+    const result = await desktop.post<Record<string, unknown>>('/agent/generation/image-studio', {
+      ...request, action, resolution, numLayers, layers, objects, placement, task, target,
+      ...(requestId ? { generationId: requestId } : {}),
+      ...(sourceAssetId ? { sourceAssetId: refs.id(sourceAssetId) } : {}),
+      ...(markedImageAssetId ? { markedImageAssetId: refs.id(markedImageAssetId) } : {}),
+      ...heldBody(approved.approvedCredits ?? price.list, approved.quoteFingerprint),
+    })
+    return ok(result, [JSON.stringify(result), echo].filter(Boolean).join('\n'))
+  },
+}
+
+export const upscaleImage: Operation<{
+  projectId: string; assetId: string; factor?: 2 | 4; engine?: 'topaz' | 'nano-banana-3';
+  resolution?: Nb3UpsampleResolution; confirm?: boolean; requestId?: string
+}> = {
   id: 'slates_upscale_image',
   billable: true,
   description:
-    "Make a sharper copy of a picture at 2x or 4x its size, as the picture viewer's Upscale does: faithful (no new content), saved as a new picture beside the original, which is untouched. Priced by the picture's size; a picture that would pass 144 megapixels at 4x is refused (try 2x). " +
+    "Save a sharper copy. Topaz (default) takes a 2x or 4x factor, up to 144 megapixels. Nano Banana 3 takes a target resolution. " +
     CONFIRM_GATE_SENTENCE +
     ' Supply a new UUID requestId once per intended upscale and reuse it for a retry: the same id never pays twice (a retry waits for the same run, or returns its picture). Returns the new picture (id, code, file, size) and cost_credits spent. Requires image-upscale; update Slates on capability refusal.',
   input: z.object({
     projectId: z.string().uuid(),
     assetId: z.string().min(1).describe('The picture: its code (IMG-A4) or id.'),
-    factor: z.union([z.literal(2), z.literal(4)]).describe('2 or 4 times the size.'),
+    factor: z.union([z.literal(2), z.literal(4)]).optional(),
+    engine: z.enum(['topaz', 'nano-banana-3']).optional(),
+    resolution: z.enum(NB3_UPSAMPLE_RESOLUTIONS).optional(),
     confirm: z.boolean().optional().describe(CONFIRM_PARAM),
     requestId: z.string().uuid().optional().describe('A new UUID per intended upscale; the same one on a retry. Absent: one is made for this call.'),
   }).strict(),
   async run(input, ctx) {
     const desktop = ctx.desktop()
-    await desktop.requireCapability('image-upscale', 'picture upscale')
-    const id = (await resolveAssetRefs(ctx, input.projectId, [input.assetId])).id(input.assetId)
-    const quote = await desktop.get<UpscaleQuote>('/agent/generation/upscale-quote', { projectId: input.projectId, assetId: id, factor: String(input.factor) })
-    if (quote.credits === null) throw new Error(quote.refused ?? 'This picture cannot be upscaled at that size.')
-    const name = quote.code ?? id
-    const size = `${quote.width}x${quote.height} to ${quote.outWidth}x${quote.outHeight}`
+    if (input.engine === 'nano-banana-3') {
+      await desktop.requireCapability('nb3-studio-v1', 'Nano Banana 3 upsample')
+      requireGuideRead(ctx, 'nano-banana-3')
+      if (input.factor !== undefined) throw new Error('Use resolution for Nano Banana 3 upsample.')
+    } else {
+      if (!input.factor) throw new Error('Topaz upscaling requires factor (2 or 4).')
+      if (input.resolution !== undefined) throw new Error('Use factor for Topaz upscaling.')
+      await desktop.requireCapability('image-upscale', 'picture upscale')
+    }
+    const ref = (await resolveAssetRefs(ctx, input.projectId, [input.assetId])).row(input.assetId)
+    const { projectId } = input
+    const resolution = input.resolution ?? '2k'
+    const costKey = input.engine === 'nano-banana-3' ? nb3UpsampleCostKey(resolution) : undefined
+    const quote = costKey ? null : await desktop.get<UpscaleQuote>('/agent/generation/upscale-quote', { projectId, assetId: ref.id, factor: String(input.factor) })
+    const price = costKey ? await studioImagePrice(ctx, costKey) : null
+    const credits = price?.credits ?? quote?.credits
+    if (credits == null) throw new Error(quote?.refused ?? 'This picture cannot be upscaled at that size.')
+    const name = quote?.code ?? ref.code ?? ref.id
+    const size = quote ? `${quote.factor}x (${quote.width}x${quote.height} to ${quote.outWidth}x${quote.outHeight})` : resolution.toUpperCase()
     // Minted here, before the confirm gate, and handed back with the quote: the
     // confirmed call and any retry of it then carry one id, so a retry after a
     // dropped connection waits on the same run instead of paying again.
     const requestId = input.requestId ?? randomUUID()
-    if (quote.credits > CONFIRM_CREDITS && !input.confirm) {
+    if (credits > CONFIRM_CREDITS && !input.confirm) {
       return ok({
-        requires_confirm: true, estimated_credits: quote.credits, estimated_cents: quote.credits, factor: quote.factor,
-        width: quote.width, height: quote.height, outWidth: quote.outWidth, outHeight: quote.outHeight, requestId,
-        message: `Cost: ${fmtCredits(quote.credits)} to upscale ${name} ${quote.factor}x (${size}). Re-call with confirm=true and requestId=${requestId} after the user explicitly OKs the spend, and keep that requestId on any retry.`,
+        requires_confirm: true, estimated_credits: credits, estimated_cents: credits, requestId,
+        ...(quote ? { factor: quote.factor, width: quote.width, height: quote.height, outWidth: quote.outWidth, outHeight: quote.outHeight } : { resolution, variant: costKey, approvedCredits: price?.list }),
+        message: `Cost: ${fmtCredits(credits)} to upscale ${name} ${size}. Re-call with confirm=true and requestId=${requestId} after the user explicitly OKs the spend, and keep that requestId on any retry.`,
       })
     }
-    approvedSpend(ctx)
+    const approved = approvedSpend(ctx)
+    if (costKey && price && approved.approvedCredits != null && price.list > approved.approvedCredits) {
+      return toolPriceChanged('Nano Banana 3 upsample', approved.approvedCredits, { credits: price.list, costKey }, false)
+    }
     const r = await desktop.post<{ status?: string; generationId?: string; asset?: { id: string; code: string | null; filePath: string; width: number; height: number }; credits?: number; cost_credits?: number }>(
-      '/agent/generation/upscale-image', { projectId: input.projectId, assetId: id, factor: input.factor, expectedCredits: quote.credits, requestId },
+      '/agent/generation/upscale-image', {
+        projectId, assetId: ref.id, requestId,
+        ...(price
+          ? { engine: 'nano-banana-3', resolution, ...heldBody(approved.approvedCredits ?? price.list, approved.quoteFingerprint) }
+          : { factor: input.factor, expectedCredits: credits }),
+      },
     ).catch((error: unknown) => {
       // The request may have reached the desktop before the connection failed: the retry reuses this id.
       const said = error instanceof Error ? error.message : String(error)
       throw new Error(`${said.replace(/[.\s]+$/, '')}. The upscale may still be running. Retry with requestId=${requestId}: the same id never pays twice.`, { cause: error })
     })
     if (!r.asset) return ok({ ...r, requestId }, `The upscale of ${name} under this requestId is still running; check slates_get_generation_status with ${r.generationId ?? requestId}. Do not start it again with a new requestId.`)
-    const spent = r.cost_credits ?? r.credits ?? quote.credits
-    return ok({ ...r, cost_credits: spent, requestId }, `Upscaled ${name} ${quote.factor}x (${size}) into ${r.asset.code ?? r.asset.id} for ${fmtCredits(spent)}.`)
+    const spent = r.cost_credits ?? r.credits ?? credits
+    return ok({ ...r, cost_credits: spent, requestId }, `Upscaled ${name} ${size} into ${r.asset.code ?? r.asset.id} for ${fmtCredits(spent)}.`)
   },
 }
 
@@ -11777,7 +12066,7 @@ export const updateCharacter: Operation<{
       .uuid()
       .nullable()
       .optional()
-      .describe("The AUDIO asset that is this character's voice (what inworld-tts-2 clones for its lines); null detaches, the clip stays."),
+      .describe('The character’s voice clip for inworld-tts-2 cloning. Null detaches it and keeps the clip.'),
   }),
   async run(input, ctx) {
     return ok(
@@ -12626,9 +12915,9 @@ function shotParamsShape(described: boolean): z.ZodRawShape {
       zEnum(VIDEO_RESOLUTIONS).optional(),
       'Validated against the model when the Shot is saved.'
     ),
-    imageResolution: d(z.enum(['1k', '2k', '3k', '4k']).optional(), 'Image models only.'),
+    imageResolution: d(z.enum(IMAGE_RESOLUTIONS).optional(), 'Image models only.'),
     gptQuality: d(z.enum(GPT_QUALITY_TIERS).optional(), `${IMAGE_MODELS.filter(isGptImageModel).join(', ')} only.`),
-    gptBackground: d(z.enum(GPT_BACKGROUNDS).optional(), 'GPT Image only.'),
+    gptBackground: d(z.enum(GPT_BACKGROUNDS).optional(), 'GPT Image, Nano Banana 3, Seedream 5.5.'),
     detachedVoiceCharacterIds: z.array(z.string()).optional().describe('Character voices removed from this recipe.'),
     imageQuantity: d(z.number().int().min(1).max(10).optional(), 'Image models only.'),
     negativePrompt: z.string().optional(),
@@ -12641,13 +12930,13 @@ function shotParamsShape(described: boolean): z.ZodRawShape {
     ),
     audioDurationSeconds: d(
       z.number().int().min(1).max(120).optional(),
-      'Audio lane. On seed-audio the requested duration IS the bill.'
+      'Audio lane. On seed-audio-1.5 the requested duration IS the bill.'
     ),
     // The TTS voice — the same three fields slates_generate_audio takes, so a
     // Shot is the audio call, serialized. Exactly one of them, enforced at fire.
-    voiceId: d(z.string().optional(), `${TTS_MODEL}: preset voiceId (slates_list_voices).`),
-    voiceReferenceAssetId: d(z.string().optional(), `${TTS_MODEL}: audio asset to clone.`),
-    voiceDescription: d(z.string().optional(), `${TTS_MODEL}: the voice in words.`),
+    voiceId: d(z.string().optional(), `${TTS_MODELS.join(' / ')}: preset voiceId (slates_list_voices).`),
+    voiceReferenceAssetId: d(z.string().optional(), 'inworld-tts-2: audio asset to clone.'),
+    voiceDescription: d(z.string().optional(), 'inworld-tts-2: the voice in words.'),
     quality: z.string().optional(),
     gridMode: d(z.enum(['off', '2x2', '3x3']).optional(), 'Image models: a grid of takes in one picture.'),
     audioLanguage: d(z.enum(['en', 'zh', 'ja', 'ko', 'es']).optional(), 'Kling with sound: dialogue language.'),
@@ -12663,7 +12952,7 @@ function shotParamsShape(described: boolean): z.ZodRawShape {
       .optional(),
     audioLoop: d(z.boolean().optional(), 'eleven-sfx: seamless loop.'),
     audioPromptInfluence: d(z.number().min(0).max(1).optional(), 'eleven-sfx: how literally the prompt is followed.'),
-    audioMultilingual: d(z.boolean().optional(), 'seed-audio: mixed-language casting.'),
+    audioMultilingual: d(z.boolean().optional(), 'Legacy flag; ignored on seed-audio-1.5.'),
   } satisfies Record<keyof ShotParams, z.ZodTypeAny>
 }
 
@@ -12756,7 +13045,7 @@ interface ShotOpRefs {
 }
 
 type ShotOpParams = Omit<ShotParams, 'aspectRatio' | 'videoResolution' | 'imageResolution'>
-  & { aspectRatio?: AspectRatio; videoResolution?: VideoResolution; imageResolution?: '1k' | '2k' | '3k' | '4k' }
+  & { aspectRatio?: AspectRatio; videoResolution?: VideoResolution; imageResolution?: ImageResolution }
 
 /**
  * The `params` half of a spec patch — ONLY the keys the caller actually named.
@@ -12816,7 +13105,9 @@ async function buildShotSpecInput(
   input: ShotOpRefs & { prompt?: string; model?: string; params?: ShotOpParams; posterAssetId?: string | null }
 ): Promise<{ spec: Record<string, unknown>; refEcho: string; seatNote: string; posterAssetId: string | null | undefined }> {
   // The Shot is stored and drafted on the desktop under this id (`desktopModelId`).
-  const seat = await desktopModelId(ctx.desktop(), input.model, `a Shot on ${input.model}`, input.params?.duration)
+  const seat = await desktopModelId(ctx.desktop(), input.model, `a Shot on ${input.model}`, input.params?.duration, {
+    resolution: input.params?.imageResolution, backgroundMode: input.params?.gptBackground,
+  })
   const refInputs = shotRefInputs(input)
   const resolvedRefs = await resolveAssetRefs(ctx, projectId, refInputs.map((r) => r.ref))
   const rid = (v: string | undefined): string | null => (v ? (resolvedRefs.get(v)?.id ?? v) : null)
@@ -13320,7 +13611,9 @@ export const duplicateShot: Operation<{
     // omitted param on the copy keeps the original's value rather than clearing it.
     const spec: Record<string, unknown> = {}
     if (input.prompt !== undefined) spec.prompt = input.prompt
-    const seat = await desktopModelId(desktop, input.model, `a Shot on ${input.model}`, input.params?.duration)
+    const seat = await desktopModelId(desktop, input.model, `a Shot on ${input.model}`, input.params?.duration, {
+      resolution: input.params?.imageResolution, backgroundMode: input.params?.gptBackground,
+    })
     if (input.model !== undefined) spec.model = seat.model
     if (input.params !== undefined) {
       const voiceRef = input.params.voiceReferenceAssetId
@@ -14515,7 +14808,7 @@ export function resolveGuideTopic(topic: string): string | null {
   ) {
     return 'slates-model-selection'
   }
-  if (t.startsWith('nano-banana')) return 'slates-prompting-nano-banana-2-1'
+  if (t.startsWith('nano-banana')) return 'slates-prompting-nano-banana-3'
   if (t === 'sunburst' || t === 'flare' || t.startsWith('gpt-image') || t.startsWith('gpt image')) return 'slates-prompting-gpt-image-2-6'
   if (t.startsWith('flux')) return 'slates-prompting-flux-3'
   if (t.startsWith('seedream')) return 'slates-prompting-seedream-5-5'
@@ -14538,21 +14831,20 @@ export function resolveGuideTopic(topic: string): string | null {
   // Kling 4.0 shares the Kling guide, which carries its own short 4.0 section:
   // no Kling 4.0 prompting guide has been published (checked 2026-10-23).
   if (t.startsWith('kling-v3') || t.startsWith('kling-v4')) return 'slates-prompting-kling-v3'
-  // Audio — the TTS seat FIRST, then seed-audio, then eleven-sfx.
-  //
-  // 🚨 "tts"/"voiceover" ROUTE HERE AGAIN (2026-09-05). They used to land on
-  // seed-audio because there was no TTS surface at all; there is one now, so
-  // leaving them there would hand a scene-renderer's guide to someone asking
-  // about speech. They must still never reach the ElevenLabs guide, which is
-  // SFX-only.
+  // Audio — TTS seats FIRST (seed-tts-3 BEFORE seedance because it starts with "seed"),
+  // then seed-audio, then eleven-sfx.
   if (
-    t.startsWith('inworld') ||
+    t.startsWith('seed-tts') ||
+    t === 'seed tts' ||
     t === 'tts' ||
     t === 'text-to-speech' ||
     t === 'text to speech' ||
     t === 'voiceover' ||
     t === 'voice'
   ) {
+    return 'slates-prompting-seed-tts-3'
+  }
+  if (t.startsWith('inworld')) {
     return 'slates-prompting-inworld-tts'
   }
   // seed-audio BEFORE the seedance check: "seed-audio" also starts with "seed",
@@ -15164,6 +15456,7 @@ export const ALL_OPERATIONS: ReadonlyArray<Operation<unknown>> = [
   getChatGptStatus as unknown as Operation<unknown>,
   connectChatGpt as unknown as Operation<unknown>,
   generateChatGptImage as unknown as Operation<unknown>,
+  generateAntigravityImage as unknown as Operation<unknown>,
   listFolders as unknown as Operation<unknown>,
   createFolder as unknown as Operation<unknown>,
   moveAssetsToFolder as unknown as Operation<unknown>,
@@ -15196,6 +15489,7 @@ export const ALL_OPERATIONS: ReadonlyArray<Operation<unknown>> = [
   editVideo as unknown as Operation<unknown>,
   trimVideo as unknown as Operation<unknown>,
   editImage as unknown as Operation<unknown>,
+  imageStudio as unknown as Operation<unknown>,
   extractGridCells as unknown as Operation<unknown>,
   getGenerationStatus as unknown as Operation<unknown>,
   listGenerations as unknown as Operation<unknown>,

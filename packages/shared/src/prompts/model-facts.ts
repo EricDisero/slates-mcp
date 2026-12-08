@@ -87,7 +87,7 @@ export interface ModelFact {
    *
    * IMAGE (Eric, 2026-11-16, superseding 2026-09-15): SEEDREAM 5.5 IS THE
    * DEFAULT IMAGE MODEL, in the app picker and in agent routing. The two sheet
-   * tools follow it too since 2026-12-06 (`TOOL_SEAT`). Nano Banana 2.1 keeps
+   * tools follow it too since 2026-12-06 (`TOOL_SEAT`). Nano Banana 3 keeps
    * the only headless path, so an image call with no project still runs there.
    * Changing the default lives in this tier field; quality/resolution live in model-capabilities.ts.
    * Consumers and generated skill partials derive them. slates-web reads this to order its model lineup
@@ -236,20 +236,14 @@ export function multimodalRefModels(): string[] {
 
 export const MODEL_FACTS: ModelFact[] = [
   {
-    id: 'nano-banana-2-1',
+    id: 'nano-banana-3',
     tipsKey: 'nano-banana',
     route: 'generate',
     tier: 'specialist',
-    // Google's `gemini-nano-banana-2.1` (GA 2026-10-06), on fal as
-    // `google/nano-banana-2.1`. The one Nano Banana seat since 2026-10-23: it
-    // replaced Nano Banana 2, and Pro and NB2 Lite retired with it (Eric). Their
-    // stored ids migrate here (slate `RETIRED_MODEL_REPLACEMENTS`).
-    label: 'Nano Banana 2.1',
+    label: 'Nano Banana 3',
     kind: 'image',
-    // 10 object-fidelity + 4 character-consistency references (Google); the
-    // categories don't trade.
-    ...caps('nano-banana-2-1'),
-    notes: 'The all-rounder and the only image seat with a headless path: holds many subjects coherently in one frame, keeps what an edit leaves alone, and is the start-frame for legible in-scene text. It reasons before it draws, so dense compositions and hero frames land without a premium tier.',
+    ...caps('nano-banana-3'),
+    notes: 'Only headless image seat. Use for multi-reference edits, transparent PNGs, 8K delivery, or graphics that call for specific colors and typography.',
   },
   {
     id: 'gpt-image-2-6-flare',
@@ -464,15 +458,15 @@ export const MODEL_FACTS: ModelFact[] = [
     notes: "First on Artificial Analysis image-to-video that day, level with Seedance 2.5 inside the confidence interval, at a small fraction of its price per second. 1080p only, sound on or off. Start frame with an optional end frame, or references across images, videos and audio, each named in the prompt by what it shows; frames and references never mix, and references add nothing to the bill. Route here for small, cheap image-to-video jobs. Seedance 2.5 stays the default and runs the main workflow (draft, edit, upscale), and a Blender previs blocking always goes to Seedance 2.5 (MAGI-2 ignored one in our 2026-11-26 test). VIDEO-ONLY.",
   },
   {
-    id: 'seed-audio',
+    id: 'seed-audio-1.5',
     tipsKey: 'seed-audio',
     route: 'generate',
     tier: 'default',
-    label: 'Seed Audio 1.0',
+    label: 'Seed Audio 1.5',
     kind: 'audio',
-    // ONE image XOR up to 3 audio clips — the two inputs are mutually exclusive.
-    ...caps('seed-audio'),
-    notes: 'DEFAULT audio model — the one-pass SCENE workhorse: dialogue, SFX and ambience together from ONE plain sentence. Route here for continuity beds, room tone, crowd and nature soundscapes, and quick scratch VO. AUDIO-ONLY. Takes one image XOR up to three audio clips as references, never both. Prompt form and the length rule are in slates-prompting-seed-audio.',
+    // ONE image XOR up to 6 audio clips — the two inputs are mutually exclusive.
+    ...caps('seed-audio-1.5'),
+    notes: 'DEFAULT audio model — the one-pass SCENE workhorse: dialogue, SFX and ambience together from plain description. Route here for continuity beds, room tone, crowd and nature soundscapes, and multi-speaker scenes. AUDIO-ONLY. Takes one image XOR audio reference clips, never both. Prompt form and the length rule are in slates-prompting-seed-audio.',
   },
   {
     id: 'eleven-sfx',
@@ -482,7 +476,17 @@ export const MODEL_FACTS: ModelFact[] = [
     label: 'ElevenLabs Sound Effects v2',
     kind: 'audio',
     ...caps('eleven-sfx'),
-    notes: 'ONE-SHOT SOUND EFFECT with an EXACT duration — route here for a single hit that must land on a frame (door slam, whoosh, impact, UI blip) or for a seamless loop. AUDIO-ONLY. For layered scenes with dialogue or room tone, seed-audio does it in one pass instead.',
+    notes: 'ONE-SHOT SOUND EFFECT with an EXACT duration — route here for a single hit that must land on a frame (door slam, whoosh, impact, UI blip) or for a seamless loop. AUDIO-ONLY. For layered scenes with dialogue or room tone, seed-audio-1.5 does it in one pass instead.',
+  },
+  {
+    id: 'seed-tts-3',
+    tipsKey: 'seed-tts-3',
+    route: 'generate',
+    tier: 'specialist',
+    label: 'Seed TTS 3.0',
+    kind: 'audio',
+    ...caps('seed-tts-3'),
+    notes: 'DEFAULT FOR PRESET SPEECH — choose a voiceId from slates_list_voices. Use Audio Tags and voiceInstruction for delivery. Billed per character. Cloning is temporarily gated. Use inworld-tts-2 for cloning or voice design.',
   },
   {
     id: 'inworld-tts-2',
@@ -492,7 +496,7 @@ export const MODEL_FACTS: ModelFact[] = [
     label: 'Inworld Realtime TTS-2',
     kind: 'audio',
     ...caps('inworld-tts-2'),
-    notes: 'THE VOICE SEAT — one named voice saying one line, billed per CHARACTER not per second. Route here when WHO is speaking matters. NOT scene audio — that is seed-audio; a single effect is eleven-sfx.',
+    notes: 'VOICE CLONING AND DESIGN — use voiceReferenceAssetId for a temporary clone with no setup fee, or voiceDescription to design from words. Speech bills per character. Use seed-tts-3 for preset narration.',
   },
 ]
 

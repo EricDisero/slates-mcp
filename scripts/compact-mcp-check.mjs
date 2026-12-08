@@ -19,6 +19,11 @@ useBrainSource(brain)
 
 const serverPath = fileURLToPath(new URL('../packages/mcp/dist/server.js', import.meta.url))
 
+const startup = toolDefinitions(ALL_OPERATIONS, { surface: 'desktop' })
+const startupBytes = startup.reduce((sum, tool) => sum + Buffer.byteLength(tool.name + tool.description + JSON.stringify(tool.inputSchema)), 0)
+assert.ok(startupBytes <= 11_000, `the desktop startup tool schemas use ${startupBytes} of 11,000 bytes`)
+assert.ok(!startup.some(tool => ['slates_image_studio', 'slates_generate_antigravity_image'].includes(tool.name)))
+
 // Every launch has the full list, including legacy flags retained for compatibility.
 // Tool discovery returns schemas; it never changes capability availability.
 for (const flags of [[], ['--tools=compact'], ['--tools=flat']]) {
@@ -31,7 +36,7 @@ for (const flags of [[], ['--tools=compact'], ['--tools=flat']]) {
     await client.connect(transport)
     const initial = (await client.listTools()).tools
     assert.equal(initial.length, ALL_OPERATIONS.length, 'every launch lists every operation')
-    for (const name of ['slates_generate_image', 'slates_generate_video', 'slates_create_shot', 'slates_generate_from_shots']) {
+    for (const name of ['slates_generate_image', 'slates_generate_video', 'slates_create_shot', 'slates_generate_from_shots', 'slates_image_studio', 'slates_generate_antigravity_image']) {
       assert.ok(initial.some(tool => tool.name === name), `${name} is listed at startup`)
     }
     const search = await client.callTool({ name: 'slates_load_tools', arguments: { query: 'animate these photos' } })

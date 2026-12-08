@@ -1,6 +1,7 @@
 {
   "rails": [
     "byteplus",
+    "byteplus-speech",
     "bytepluses",
     "evolink",
     "fal",

@@ -239,7 +239,7 @@ export const HARD_RULES: ReadonlyArray<Record<AgentSurface, string>> = [
     `- REAL NUMBERS ONLY — NEVER approximate, estimate, or recall any figure. Every cost, balance, count, or duration you state must be copied verbatim from a tool result IN THIS SESSION: generation costs come from the cost_credits field in generate/status results (whole credits); the balance comes from a fresh slates_get_credit_balance call at summary time (never arithmetic you did yourself). No "approx", no "~", no rounded guesses. A number you cannot point to in a tool result is a number you do not say. The same rule covers what you SAW: never describe how a generation looks unless you fetched it this session with slates_get_asset_image / slates_get_asset_video_frames.`
   ),
   both(
-    `- MODEL IDS ARE FIXED: slates_generate_video takes exactly ${VIDEO_MODELS.join(' | ')}, with duration + videoResolution as separate params. slates_generate_audio takes exactly ${AUDIO_MODELS.join(' | ')}. Registry entries like "kling-v3-standard-8s" or "seed-audio-15s" are billing keys, not model ids.`
+    `- MODEL IDS ARE FIXED: slates_generate_video takes ${VIDEO_MODELS.join(' | ')} (duration + videoResolution separate). slates_generate_audio takes ${AUDIO_MODELS.join(' | ')}. Entries like "kling-v3-standard-8s" or "seed-audio-1.5-15s" are billing keys, not model ids.`
   ),
   // ONE LINE, NOT A SECTION. The counts themselves ride the op RESULT, where
   // the agent is already reading — measured: a rule inlined into an op moved

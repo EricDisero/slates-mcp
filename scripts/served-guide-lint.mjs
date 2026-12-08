@@ -84,6 +84,7 @@ export function selfTestServedGuides() {
     '> \u274c `very cinematic` \u2192 \u2705 `Overcast light on a parked van.`',
     fence('Replace everything in the scene. It looks staged.'),
     'The board takes 50 frames as a batch.',
+    'Use a preset voice. <!-- src: BytePlus KYC gate, 2026-12-08 -->',
   ]) assert.deepEqual(lint(body), [], body)
-  console.log('served-guide lint self-test: 6 violations caught, 7 allowed cases kept')
+  console.log('served-guide lint self-test: 6 violations caught, 8 allowed cases kept')
 }

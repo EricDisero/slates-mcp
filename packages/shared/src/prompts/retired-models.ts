@@ -59,9 +59,10 @@ export const RETIRED_SEATS: Readonly<Record<string, RetiredSeat>> = {
   'veo-3.1-fast': { replacement: 'seedance-2.5', label: 'Veo 3.1 Fast', retiredOn: '2026-10-02', keysBilledUntil: 'update-floor', terms: VEO_TERMS, serverFiles: ['slates-api/src/lib/veo-keys.ts'] },
   'veo-3.1-standard': { replacement: 'seedance-2.5', label: 'Veo 3.1 Standard', retiredOn: '2026-10-02', keysBilledUntil: 'update-floor', terms: VEO_TERMS, serverFiles: ['slates-api/src/lib/veo-keys.ts'] },
   // 2026-10-23 (Eric): Nano Banana 2.1 replaced every Nano Banana row, FLUX 3 Image replaced FLUX.2 Max.
-  'nano-banana-2': { replacement: 'nano-banana-2-1', label: 'Nano Banana 2', retiredOn: '2026-10-23', keysBilledUntil: 'update-floor', terms: [] },
-  'nano-banana-2-lite': { replacement: 'nano-banana-2-1', label: 'Nano Banana 2 Lite', retiredOn: '2026-10-23', keysBilledUntil: 'update-floor', terms: [] },
-  'nano-banana-pro': { replacement: 'nano-banana-2-1', label: 'Nano Banana Pro', retiredOn: '2026-10-23', keysBilledUntil: 'update-floor', terms: [] },
+  'nano-banana-2-1': { replacement: 'nano-banana-3', label: 'Nano Banana 2.1', retiredOn: '2026-12-08', keysBilledUntil: 'update-floor', oldGuide: 'slates-prompting-nano-banana-2-1', terms: [] },
+  'nano-banana-2': { replacement: 'nano-banana-3', label: 'Nano Banana 2', retiredOn: '2026-10-23', keysBilledUntil: 'update-floor', terms: [] },
+  'nano-banana-2-lite': { replacement: 'nano-banana-3', label: 'Nano Banana 2 Lite', retiredOn: '2026-10-23', keysBilledUntil: 'update-floor', terms: [] },
+  'nano-banana-pro': { replacement: 'nano-banana-3', label: 'Nano Banana Pro', retiredOn: '2026-10-23', keysBilledUntil: 'update-floor', terms: [] },
   'flux-2-max': { replacement: 'flux-3', label: 'FLUX.2 Max', retiredOn: '2026-10-23', keysBilledUntil: 'update-floor', terms: [] },
   // 2026-11-10 (Eric, "Yes, same release"): Gemini Omni Flash 1.2 replaced 1.1, seat for seat.
   'omni-flash': { replacement: 'omni-flash-1-2', label: 'Gemini Omni Flash 1.1', retiredOn: '2026-11-10', keysBilledUntil: 'update-floor', terms: [] },
@@ -75,6 +76,8 @@ export const RETIRED_SEATS: Readonly<Record<string, RetiredSeat>> = {
   'ltx-2-5-pro': { replacement: 'seedance-2.5', label: 'LTX-2.5 Pro', retiredOn: '2026-11-25', keysBilledUntil: 'update-floor', oldGuide: 'slates-prompting-ltx-2-5', terms: LTX_TERMS, serverFiles: LTX_SERVER_FILES },
   // 2026-12-07 (Eric): HappyWan replaced Wan 3.0 at the same list price ($0.05/$0.10/$0.20 per sec) with 45s takes and 70 refs.
   'wan-3.0': { replacement: 'happywan', label: 'Wan 3.0', retiredOn: '2026-12-07', keysBilledUntil: 'update-floor', oldGuide: 'slates-prompting-wan-3', terms: [] },
+  // 2026-12-08 (Eric): Seed Audio 1.5 replaced Seed Audio 1.0 (20% lower COGS, 6 audio refs, 10k prompt, 44.1 kHz default).
+  'seed-audio': { replacement: 'seed-audio-1.5', label: 'Seed Audio 1.0', retiredOn: '2026-12-08', keysBilledUntil: 'update-floor', terms: [] },
 }
 
 /**

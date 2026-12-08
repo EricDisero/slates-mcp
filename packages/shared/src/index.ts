@@ -4,13 +4,13 @@ export { SlatesDesktopClient, setDesktopClientIdentity, type DesktopHealth } fro
 export { BRAIN_SHAPE, SKILLS } from './skills/content.js'
 export { BRAIN_CACHE, brainFiles, clearServedBrain, refreshServedBrain, servedBrain, useBrainSource, type LockedGuide, type ServedBrain } from './skills/served.js'
 export { myBrainProblems, type BrainShape, type MyBrainProblem } from './skills/brain-check.js'
-export { parseSkillMetadata, type SkillMetadata } from './skills/metadata.js'
+export { parseSkillMetadata, stripGuideSources, type SkillMetadata } from './skills/metadata.js'
 export { MY_BRAIN_RULES, myBrainLearning, myBrainLessons, remember, setMyBrainLearning, type MyBrainLesson, type RememberInput, type RememberResult } from './skills/my-brain-write.js'
 export { ARCHIVE_AFTER_DAYS, archiveUnused, archiveUnusedDaily, brainSkills, loadMyBrain, myBrainDir, myBrainPreload, noteUsed, MY_BRAIN_PRELOAD_CHARS, type Brain } from './skills/my-brain.js'
 export * as operations from './operations/index.js'
 // Every host turns raw tool arguments into an op call through these, so the schema applies everywhere.
 export { flattenZodError, parseOperationInput, prepareOperation, runOperation, type ParsedInput, type PreparedOperation } from './operations/parse-input.js'
-export { ALL_OPERATIONS, VIDEO_MODELS, AUDIO_MODELS, IMAGE_MODELS, defaultContext, GuideNotReadError, OperationCancelledError, type Operation, type OperationContext, type OperationResult, type OperationAnnotations, type OperationTier, type OperationGroup } from './operations/index.js'
+export { ALL_OPERATIONS, VIDEO_MODELS, AUDIO_MODELS, IMAGE_MODELS, TTS_MODEL, TTS_MODELS, isTtsModel, ttsMaxCharactersFor, defaultContext, GuideNotReadError, OperationCancelledError, type Operation, type OperationContext, type OperationResult, type OperationAnnotations, type OperationTier, type OperationGroup, type TtsModel } from './operations/index.js'
 // The spend thresholds the DESKTOP and the SKILLS both quote. `CONFIRM_CREDITS`
 // is the op-level confirm gate; `DEVIATION_FACTOR` is the Studio Agent's
 // re-ask multiplier, which lived only in `loop.ts` while `slates-cost-discipline`
@@ -55,6 +55,13 @@ export {
   describeAspectRatios, describeVideoResolutions, describeDurations, describeReferenceImageCaps,
   type AspectRatio, type VideoResolution, type ModelCapability,
   type DurationCapability, type VideoResolutionCapability, type ReferenceSecondsVerdict,
+  NB3_RESOLUTIONS, NB3_UPSAMPLE_RESOLUTIONS, NB3_STUDIO_ASPECT_RATIOS, NB3_IMAGE_TOKENS, NB3_OUTPUT_TOKEN_USD_PER_M,
+  NB3_MEDIUM_ALLOWANCE_USD, NB3_HIGH_ALLOWANCE_USD, NB3_SVG_ALLOWANCE_USD, NB3_V2I_ALLOWANCE_USD,
+  NB3_LAYER_MIN, NB3_LAYER_MAX, NB3_LAYER_DEFAULT, NB3_SEGMENT_MIN, NB3_SEGMENT_MAX,
+  NB3_PERCEPTION_TASKS, NB3_SEGMENT_PLACEMENTS, ANTIGRAVITY_IMAGE_ASPECT_RATIOS,
+  nb3UpsampleCostKey, nb3LayersCostKey, nb3SegmentCostKey, nb3SvgCostKey, nb3VideoToImageCostKey, nb3PerceptionCostKey,
+  nb3ImageCogs, nb3UpsampleCogs, nb3LayersCogs, nb3SegmentCogs, nb3SvgCogs, nb3VideoToImageCogs, nb3PerceptionCogs,
+  type Nb3Resolution, type Nb3UpsampleResolution,
 } from './prompts/model-capabilities.js'
 // 🚨 AGENT GUIDANCE SSOT — the working method, the hard rules and the guide
 // index, as ONE string both surfaces consume: the desktop Studio Agent's whole

@@ -128,9 +128,9 @@ assert.deepEqual(retiredModelOfTopic('slates-prompting-gpt-image-2-5'), { retire
 assert.deepEqual(retiredModelOfTopic('omni-flash-1-1'), null, 'a stem no retired id carries is not retired')
 // The live guide's own name is not a retired model, though `omni-flash` is the retired 1.1 id.
 for (const live of ['omni-flash', 'omni-flash-edit', 'slates-prompting-omni-flash']) assert.equal(retiredModelOfTopic(live), null, live)
-for (const current of ['gpt-image-2-6-sunburst', 'gpt-image', 'nano-banana', 'flux', 'nano-banana-2-1', 'slates-captions']) assert.equal(retiredModelOfTopic(current), null, current)
+for (const current of ['gpt-image-2-6-sunburst', 'gpt-image', 'nano-banana', 'flux', 'nano-banana-3', 'slates-captions']) assert.equal(retiredModelOfTopic(current), null, current)
 const gpt26 = 'slates-prompting-gpt-image-2-6'
-for (const [asked, retired, guide] of [['gpt-image-2-5', 'gpt-image-2-5', gpt26], ['slates-prompting-gpt-image-2-5', 'gpt-image-2-5', gpt26], ['gpt-image-2-5-sunburst', 'gpt-image-2-5-sunburst', gpt26], ['gpt-image-2', 'gpt-image-2', gpt26], ['nano-banana-2', 'nano-banana-2', 'slates-prompting-nano-banana-2-1']]) {
+for (const [asked, retired, guide] of [['gpt-image-2-5', 'gpt-image-2-5', gpt26], ['slates-prompting-gpt-image-2-5', 'gpt-image-2-5', gpt26], ['gpt-image-2-5-sunburst', 'gpt-image-2-5-sunburst', gpt26], ['gpt-image-2', 'gpt-image-2', gpt26], ['nano-banana-2', 'nano-banana-2', 'slates-prompting-nano-banana-3'], ['nano-banana-2-1', 'nano-banana-2-1', 'slates-prompting-nano-banana-3'], ['slates-prompting-nano-banana-2-1', 'nano-banana-2-1', 'slates-prompting-nano-banana-3']]) {
   const served = await run({ topic: asked })
   assert(served.text.startsWith(`${retired} is retired and `), `${asked}: ${served.text.slice(0, 120)}`)
   assert.equal(served.data.topic, guide, asked)

@@ -101,7 +101,7 @@ const specs = [
   },
   {
     output: 'reference-nano-banana.md',
-    source: join(brain, 'slates-prompting-nano-banana-2-1.md'),
+    source: join(brain, 'slates-prompting-nano-banana-3.md'),
     kind: 'production-skill',
   },
   {
@@ -135,7 +135,7 @@ const portableModels = [
   { id: 'seedream-5-5', guide: 'reference-seedream-5-5.md' },
   { id: 'gpt-image-2-6-sunburst', guide: 'reference-gpt-image-2-6.md' },
   { id: 'gpt-image-2-6-flare', guide: 'reference-gpt-image-2-6.md' },
-  { id: 'nano-banana-2-1', guide: 'reference-nano-banana.md' },
+  { id: 'nano-banana-3', guide: 'reference-nano-banana.md' },
   { id: 'seedance-2.5', guide: 'reference-seedance-2-5.md' },
   { id: 'seedance-2', guide: 'reference-seedance.md' },
   { id: 'kling-v3', guide: 'reference-kling.md' },
@@ -167,7 +167,7 @@ const crossRefs = [
   ['slates-prompting-seedream-5-5', 'reference-seedream-5-5.md'],
   ['slates-prompting-omni-flash', 'reference-omni-flash.md'],
   ['slates-model-selection', 'SKILL.md'],
-  ['slates-prompting-nano-banana-2-1', 'reference-nano-banana.md'],
+  ['slates-prompting-nano-banana-3', 'reference-nano-banana.md'],
   ['slates-prompting-kling-v3', 'reference-kling.md'],
   ['slates-character-identity', 'reference-character.md'],
   ['slates-prompting-seedance', 'reference-seedance.md'],

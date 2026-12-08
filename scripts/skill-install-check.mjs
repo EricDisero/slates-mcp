@@ -88,7 +88,7 @@ for (const [query, expected] of [['animate these photos', 'slates_generate_video
 }
 const { guideCatalog, discoverGuides } = loadTypeScriptModule(new URL('../packages/shared/src/prompts/guide-discovery.ts', import.meta.url))
 const sourceSkills = readAllSkills({ dir: brain, publicDir: PUBLIC_SKILLS_DIR })
-for (const [query, expected] of [['animate these photos', 'slates-model-selection'], ['Make a 30 second movie with two friends at a rainy diner', 'slates-one-prompt-film'], ['older male voiceover', 'slates-prompting-inworld-tts'], ['skincare product ad with a human presenter', 'slates-direct-response-ad']]) {
+for (const [query, expected] of [['animate these photos', 'slates-model-selection'], ['Make a 30 second movie with two friends at a rainy diner', 'slates-one-prompt-film'], ['older male voiceover', 'slates-prompting-seed-tts-3'], ['skincare product ad with a human presenter', 'slates-direct-response-ad']]) {
   assert.ok(discoverGuides(guideCatalog(sourceSkills), sourceSkills, query).guides.slice(0, 3).some(guide => guide.name === expected), `${query} should discover ${expected}`)
 }
 const sourceOps = readFileSync(new URL('../packages/shared/src/operations/index.ts', import.meta.url), 'utf8')

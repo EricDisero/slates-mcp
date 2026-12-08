@@ -25,6 +25,7 @@ import { desktopSource } from './desktop-source.mjs'
 import { SlatesDesktopClient, MAX_GET_URL_LENGTH } from '../packages/shared/dist/clients/desktop.js'
 import {
   listShots, generateVideo, editImage, generateLipSync, generateMotionTransfer, generateImage, getAsset, editCut, listAssets,
+  imageStudio, upscaleImage, generateAntigravityImage, setAppSettings,
   videoCostKey, imageCostKey, IMAGE_MODELS, VIDEO_MODELS,
 } from '../packages/shared/dist/operations/index.js'
 import { MODEL_CAPABILITIES, maxIngredientImagesFor } from '../packages/shared/dist/prompts/model-capabilities.js'
@@ -85,7 +86,7 @@ function unheldSends(source) {
 
 /** A desktop on a local port. `routes` maps "METHOD /path" to (payload) => answer; `requests` records every call. */
 const servers = []
-async function desktop(routes, { without = [] } = {}) {
+async function desktop(routes, { without = [], withCaps = [] } = {}) {
   const requests = []
   const server = createServer((req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1')
@@ -94,7 +95,7 @@ async function desktop(routes, { without = [] } = {}) {
     req.on('data', (chunk) => { raw += chunk })
     req.on('end', () => {
       const send = (status, value) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(value)) }
-      if (url.pathname === '/agent/healthz') return send(200, { ok: true, agentApiVersion: 2, capabilities: ALL_CAPS.filter((c) => !without.includes(c)) })
+      if (url.pathname === '/agent/healthz') return send(200, { ok: true, agentApiVersion: 2, capabilities: [...new Set([...ALL_CAPS, ...withCaps])].filter(c => !without.includes(c)) })
       const key = `${req.method} ${url.pathname}`
       const payload = req.method === 'GET' ? Object.fromEntries(url.searchParams) : (raw ? JSON.parse(raw) : null)
       requests.push({ key, payload })
@@ -403,7 +404,7 @@ try {
       'POST /agent/generation/image': () => ({ success: false, error: 'content policy', assets: [{ id: id(20), code: 'IMG-C1', type: 'image' }, { id: id(21), code: 'IMG-C2', type: 'image' }] }),
       'GET /agent/assets/image': () => ({ data: 'AAAA', mimeType: 'image/png', bytes: 3 }),
     })
-    const partial = await generateImage.run({ projectId, model: 'nano-banana-2-1', prompt: 'A lighthouse at dusk.', aspectRatio: '16:9', count: 4, confirm: true }, ctxFor(d, cloud({}, 4)))
+    const partial = await generateImage.run({ projectId, model: 'nano-banana-3', prompt: 'A lighthouse at dusk.', aspectRatio: '16:9', count: 4, confirm: true }, ctxFor(d, cloud({}, 4)))
     assert.deepEqual([partial.data.partial, partial.data.cost_credits, partial.data.quoted_credits], [true, 8, 16], 'two of four saved cost two images, not the four quoted')
     assert.match(partial.text, /2 of 4 image\(s\) saved .* for 8 credits, not the 16 credits quoted/)
     console.log('quote-ops: a partial image batch reports the saved images\' cost')
@@ -466,6 +467,75 @@ try {
     const row = (listed.data.assets ?? []).find((a) => a.id === id(2))
     assert.equal(row?.duration, 14.6, 'slates_list_assets carries each clip\'s measured length')
     console.log('quote-ops: slates_list_assets shows a clip\'s length')
+  }
+
+  // Studio transport contracts are fixture-tested independently of the next desktop stage.
+  {
+    const studioRoute = 'POST /agent/generation/image-studio'
+    const upscaleRoute = 'POST /agent/generation/upscale-image'
+    const imageRoute = 'POST /agent/generation/image'
+    const editRoute = 'POST /agent/generation/edit-image'
+    const antigravityRoute = 'POST /agent/generation/antigravity-image'
+    const asset = { id: id(50), code: 'IMG-C1' }
+    const d = await desktop({
+      ...assetRoutes,
+      [studioRoute]: () => ({ success: true, assets: [asset] }),
+      [upscaleRoute]: () => ({ asset }),
+      [imageRoute]: () => ({ success: true, assets: [asset, { id: id(51), code: 'IMG-C2' }] }),
+      [editRoute]: () => ({ success: true, asset }),
+      'POST /agent/generation/edit-image-quote': () => ({ aspectRatio: '16:9', costKey: 'nano-banana-3-2k' }),
+      [antigravityRoute]: () => ({ success: true, asset }),
+      'POST /agent/app-settings': value => value,
+    }, { withCaps: ['image-models-v7', 'nb3-studio-v1', 'antigravity-images-v1'] })
+    const registry = cloud({}, 24)
+    const ctx = ctxFor(d, registry)
+    for (const [fields, key] of [
+      [{ action: 'decompose_layers', sourceAssetId: 'IMG-A1', layers: ['front', 'middle', 'back'] }, 'nano-banana-3-layers-2k-3l'],
+      [{ action: 'segment_cutouts', sourceAssetId: 'IMG-A1', markedImageAssetId: 'IMG-B0', objects: ['boat', 'dock'], placement: 'centered' }, 'nano-banana-3-segment-2k-2o'],
+      [{ action: 'svg_layering', prompt: 'Stacked blue circles.' }, 'nano-banana-3-svg-1k'],
+      [{ action: 'dense_perception', sourceAssetId: 'IMG-A1', task: 'metric_depth', resolution: '8k' }, 'nano-banana-3-perception-8k'],
+    ]) {
+      const input = imageStudio.input.parse({ projectId, ...fields })
+      const previous = d.sent(studioRoute).length
+      const quote = (await imageStudio.run(input, ctx)).data
+      assert.deepEqual([quote.requires_confirm, quote.variant, quote.estimated_credits], [true, key, 24])
+      assert.equal(d.sent(studioRoute).length, previous, 'over-threshold calls quote before dispatch')
+      const capped = { ...ctx, spend: { approved: () => true, approvedCredits: 23 } }
+      assert.equal((await imageStudio.run({ ...input, confirm: true }, capped)).data.quote_exceeded, true)
+      assert.equal(d.sent(studioRoute).length, previous, 'quotes that exceed the approval never send')
+      await assert.rejects(imageStudio.run({ ...input, confirm: true }, { ...ctx, spend: { approved: () => false } }), /approval .* withdrawn/)
+      await imageStudio.run({ ...input, confirm: true }, { ...ctx, spend: { approved: () => true, approvedCredits: 24, quoteFingerprint: 'approved-studio' } })
+      const sent = d.sent(studioRoute).at(-1)
+      assert.equal(sent.maxCredits, 24)
+      assert.equal(sent.quoteFingerprint, 'approved-studio')
+      assert.equal(sent.sourceAssetId, fields.sourceAssetId ? id(1) : undefined)
+      assert.equal(sent.markedImageAssetId, fields.markedImageAssetId ? id(100) : undefined)
+    }
+    await assert.rejects(imageStudio.run({ projectId, action: 'decompose_layers', sourceAssetId: 'IMG-A1', numLayers: 4, layers: ['a', 'b', 'c'] }, ctx), /must match/)
+    await assert.rejects(imageStudio.run({ projectId, action: 'segment_cutouts', sourceAssetId: foreign, objects: ['boat'] }, ctx), /No asset matching/)
+    const nb3 = { projectId, assetId: 'IMG-A1', engine: 'nano-banana-3', resolution: '8k' }
+    const upscaleQuote = (await upscaleImage.run(nb3, ctx)).data
+    assert.equal(upscaleQuote.variant, 'nano-banana-3-upsample-8k')
+    await upscaleImage.run({ ...nb3, confirm: true, requestId: upscaleQuote.requestId }, ctx)
+    assert.deepEqual(d.sent(upscaleRoute).at(-1), { projectId, assetId: id(1), requestId: upscaleQuote.requestId, engine: 'nano-banana-3', resolution: '8k', maxCredits: 24 })
+    d.requests.length = 0
+    const video = { projectId, prompt: 'Show the lighthouse from this video.', aspectRatio: '16:9', resolution: '4k', count: 2 }
+    const videoQuote = (await generateImage.run({ ...video, videoReferenceAssetId: 'VID-V1' }, ctx)).data
+    assert.deepEqual([videoQuote.variant, videoQuote.estimated_credits], ['nano-banana-3-v2i-4k', 48])
+    await generateImage.run({ ...video, videoReferenceAssetId: 'VID-V1', confirm: true }, ctx)
+    assert.deepEqual(d.sent(imageRoute).map(send => [send.model, send.count, send.maxCredits, send.videoReferenceAssetId]),
+      [['nano-banana-3', 2, 48, id(2)]])
+    await assert.rejects(generateImage.run({ ...video, model: 'flux-3', videoReferenceAssetId: 'VID-V1' }, ctx), /requires Nano Banana 3/)
+    await editImage.run({ projectId, sourceAssetId: id(1), maskImageAssetId: 'IMG-B0', prompt: 'Make it blue.', confirm: true }, ctx)
+    assert.equal(d.sent(editRoute).at(-1).maskImageAssetId, id(100))
+    await generateAntigravityImage.run({ projectId, prompt: 'A lighthouse.', referenceAssetIds: ['IMG-A1'], requestId: id(9) }, ctx)
+    assert.deepEqual(d.sent(antigravityRoute).at(-1).referenceAssetIds, [id(1)])
+    assert.equal(d.sent(antigravityRoute).at(-1).requestId, id(9))
+    assert.equal((await setAppSettings.run({ antigravityImagesEnabled: false }, ctx)).data.antigravityImagesEnabled, false)
+    const old = await desktop({}, { without: ['nb3-studio-v1', 'antigravity-images-v1'] })
+    await assert.rejects(upscaleImage.run(nb3, ctxFor(old)), /update/i)
+    await assert.rejects(generateAntigravityImage.run({ projectId, prompt: 'A lighthouse.' }, ctxFor(old)), /update/i)
+    console.log('quote-ops: Studio quotes and held sends, NB3 upscale, video and mask inputs, Antigravity and its app setting passed')
   }
 } finally {
   for (const server of servers) server.close()

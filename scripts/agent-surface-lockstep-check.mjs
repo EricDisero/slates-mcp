@@ -457,7 +457,7 @@ console.log('agent-surface-lockstep-check')
   // The never-use lists live in the model guides, which are the brain's (slates-api brain/). Single-repo CI has
   // no brain, so the Nano Banana list is absent there and this half is skipped, loudly; a local run always has one.
   if (!brain) warn(`${CHECK}: the model guides are in slates-api brain/, absent in single-repo CI; Nano Banana's own warnings skipped`)
-  else if (findBannedTokens('photorealistic cinematic', 'image', 'slates-prompting-nano-banana-2-1').length !== 2) fail(CHECK, 'Nano Banana warnings no longer reach its own calls')
+  else if (findBannedTokens('photorealistic cinematic', 'image', 'slates-prompting-nano-banana-3').length !== 2) fail(CHECK, 'Nano Banana warnings no longer reach its own calls')
   for (const skill of Object.keys(SKILLS).filter((s) => s.startsWith('slates-prompting-'))) {
     for (const entry of bannedTokensForSkill(skill)) {
       if (!SKILLS[skill].includes('`' + entry.token + '`')) fail(CHECK, `${skill}: warning is not derived from the skill`)

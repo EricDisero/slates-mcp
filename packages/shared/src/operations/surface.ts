@@ -132,6 +132,7 @@ const REGISTRY_IDS: ReadonlySet<string> = new Set(['slates_list_motion_blocks', 
  * reference link (a Meta Ad Library page and the ad's video file, or a direct video link).
  */
 const WEB_PAGE_IDS: ReadonlySet<string> = new Set(['slates_get_product_page', 'slates_import_product', 'slates_break_down_reference', 'slates_break_down_winning_ad'])
+const CONNECTED_IMAGE_IDS: ReadonlySet<string> = new Set(['slates_generate_chatgpt_image', 'slates_generate_antigravity_image'])
 
 /**
  * Derive an op's four hints.
@@ -148,7 +149,7 @@ export function annotate(id: string, billable: boolean | undefined): OperationAn
     // A read is never destructive, whatever the id looks like.
     destructiveHint: !readOnlyHint && DESTRUCTIVE_IDS.has(id),
     idempotentHint: readOnlyHint || startsWithAny(id, IDEMPOTENT_PREFIXES),
-    openWorldHint: !!billable || id.startsWith('slates_blender_') || REGISTRY_IDS.has(id) || WEB_PAGE_IDS.has(id),
+    openWorldHint: !!billable || id.startsWith('slates_blender_') || REGISTRY_IDS.has(id) || WEB_PAGE_IDS.has(id) || CONNECTED_IMAGE_IDS.has(id),
   }
 }
 

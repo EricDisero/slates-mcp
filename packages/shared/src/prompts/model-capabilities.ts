@@ -197,8 +197,8 @@ export interface VoiceCloneCapability {
    * delete), so this is the wall that argument exists to never reach.
    */
   maxStoredVoices: number
-  /** Bounds on the voice-DESIGN prompt, the path that needs no reference audio. */
-  designPromptChars: { min: number; max: number }
+  /** Bounds on the voice-DESIGN prompt, the path that needs no reference audio. Absent when the provider has no voice-design API. */
+  designPromptChars?: { min: number; max: number }
 }
 
 export const GPT_QUALITY_TIERS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
@@ -206,7 +206,45 @@ export type GptQuality = (typeof GPT_QUALITY_TIERS)[number]
 export const DEFAULT_GPT_QUALITY: GptQuality = 'high'
 export const GPT_BACKGROUNDS = ['auto', 'transparent', 'opaque'] as const
 export type GptBackground = (typeof GPT_BACKGROUNDS)[number]
-export type ImageResolution = '1k' | '2k' | '3k' | '4k'
+export const IMAGE_RESOLUTIONS = ['1k', '2k', '3k', '4k', '8k'] as const
+export type ImageResolution = (typeof IMAGE_RESOLUTIONS)[number]
+
+// fal Nano Banana 3 OpenAPI and token pricing, 2026-12-08.
+export const NB3_RESOLUTIONS = ['1k', '2k', '4k', '8k'] as const
+export const NB3_UPSAMPLE_RESOLUTIONS = ['2k', '4k', '8k'] as const
+export const NB3_STUDIO_ASPECT_RATIOS = [...ALL_ASPECT_RATIOS, '4:1', '1:4', '8:1', '1:8', 'auto'] as const
+export type Nb3Resolution = (typeof NB3_RESOLUTIONS)[number]
+export type Nb3UpsampleResolution = (typeof NB3_UPSAMPLE_RESOLUTIONS)[number]
+export const NB3_IMAGE_TOKENS = { '1k': 1120, '2k': 1680, '4k': 3780, '8k': 11340 } as const
+export const NB3_OUTPUT_TOKEN_USD_PER_M = 35.294
+export const NB3_MEDIUM_ALLOWANCE_USD = 0.022056
+export const NB3_HIGH_ALLOWANCE_USD = 0.039702
+export const NB3_SVG_ALLOWANCE_USD = 0.09264
+export const NB3_V2I_ALLOWANCE_USD = 0.0301
+export const NB3_LAYER_MIN = 3
+export const NB3_LAYER_MAX = 6
+export const NB3_LAYER_DEFAULT = 4
+export const NB3_SEGMENT_MIN = 1
+export const NB3_SEGMENT_MAX = 10
+export const NB3_PERCEPTION_TASKS = ['instance_segmentation', 'metric_depth', 'surface_normals'] as const
+export const NB3_SEGMENT_PLACEMENTS = ['original', 'centered'] as const
+export const ANTIGRAVITY_IMAGE_ASPECT_RATIOS = ['1:1', '2:3', '3:2', '3:4', '4:3', '9:16', '16:9'] as const
+
+export const nb3UpsampleCostKey = (res: Nb3UpsampleResolution) => `nano-banana-3-upsample-${res}` as const
+export const nb3LayersCostKey = (res: Nb3Resolution, count: number) => `nano-banana-3-layers-${res}-${count}l` as const
+export const nb3SegmentCostKey = (res: Nb3Resolution, count: number) => `nano-banana-3-segment-${res}-${count}o` as const
+export const nb3SvgCostKey = (res: Nb3Resolution) => `nano-banana-3-svg-${res}` as const
+export const nb3VideoToImageCostKey = (res: Nb3Resolution) => `nano-banana-3-v2i-${res}` as const
+export const nb3PerceptionCostKey = (res: Nb3Resolution) => `nano-banana-3-perception-${res}` as const
+
+const nb3OutputCogs = (res: Nb3Resolution) => NB3_IMAGE_TOKENS[res] * NB3_OUTPUT_TOKEN_USD_PER_M / 1_000_000
+export const nb3ImageCogs = (res: Nb3Resolution) => Number((nb3OutputCogs(res) + NB3_MEDIUM_ALLOWANCE_USD).toFixed(8))
+export const nb3UpsampleCogs = (res: Nb3UpsampleResolution) => nb3ImageCogs(res)
+export const nb3LayersCogs = (res: Nb3Resolution, count: number) => nb3OutputCogs(res) * count + NB3_HIGH_ALLOWANCE_USD
+export const nb3SegmentCogs = (res: Nb3Resolution, count: number) => nb3OutputCogs(res) * count + NB3_MEDIUM_ALLOWANCE_USD
+export const nb3SvgCogs = (res: Nb3Resolution) => nb3OutputCogs(res) + NB3_SVG_ALLOWANCE_USD
+export const nb3VideoToImageCogs = (res: Nb3Resolution) => nb3OutputCogs(res) + NB3_V2I_ALLOWANCE_USD
+export const nb3PerceptionCogs = (res: Nb3Resolution) => nb3OutputCogs(res) + NB3_HIGH_ALLOWANCE_USD
 
 // Product output sizes; schema bounds and metering receipt live in the GPT harvest.
 // GPT Image 2.6 keeps 2.5's size bounds (fal schema, 2026-11-10), so the table
@@ -439,6 +477,8 @@ export interface ModelCapability {
   maxPromptLength?: number
   promptOptionalWithFirstFrame?: boolean
   imageResolutions?: ImageResolution[]
+  /** Accepts a background mode that can produce a PNG with alpha. */
+  transparentBackground?: boolean
   /** Product default shared by estimates and generation. */
   defaultImageResolution?: ImageResolution
   /**
@@ -541,32 +581,15 @@ export const AGENT_ROUTE_PROVIDER = 'fal'
 export const MODEL_CAPABILITIES: Record<string, ModelCapability> = {
   // ── Image models ───────────────────────────────────────────────────────────
 
-  // Nano Banana 2.1 (fal `google/nano-banana-2.1` and `/edit`), the one Nano
-  // Banana row since 2026-10-23 (Eric: it replaces Nano Banana 2; Pro and NB2
-  // Lite retire with it). Read off fal's OpenAPI rip 2026-10-23
-  // (second-brain/business/projects/slates/provider-docs/fal-nano-banana-2-1-openapi-schemas.md):
-  // `resolution` is `1K | 2K | 4K` (no 0.5K); `aspect_ratio` takes all ten of
-  // ours plus 4:1/1:4/8:1/1:8, which stay out until the picker offers them on
-  // any model. 14 references is Google's documented total (10 object + 4
-  // character); fal's edit schema states no `maxItems`.
-  //
-  // NO `maxBatchImages`, so ONE image per request everywhere, the MCP's headless
-  // path included. fal's schema allows `num_images` 1-4, but 2.1 bills tokens and
-  // the thinking share of a batched request is not stated, so a per-image key
-  // cannot be shown to price a batch. ASSUMED safe at one; settled by a metered
-  // 4-image read of `x-fal-billable-units`.
-  //
-  // The retired rows (`nano-banana-2`, `nano-banana-2-lite`, `nano-banana-pro`)
-  // are gone from here for the reason `gpt-image-2` is (comment below): stored
-  // ids migrate to this row in slate's `migrateRetiredModel`. The server keeps
-  // their keys for desktops released before the swap, with a frozen copy of their
-  // rows in slates-api/src/lib/fal-image-keys.ts.
-  'nano-banana-2-1': {
-    // 2k, as Nano Banana 2 defaulted: a product choice, not fal's default (1K).
+  // fal Nano Banana 3 generate/edit OpenAPI, 2026-12-08. Slates defaults to
+  // 2K and caps edit references at 14 (fal declares no array maximum).
+  'nano-banana-3': {
     defaultImageResolution: '2k',
-    imageResolutions: ['1k', '2k', '4k'],
+    imageResolutions: [...NB3_RESOLUTIONS],
     aspectRatios: FULL_ASPECT_RATIOS,
     maxRefImages: 14,
+    maxBatchImages: 4,
+    transparentBackground: true,
   },
 
   // `gpt-image-2` WAS HERE AND IS DELIBERATELY GONE (retired 2026-09-09).
@@ -1083,11 +1106,17 @@ export const MODEL_CAPABILITIES: Record<string, ModelCapability> = {
   // are mirrored in three repos and locked by `pricing-consistency-check.mjs` §4
   // — moving them here would split one clamp across two files.
 
-  'seed-audio': {
-    maxPromptLength: 2048,
+  // Seed Audio 1.5 (fal `bytedance/seed-audio-1.5/text-to-audio`), replacing
+  // Seed Audio 1.0 on 2026-12-08 (Eric). Read off fal's OpenAPI rip 2026-12-08
+  // (second-brain/business/projects/slates/provider-docs/fal-seed-audio-1-5-and-seed-tts-3-openapi-schemas.md):
+  // prompt max 10,000, up to 6 reference audio clips (2-30s each, <=180s combined)
+  // XOR 1 reference image, 44.1 kHz default, `voice` and `multilingual` removed.
+  // `seed-audio` is in RETIRED_SEATS; slates-api keeps its keys billable for older desktops.
+  'seed-audio-1.5': {
+    maxPromptLength: 10000,
     aspectRatios: [],
-    // ONE image XOR up to 3 audio clips; the XOR is enforced by
-    // `validateComposition`, this is only the image arm.
+    // ONE image XOR up to 6 audio clips; the XOR and 6-clip cap are enforced by
+    // `validateComposition` and `slates_generate_audio`.
     maxRefImages: 1,
   },
 
@@ -1098,16 +1127,33 @@ export const MODEL_CAPABILITIES: Record<string, ModelCapability> = {
 
   // ── Text-to-speech ─────────────────────────────────────────────────────────
   //
-  // The TTS seat. `maxCharacters` is the one number the billing bucket is sized
-  // against, and it is MEASURED: the API rejects 2,001 characters by name
-  // ("text length should not exceed 2000 characters"). Do not raise it from a
-  // docs page — raise it from a request that succeeds.
-  //
   // ⚠️ NO `durationSeconds` HERE, and that is the shape of the surface rather
-  // than an omission: speech length falls out of the text, so this row bills on
-  // characters and has no duration dimension at all. Every derivation that
+  // than an omission: speech length falls out of the text, so TTS rows bill on
+  // characters and have no duration dimension at all. Every derivation that
   // switches on an audio surface must read the BILLING UNIT, never assume one.
 
+  // Seed TTS 3.0 on BytePlus direct (`dola-seed-tts-3.0`, added 2026-12-08 as
+  // the default voice seat beside Inworld TTS-2). Read off BytePlus Seed Speech
+  // docs, ripped 2026-12-08 (provider-docs/byteplus-seed-tts-3-0-docs.md):
+  // text max 10,000 chars (Han/Chinese characters count as 2 billable chars in
+  // `promptLengthFor`), 82 Audio Tags over HTTP streaming, persistent Voice
+  // Replication 2.0 cloning (10-60s clean audio, <=10 MB, no voice-design API).
+  'seed-tts-3': {
+    aspectRatios: [],
+    maxCharacters: 10000,
+    voiceClone: {
+      minSeconds: 10,
+      maxSeconds: 60,
+      maxBytes: 10 * 1024 * 1024,
+      formats: ['wav', 'mp3', 'ogg', 'm4a', 'aac'],
+      clonesPerMinute: 10,
+      maxStoredVoices: 0,
+    },
+  },
+
+  // Inworld Realtime TTS-2: stays live alongside Seed TTS 3.0 and owns voice
+  // design from a description (`designPromptChars`). `maxCharacters` (2,000) is
+  // MEASURED against the live API.
   'inworld-tts-2': {
     aspectRatios: [],
     maxCharacters: 2000,
@@ -1446,7 +1492,16 @@ export function requestSoundFor(model: string, requested: boolean | undefined): 
   return !MODEL_CAPABILITIES[model]?.soundCanBeDisabled || requested !== false
 }
 
-export function promptLengthFor(_model: string, prompt: string): number {
+export function promptLengthFor(model: string, prompt: string): number {
+  if (model === 'seed-tts-3') {
+    // BytePlus Seed TTS 3.0 billing: Han/Chinese characters count as 2 billable
+    // characters; every other Unicode code point counts as 1.
+    let count = 0
+    for (const ch of prompt) {
+      count += /\p{Script=Han}/u.test(ch) ? 2 : 1
+    }
+    return count
+  }
   return Array.from(prompt).length
 }
 

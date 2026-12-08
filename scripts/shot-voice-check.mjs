@@ -1,6 +1,6 @@
 // Exercise the published operation functions against a fake desktop transport.
 import assert from 'node:assert/strict'
-import { createShot, updateShot, duplicateShot, getShot, splitShot, mergeShots, generateFromShots, TTS_MODEL } from '../packages/shared/dist/operations/index.js'
+import { createShot, updateShot, duplicateShot, generateAudio, getShot, splitShot, mergeShots, generateFromShots, listVoices, TTS_MODEL } from '../packages/shared/dist/operations/index.js'
 import { audioCostKey } from '../packages/shared/dist/operations/index.js'
 import { mergeShotParams } from '../packages/shared/dist/prompts/shot-spec.js'
 import { clientCalls } from './desktop-double.mjs'
@@ -21,6 +21,11 @@ const desktop = {
 }
 const ctx = { desktop: () => desktop }
 const params = { voiceReferenceAssetId: 'AUD-S1' }
+const gated = await generateAudio.run({
+  model: 'seed-tts-3', projectId, prompt: 'Hello.', ...params, voiceConsentAccepted: true,
+}, {})
+assert.equal(gated.data.requires_clarification, true)
+assert.match(gated.data.message, /inworld-tts-2.*voiceReferenceAssetId/)
 await createShot.run({ projectId, prompt: 'Hello', params }, ctx)
 assert.equal(requests.at(-1).body.spec.params.voiceReferenceAssetId, assetId)
 await updateShot.run({ projectId, shotId: 'SHOT-A1', params }, ctx)
@@ -57,6 +62,27 @@ assert.equal(batch.data.succeeded, 1, 'a priced TTS batch reaches the shared gen
 const stale = await generateFromShots.run({ shotIds: ['shot'], confirm: true, fingerprint: 'stale' }, ctx)
 assert.equal(stale.data.requires_confirm, true, 'changed quote never reaches generation')
 console.log('TTS Shot quotes: get and batch use the text bucket without requiring duration.')
+
+{
+  const shelfReads = []
+  const shelfDesktop = {
+    requireCapability: async (capability) => {
+      if (capability === 'audio-models-v2') throw new Error('Desktop update required')
+    },
+    get: async (path, query) => {
+      assert.equal(path, '/agent/voices')
+      shelfReads.push(query.model)
+      return { available: true, line: 'Audition', voices: [] }
+    },
+  }
+  const shelfCtx = { desktop: () => shelfDesktop }
+  await assert.rejects(listVoices.run({}, shelfCtx), /Desktop update required/)
+  await assert.rejects(listVoices.run({ model: 'seed-tts-3' }, shelfCtx), /Desktop update required/)
+  assert.deepEqual(shelfReads, [])
+  await listVoices.run({ model: 'inworld-tts-2' }, shelfCtx)
+  assert.deepEqual(shelfReads, ['inworld-tts-2'])
+  console.log('Voice shelf capability: old desktops can serve the Inworld shelf and refuse both Seed requests.')
+}
 
 // Shot refs: a SHOT-A code is unique per project only. Project B's SHOT-A1 is the
 // newest, so a lookup without a project lands there; every op must scope to A.

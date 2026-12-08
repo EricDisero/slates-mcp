@@ -5,7 +5,7 @@
     "packages/shared/src/operations/index.ts": ["0ed209a66f49", "1ee2c319d464", "326fafe538f6", "5e533b961241", "b64e4511995e"],
     "packages/shared/src/prompts/prompting-tips.ts": [
       "0ffebc0fc01d", "281b3ab044eb", "5e533b961241", "7cbf6f9182f5", "7e8c843473ba",
-      "84edcfa2a341", "8c92918a9a08", "9103fc8841a0", "b02b6d3a3346", "b292815b66da", "d417ad67a2e6"
+      "84edcfa2a341", "9103fc8841a0", "9497ceb2d61c", "b02b6d3a3346", "b292815b66da", "d417ad67a2e6"
     ],
     "packages/shared/skills/hyperframes/hyperframes-creative/frame-presets/bold-poster/frame-showcase.html": ["5a49b5688e08"]
   }

@@ -21,7 +21,7 @@ craft.
 | `catalog --query` | `slates_list_motion_blocks` with `query`. It reads the registry at the HyperFrames version Slates runs; there is no on-device tier to offer. |
 | `lint`, `check` (and the old `validate`, `inspect`, `layout`) | `slates_check_composition`. The same check runs on every `slates_add_html_clip` and `slates_update_html_clip`, and its findings come back in the result: fix every error before moving on. |
 | `timeline --json` | `slates_get_timeline`: tracks, clips, their frames and the frame rate. |
-| `tts` | Slates' text-to-speech seat, `inworld-tts-2`, through `slates_generate_audio` (craft: `slates_get_prompting_guide`, topic `tts`). It spends credits: quote first. |
+| `tts` | Slates' default text-to-speech seat, `seed-tts-3` (or `inworld-tts-2` for voice design from words), through `slates_generate_audio` (craft: `slates_get_prompting_guide`, topic `tts`). It spends credits: quote first. |
 | `beats` | A music clip's beat grid: `slates_find_beats` finds it, `slates_get_beat_grid` reads it (and where each beat lands on the cut), `slates_edit_beat_grid` corrects it, `slates_cut_to_beats` lands a lane's cuts on it. All free, on the user's machine. |
 | `transcribe` | `slates_transcribe_asset` (free, on the user's machine), read back with `slates_get_asset_transcript`. Captions from it: `slates_add_captions`. |
 | `doctor` | `slates doctor` in the Slates CLI checks the Slates setup. |

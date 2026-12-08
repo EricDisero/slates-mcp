@@ -135,6 +135,7 @@ const posts = []
 const rung = defaultImageResolutionFor(model)
 const gpt = 'gpt-image-2-6-sunburst'
 const registry = { models: [
+  ...['2k', '4k', '8k'].map((r) => ({ model: `nano-banana-3-${r}`, cost_credits: r === '8k' ? 21 : 4 })),
   ...['2k', '3k'].map((r) => ({ model: imageCostKey(model, r, undefined, '16:9'), cost_credits: 2 })),
   { model: imageCostKey(model, rung, undefined, '16:9', 3), cost_credits: 3 },
   ...['high', 'max'].flatMap((q) => ['2k', '3k', '4k'].map((r) => ({ model: `${gpt}-${q}-${r}`, cost_credits: 2 }))),
@@ -156,7 +157,7 @@ assert.deepEqual(posts[0].body, {
 })
 await call('generate_image', { projectId: '11111111-1111-4111-8111-111111111111', prompt: 'photorealistic cinematic room', aspectRatio: '16:9', resolution: '2k', background: true }, ctx)
 assert.equal(posts[1].body.resolution, '2k')
-const warning = await call('generate_image', { model: 'nano-banana-2-1', prompt: 'photorealistic cinematic' })
+const warning = await call('generate_image', { model: 'nano-banana-3', prompt: 'photorealistic cinematic' })
 assert.match(warning.data.prompt_warning, /nano-banana/)
 const allowed = await call('generate_image', { projectId: '11111111-1111-4111-8111-111111111111', prompt: 'photorealistic cinematic' }, ctx)
 assert.equal(allowed.data.prompt_warning, undefined)
@@ -224,6 +225,21 @@ assert.equal(posts.at(-1).body.resolution, '2k')
   await assert.rejects(() => call('generate_image', { projectId, model: gpt, prompt: 'Room', aspectRatio: '16:9', background: true }, ancient.ctx), /Update Slates: image-models-v3/)
   assert.deepEqual(ancient.sent, [], 'a desktop with no GPT Image refuses before any request')
   console.log('prompt-control: GPT Image 2.6 runs as 2.5 on a desktop without image-models-v5 and says so; without v3 it refuses')
+  const preBanana3 = desktopWithout(['image-models-v7'])
+  const banana = { projectId, model: 'nano-banana-3', prompt: 'Room', aspectRatio: '16:9', background: true }
+  const bananaMade = await call('generate_image', { ...banana, resolution: '4k' }, preBanana3.ctx)
+  assert.equal(preBanana3.sent[0].body.model, 'nano-banana-2-1')
+  assert.match(bananaMade.text, /Nano Banana 2\.1 ran at the same price/)
+  const bananaEdit = { projectId, sourceAssetId, editModel: banana.model, prompt: 'Paint the walls red', background: true }
+  await call('edit_image', bananaEdit, preBanana3.ctx)
+  assert.equal(preBanana3.sent[1].body.editModel, 'nano-banana-2-1')
+  await assert.rejects(() => call('generate_image', { ...banana, resolution: '8k' }, preBanana3.ctx), /image-models-v7/)
+  await assert.rejects(() => call('edit_image', { ...bananaEdit, backgroundMode: 'transparent' }, preBanana3.ctx), /image-models-v7/)
+  assert.equal(preBanana3.sent.length, 2)
+  await call('generate_image', { ...banana, resolution: '8k', backgroundMode: 'transparent', confirm: true }, current.ctx)
+  assert.equal(current.sent.at(-1).body.model, 'nano-banana-3')
+  assert.equal(current.sent.at(-1).body.gptBackground, 'transparent')
+  console.log('prompt-control: Nano Banana 3 falls back at 4K and on edits; new controls require v7')
   // Seedream 5.5, the default seat, on a desktop that predates it (no image-models-v6): an omitted model runs
   // on GPT Image 2.6 Sunburst, the default before it, and says so; a named Seedream 5.5 refuses.
   assert.equal(model, 'seedream-5-5', 'the default image seat is Seedream 5.5')
@@ -300,8 +316,8 @@ assert.equal(posts.at(-1).body.resolution, '2k')
   }
   // Another model passes untouched and asks for no GPT Image token.
   const d = shotDesktop(['image-models-v5', 'image-models-v3'])
-  await call('create_shot', { projectId, prompt: 'Room', model: 'nano-banana-2-1' }, d.ctx)
-  assert.equal(d.sent.at(-1).body.spec.model, 'nano-banana-2-1')
+  await call('create_shot', { projectId, prompt: 'Room', model: 'nano-banana-3' }, d.ctx)
+  assert.equal(d.sent.at(-1).body.spec.model, 'nano-banana-3')
   await call('get_board_quote', { projectId, shotIds: [shotId], draft: {} }, d.ctx)
   assert.deepEqual(d.sent.at(-1).body.draft, {})
   await assert.rejects(() => call('create_shot', { projectId, prompt: 'Room', model: 'gpt-image-2-6-flare' }, d.ctx), /Update Slates: image-models-v3/)

@@ -90,18 +90,15 @@ export const ORDERED_ATTACHMENT_ROLES: readonly OrderedAttachmentRole[] = (
  */
 export interface ShotParams {
   aspectRatio?: string
-  /** Image models (Nano Banana 2.1 &co) — `1k` / `2k` / `4k`. */
+  /** Image resolution, validated against the chosen model (Nano Banana 3 also takes 8k). */
   imageResolution?: string
   videoResolution?: string
   quality?: string
   /** GPT Image's tier. Always sent explicitly: fal's own default is
    *  `high`, which is the third of five rungs, not the top of two. */
   gptQuality?: GptQuality
-  /** GPT Image's alpha switch. `auto` is fal's default and ours; `transparent`
-   *  asks for a real alpha channel rather than a painted backdrop. Costs
-   *  nothing — fal prices this family on size × quality only, so it is NOT a
-   *  cost-key segment. Named `gptBackground` because `background` already
-   *  means "generate asynchronously" on every op that carries a Shot. */
+  /** Image background mode for GPT Image, Nano Banana 3 and Seedream 5.5.
+   *  `transparent` requests PNG with alpha. `background` means async generation on ops. */
   gptBackground?: GptBackground
   /** Character voices explicitly removed from this recipe. */
   detachedVoiceCharacterIds?: string[]
@@ -126,7 +123,7 @@ export interface ShotParams {
     roll: number
     zoom: number
   }
-  /** Audio lane. On seed-audio the requested duration IS the bill. */
+  /** Audio lane. On seed-audio-1.5 the requested duration IS the bill. */
   audioDurationSeconds?: number
   audioLoop?: boolean
   audioPromptInfluence?: number

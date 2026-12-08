@@ -247,7 +247,7 @@ else {
   )
   check(
     'the warning points at the skill that owns the rule',
-    warning.includes('slates-prompting-nano-banana-2-1')
+    warning.includes('slates-prompting-nano-banana-3')
   )
   check(
     'and it did NOT block the call (clarification, not an error)',
@@ -440,7 +440,7 @@ await fixture.close()
 // Hold a generation after it arrives and let the overlapping estimate return its card first.
 const overlap = await mcpFixture()
 const sharedUrl = new URL('../packages/shared/dist/index.js', import.meta.url).href
-const model = 'nano-banana-2-1'
+const model = 'nano-banana-3'
 const preload = `
   import { operations } from ${JSON.stringify(sharedUrl)};
   const entered = Promise.withResolvers();

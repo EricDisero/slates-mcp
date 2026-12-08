@@ -63,7 +63,7 @@ assert.ok(promptLengthError(undefined, 'a'.repeat(largest + 1)))
 const call = (id, input, ctx) => op(id).run(op(id).input.parse(input), ctx)
 const projectId = '11111111-1111-4111-8111-111111111111'
 const assetId = '22222222-2222-4222-8222-222222222222'
-const RUNGS = ['1k', '2k', '3k', '4k']
+const RUNGS = ['1k', '2k', '3k', '4k', '8k']
 
 // A price list that knows every key, priced above the confirm gate so nothing runs.
 const pricedCloud = (credits) => ({
@@ -138,13 +138,13 @@ for (const model of shared.VIDEO_MODELS) {
 // The Kling edit window, and a known model whose parameters miss the price list.
 assert.ok(refused(await call('slates_estimate_generation_cost', { model: 'kling-v3.0-omni-edit', duration: 40 }, ctx), 'duration'))
 await assert.rejects(
-  call('slates_estimate_generation_cost', { model: 'nano-banana-2-1', resolution: '2k' }, { cloud: () => ({ get: async () => ({ models: [] }) }) }),
-  /No price for nano-banana-2-1-2k/
+  call('slates_estimate_generation_cost', { model: 'nano-banana-3', resolution: '2k' }, { cloud: () => ({ get: async () => ({ models: [] }) }) }),
+  /No price for nano-banana-3-2k/
 )
 
 // ── 2: a dropped param is refused, before any desktop write ──
 const gen = (input) => call('slates_generate_image', { prompt: 'a lighthouse', aspectRatio: '1:1', ...input }, ctx)
-assert.ok(refused(await gen({ model: 'nano-banana-2-1', projectId, referenceImageUrls: ['https://example.com/face.jpg'] }), 'referenceImageUrls'))
+assert.ok(refused(await gen({ model: 'nano-banana-3', projectId, referenceImageUrls: ['https://example.com/face.jpg'] }), 'referenceImageUrls'))
 for (const model of IMAGE_MODELS.filter((m) => !shared.operations.takesBackgroundMode(m))) {
   assert.ok(refused(await gen({ model, projectId, backgroundMode: 'transparent' }), 'backgroundMode'), `${model} transparent`)
   assert.ok(refused(await call('slates_edit_image', { projectId, sourceAssetId: assetId, prompt: 'x', editModel: model, backgroundMode: 'transparent' }, ctx), 'backgroundMode'))
@@ -164,9 +164,22 @@ const realFetch = globalThis.fetch
 globalThis.fetch = async () => new Response('<html>expired</html>', { status: 403, headers: { 'content-type': 'text/html' } })
 try {
   const url = 'https://cdn.example.com/out.png'
-  const headless = await call('slates_generate_image', { prompt: 'a lighthouse', aspectRatio: '1:1' }, {
+  let headlessRequest
+  const headless = await call('slates_generate_image', {
+    prompt: 'a lighthouse', aspectRatio: '1:1', resolution: '8k', backgroundMode: 'transparent',
+    referenceImageUrls: ['https://cdn.example.com/source.png'], count: 4, confirm: true,
+  }, {
     desktop,
-    cloud: () => ({ ...pricedCloud(1), post: async () => ({ success: true, data: { images: [{ url }] } }) }),
+    cloud: () => ({ ...pricedCloud(21), post: async (_path, body) => {
+      headlessRequest = body
+      return { success: true, data: { images: [{ url }] } }
+    } }),
+  })
+  assert.equal(headlessRequest.model, 'nano-banana-3-8k')
+  assert.equal(headlessRequest.endpoint, 'google/nano-banana-3/edit')
+  assert.deepEqual(headlessRequest.params, {
+    prompt: 'a lighthouse', aspect_ratio: '1:1', resolution: '8K', thinking_level: 'medium', num_images: 4,
+    safety_tolerance: '5', output_format: 'png', background: 'transparent', image_urls: ['https://cdn.example.com/source.png'],
   })
   assert.equal(headless.images.length, 0, 'an error page is never inlined as an image')
   assert.deepEqual(headless.data.urls, [url])
