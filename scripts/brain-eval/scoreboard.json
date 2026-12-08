@@ -1,15 +1,14 @@
 {
   "about": "The approved brain's slates-mcp commit, slates-api commit and brain hash. brain-review.mjs --approve moves both repos' pins after the routing and craft evals and the candidate API's check:brain pass. lastApproval records the previous slates-mcp pin and the gate's report.",
-  "approvedCommit": "7e21ce6",
-  "approvedBrainHash": "89d8cbfaa706c2d4",
-  "approvedApiCommit": "ba1e9326588644844aadf4298a115e03a2ef3a90",
-  "approvedOn": "2026-11-30",
+  "approvedCommit": "07789ca",
+  "approvedBrainHash": "f8f76b780b561f30",
+  "approvedApiCommit": "1f66940d4d6092d8ddd01d78d6f04f0846a8e157",
+  "approvedOn": "2026-12-08",
   "lastApproval": {
-    "from": "2e5f73a",
+    "from": "7e21ce6",
     "gate": [
-      "routing sonnet: candidate 102/102, baseline 100/102",
-      "routing sonnet: both arms held the same card and router (8b73f5fbc222d7d2), so the gap is the run's spread, not the brain",
-      "craft claude-opus-5-5: the candidate wins 7 cases, loses 7, ties 11 against the approved brain (an equal brain loses that many or more 60% of the time); craft 1.63 against 1.64 of 2, read before building 96% against 94%, playbook 96% against 94%, forbidden 0 against 1"
+      "routing sonnet: candidate 102/102, baseline 102/102",
+      "craft claude-opus-5-5: the candidate wins 6 cases, loses 9, ties 16 against the approved brain (an equal brain loses that many or more 30% of the time); craft 1.76 against 1.74 of 2, read before building 94% against 94%, playbook 94% against 94%, forbidden 0 against 0"
     ]
   },
   "approvedHashIncludesCatalog": true
