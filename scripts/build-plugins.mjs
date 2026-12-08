@@ -4,7 +4,8 @@
 // The marketplace serves plugins/slates straight from the pushed repo. The shared skills come from the brain
 // approved by the eval gate. Each is read with `git show <approvedCommit>:packages/
 // shared/skills/<name>.md`, approvedCommit from scripts/brain-eval/scoreboard.json; a selected skill the
-// approved brain lacks is held out until it is approved. --check fails when plugins/** differ from that.
+// approved brain lacks is held out until it is approved. --check fails when plugins/** differ from that, and when
+// the working copy's skills could not ship in a plugin once approved.
 import { execFileSync } from 'node:child_process'
 import {
   existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmdirSync,
@@ -22,6 +23,7 @@ import { buildZip } from './zip.mjs'
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const pluginSkills = resolve(root, 'plugins/src/skills')
 const SCOREBOARD = 'scripts/brain-eval/scoreboard.json'
+const WORKING_COPY = 'working copy'
 
 /** The approved brain's commit, checked present in this clone. Fails loudly: the working tree is never a fallback. */
 function approvedBrain() {
@@ -45,6 +47,7 @@ function approvedBrain() {
 function approvedSkill(commit, name) {
   assert(existsSync(join(root, 'packages', 'shared', 'skills', `${name}.md`)), `plugins/spec.json selects ${name}, a brain file (slates-api brain/); a public plugin carries only the skills in packages/shared/skills`)
   const path = `packages/shared/skills/${name}.md`
+  if (commit === WORKING_COPY) return readFileSync(join(root, path))
   const listed = execFileSync('git', ['ls-tree', '--name-only', commit, '--', path], { cwd: root, encoding: 'utf8' }).trim()
   if (!listed) return null
   return execFileSync('git', ['show', `${commit}:${path}`], { cwd: root, maxBuffer: 64 * 1024 * 1024 })
@@ -368,6 +371,8 @@ async function main() {
   const rules = frozenRules(models, paidSkills)
   validateSpec(spec, specSource, rules)
   const approved = approvedBrain()
+  // A skill the plugins refuse must fail here, before a release batch is spent approving it.
+  if (args.includes('--check')) skillFiles(spec, rules, WORKING_COPY)
   const { files: skills, skills: metadata, held } = skillFiles(spec, rules, approved)
   if (held.length) console.log(`plugins: awaiting brain approval after ${approved}: ${held.join(', ')}`)
   if (args.includes('--self-test')) {
