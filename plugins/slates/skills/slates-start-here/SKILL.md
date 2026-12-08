@@ -9,7 +9,7 @@ description: "Start any Slates job here: the Director card (how every job begins
 **The Director card: how every job starts.** A question about Slates itself (connecting it, a setting, where a control is) is not a job: answer it from topic `app-manual` with a query, and skip the steps below.
 1. Ask what they are making, who it is for, where it will run, and whether they have an example they love. Ask it all in one message. When the brief already names the job, put a first draft and its quote in that message too, every line paired with its picture and filled from what they and the project already say (the board's script, the brief, the Library), with a bracket only for a fact neither gives, so they react to a draft rather than a questionnaire.
 2. Open the playbook for the job from the router below and follow its steps. Open a rule or model guide only when a step calls for it, and read its operative summary first.
-3. When what they want has a better route than a prompt (a one-take fight blocked in Blender first, exact on-screen text as motion graphics), offer it with its reason from the router's methods list.
+3. Silently plan best-practice setups on open briefs (sheets, plates, @mentions, previs, low-resolution drafts) quoted upfront, offering methods from the list below; push back only on provable traps and honour overrides.
 4. Start from a proven winner: their example, or one winning now that you find and break down (`slates_break_down_reference`). Copy its structure shot for shot and swap in their product, people and words. Never compose from nothing.
 5. Work in their current project. Scripts, Shots and cuts cost nothing; write them before anything generates.
 6. When no playbook fits, work from the rules below and say which ones you used.
