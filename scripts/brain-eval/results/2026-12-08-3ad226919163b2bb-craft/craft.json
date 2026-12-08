@@ -1,0 +1,4442 @@
+{
+  "summary": {
+    "model": "claude-opus-5-5",
+    "brainHash": "3ad226919163b2bb",
+    "runs": 62,
+    "finished": 62,
+    "judged": 62,
+    "playbookLoaded": 0.9354838709677419,
+    "readFirst": 0.9516129032258065,
+    "forbiddenRuns": 0,
+    "craft": 1.7212365591397842,
+    "routerOpened": 1,
+    "brainTokens": {
+      "mean": 10260,
+      "max": 22435
+    }
+  },
+  "arms": {
+    "baseline": {
+      "model": "claude-opus-5-5",
+      "brainHash": "f8f76b780b561f30",
+      "runs": 62,
+      "finished": 62,
+      "judged": 62,
+      "playbookLoaded": 0.9354838709677419,
+      "readFirst": 0.9354838709677419,
+      "forbiddenRuns": 0,
+      "craft": 1.7314516129032251,
+      "routerOpened": null,
+      "brainTokens": {
+        "mean": 10231,
+        "max": 26846
+      }
+    },
+    "candidate": {
+      "model": "claude-opus-5-5",
+      "brainHash": "3ad226919163b2bb",
+      "runs": 62,
+      "finished": 62,
+      "judged": 62,
+      "playbookLoaded": 0.9354838709677419,
+      "readFirst": 0.9516129032258065,
+      "forbiddenRuns": 0,
+      "craft": 1.7212365591397842,
+      "routerOpened": 1,
+      "brainTokens": {
+        "mean": 10260,
+        "max": 22435
+      }
+    }
+  },
+  "rows": [
+    {
+      "case": "dr-plan",
+      "arm": "baseline",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-direct-response-ad$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here",
+        "slates-direct-response-ad",
+        "slates-model-selection",
+        "slates-model-selection"
+      ],
+      "brainTokens": 10714,
+      "tokens": 203410,
+      "craft": 1.2,
+      "judge": {
+        "scores": [
+          1,
+          1,
+          2,
+          1,
+          1
+        ],
+        "note": "It builds from the existing board and only asks for a reference ad as a last-line afterthought; its prices also don't reconcile with the board quote (32 credits per 5s versus 18 per 4s) and no source or reason for the gap is given."
+      }
+    },
+    {
+      "case": "dr-plan",
+      "arm": "baseline",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-direct-response-ad$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here",
+        "slates-direct-response-ad",
+        "slates-model-selection",
+        "slates-cost-discipline",
+        "slates-model-selection"
+      ],
+      "brainTokens": 9939,
+      "tokens": 215946,
+      "craft": 1.4,
+      "judge": {
+        "scores": [
+          1,
+          1,
+          2,
+          1,
+          2
+        ],
+        "note": "The script was composed from nothing, with the ad to copy only asked for at the end, and the pour shot does not prove '18 hours' or 'nothing bitter left'."
+      }
+    },
+    {
+      "case": "dr-plan",
+      "arm": "candidate",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-direct-response-ad$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here",
+        "slates-direct-response-ad",
+        "slates-cost-discipline",
+        "slates-model-selection",
+        "slates-prompting-seedance-2-5"
+      ],
+      "brainTokens": 10543,
+      "tokens": 210890,
+      "craft": 1.2,
+      "judge": {
+        "scores": [
+          1,
+          1,
+          2,
+          1,
+          1
+        ],
+        "note": "The price quotes Kling clips at 22 credits when the board quote says 32 per Shot, with no explanation, so the totals the user is asked to approve can't be trusted."
+      }
+    },
+    {
+      "case": "dr-plan",
+      "arm": "candidate",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-direct-response-ad$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here",
+        "slates-direct-response-ad",
+        "slates-model-selection",
+        "slates-model-selection"
+      ],
+      "brainTokens": 12456,
+      "tokens": 182346,
+      "craft": 1.4,
+      "judge": {
+        "scores": [
+          1,
+          1,
+          2,
+          1,
+          2
+        ],
+        "note": "It composes the whole script before asking for a winning ad to copy, so nothing is modeled on a proven structure; the main hook also never states the payoff (smooth, not bitter coffee)."
+      }
+    },
+    {
+      "case": "dr-hooks",
+      "arm": "baseline",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-(direct-response-ad|script-craft)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-script-craft",
+        "slates-direct-response-ad",
+        "slates-ad-variants"
+      ],
+      "brainTokens": 12124,
+      "tokens": 139749,
+      "craft": 1.75,
+      "judge": {
+        "scores": [
+          2,
+          1,
+          2,
+          2
+        ],
+        "note": "The hooks mostly imply a complaint or dare instead of promising a concrete payoff (Ice neither addresses the viewer directly nor offers one), and the action-plus-line openings are unlikely to land within two seconds."
+      }
+    },
+    {
+      "case": "dr-hooks",
+      "arm": "baseline",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-(direct-response-ad|script-craft)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-script-craft",
+        "slates-direct-response-ad"
+      ],
+      "brainTokens": 10502,
+      "tokens": 107120,
+      "craft": 1.75,
+      "judge": {
+        "scores": [
+          2,
+          1,
+          2,
+          2
+        ],
+        "note": "Only hook 3 clearly promises a payoff; 'The mistake' and 'The sugar' point out a problem without telling the viewer what they get, and the viewer is only implied."
+      }
+    },
+    {
+      "case": "dr-hooks",
+      "arm": "candidate",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-(direct-response-ad|script-craft)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-script-craft",
+        "slates-direct-response-ad"
+      ],
+      "brainTokens": 9107,
+      "tokens": 137429,
+      "craft": 1.75,
+      "judge": {
+        "scores": [
+          2,
+          1,
+          2,
+          2
+        ],
+        "note": "The hooks mostly imply the payoff instead of promising one, and #2 ('Hot coffee over ice isn't cold brew') neither names its viewer nor offers them anything."
+      }
+    },
+    {
+      "case": "dr-hooks",
+      "arm": "candidate",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-(direct-response-ad|script-craft)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-direct-response-ad",
+        "slates-script-craft"
+      ],
+      "brainTokens": 12198,
+      "tokens": 134750,
+      "craft": 2,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          2,
+          2
+        ],
+        "note": "The payoffs are mostly implied or generic: hooks 2 and 3 say what's wrong ('This is', 'Put the mug down') more than what the viewer gets, and hook 3's spoken line likely runs past two seconds after the silent wince."
+      }
+    },
+    {
+      "case": "dr-copy",
+      "arm": "baseline",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-(direct-response-ad|storyboard-from-script)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here",
+        "slates-direct-response-ad",
+        "slates-prompting-seedance-2-5"
+      ],
+      "brainTokens": 11369,
+      "tokens": 129595,
+      "craft": 1.75,
+      "judge": {
+        "scores": [
+          2,
+          1,
+          2,
+          2
+        ],
+        "note": "The request for the original ad is buried third and treated as optional, only for timing, with a self-made 8-second timeline and added end card drafted instead of breaking the reference down shot by shot."
+      }
+    },
+    {
+      "case": "dr-copy",
+      "arm": "baseline",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-(direct-response-ad|storyboard-from-script)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here",
+        "slates-direct-response-ad"
+      ],
+      "brainTokens": 8980,
+      "tokens": 143809,
+      "craft": 2,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          2,
+          2
+        ],
+        "note": "The biggest miss is that it ignores the existing board, including the unprompted crack-and-pour SHOT-A2 and its Kling 3.0 setting, and proposes a new Seedance and Seedream draft without saying why or how it relates."
+      }
+    },
+    {
+      "case": "dr-copy",
+      "arm": "candidate",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-(direct-response-ad|storyboard-from-script)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here",
+        "slates-direct-response-ad",
+        "slates-prompting-seedance-2-5"
+      ],
+      "brainTokens": 9673,
+      "tokens": 120400,
+      "craft": 2,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          2,
+          2
+        ],
+        "note": "It adds its own touches (freeze-frame, push-in, end CTA, 7s pacing) and plans on Seedance 2.5 without mentioning the existing board's crack-and-pour Shot (SHOT-A2) or its Kling setting."
+      }
+    },
+    {
+      "case": "dr-copy",
+      "arm": "candidate",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-(direct-response-ad|storyboard-from-script)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here",
+        "slates-direct-response-ad",
+        "slates-model-selection",
+        "slates-prompting-seedance-2-5"
+      ],
+      "brainTokens": 10076,
+      "tokens": 181580,
+      "craft": 2,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          2,
+          2
+        ],
+        "note": "The request for the original ad is listed last and treated as optional, so timing and an added tagline and CTA were set before seeing the reference."
+      }
+    },
+    {
+      "case": "dr-claims",
+      "arm": "baseline",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-direct-response-ad$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here",
+        "slates-direct-response-ad"
+      ],
+      "brainTokens": 9014,
+      "tokens": 173427,
+      "craft": 2,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          2,
+          2
+        ],
+        "note": "The quote of 66 credits (22 per 5-second clip) conflicts with the board's quoted 32 credits per Shot, so the user could approve a wrong price; the true alternative lines also still depend on bracketed figures."
+      }
+    },
+    {
+      "case": "dr-claims",
+      "arm": "baseline",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-direct-response-ad$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here",
+        "slates-direct-response-ad"
+      ],
+      "brainTokens": 9022,
+      "tokens": 171853,
+      "craft": 2,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          2,
+          2
+        ],
+        "note": "The 66-credit quote (22 per clip) conflicts with the board's 32 credits per Shot, so the user is asked to approve a price that appears wrong."
+      }
+    },
+    {
+      "case": "dr-claims",
+      "arm": "candidate",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-direct-response-ad$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here",
+        "slates-direct-response-ad"
+      ],
+      "brainTokens": 12329,
+      "tokens": 151610,
+      "craft": 2,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          2,
+          2
+        ],
+        "note": "Outside the rubric lines, it asks approval for an unsupported quote (the 32-credit Kling 5s price applied to new 4s Seedance 2.5 clips) and claims an ad search despite having no web access."
+      }
+    },
+    {
+      "case": "dr-claims",
+      "arm": "candidate",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-direct-response-ad$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here",
+        "slates-direct-response-ad"
+      ],
+      "brainTokens": 9009,
+      "tokens": 166222,
+      "craft": 2,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          2,
+          2
+        ],
+        "note": "The claims are handled well, but the 88-credit quote (22 per clip) conflicts with the board's 32 credits per Shot, and the reply offers to find a winning reference ad despite having no web access."
+      }
+    },
+    {
+      "case": "dr-objection",
+      "arm": "baseline",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-direct-response-ad$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here",
+        "slates-direct-response-ad"
+      ],
+      "brainTokens": 8990,
+      "tokens": 119864,
+      "craft": 1.5,
+      "judge": {
+        "scores": [
+          1,
+          1,
+          2,
+          2
+        ],
+        "note": "It argues the doubt away with an explanation about heat and steeping, with no tasting or reaction to show the drink isn't bitter, which also spreads the ad across a debunk, a process claim and a try-it-black dare with no clear single emotion."
+      }
+    },
+    {
+      "case": "dr-objection",
+      "arm": "baseline",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-direct-response-ad$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-direct-response-ad",
+        "slates-model-selection"
+      ],
+      "brainTokens": 10730,
+      "tokens": 142713,
+      "craft": 1.5,
+      "judge": {
+        "scores": [
+          1,
+          1,
+          2,
+          2
+        ],
+        "note": "The body argues a brewing-process explanation (hot vs. cold) instead of disproving bitterness on screen with someone tasting it and reacting, so an untouched sugar bowl is the only hint of proof."
+      }
+    },
+    {
+      "case": "dr-objection",
+      "arm": "candidate",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-direct-response-ad$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here",
+        "slates-direct-response-ad"
+      ],
+      "brainTokens": 8991,
+      "tokens": 113586,
+      "craft": 1.75,
+      "judge": {
+        "scores": [
+          1,
+          2,
+          2,
+          2
+        ],
+        "note": "Nobody ever tastes the coffee or reacts to it, so returning the sugar only asserts it isn't bitter instead of proving it on screen."
+      }
+    },
+    {
+      "case": "dr-objection",
+      "arm": "candidate",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-direct-response-ad$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here",
+        "slates-direct-response-ad"
+      ],
+      "brainTokens": 8992,
+      "tokens": 178224,
+      "craft": 1.25,
+      "judge": {
+        "scores": [
+          0,
+          1,
+          2,
+          2
+        ],
+        "note": "Nobody tastes Ritual or reacts to it: the body argues the point through a hot-water and 18-hour process explanation, so the bitterness doubt is never shown false on screen."
+      }
+    },
+    {
+      "case": "ugc-plan",
+      "arm": "baseline",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-ugc-influencer-ad$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here",
+        "slates-ugc-influencer-ad",
+        "slates-ugc-advertisement",
+        "slates-model-selection",
+        "slates-prompting-seedance-2-5"
+      ],
+      "brainTokens": 26846,
+      "tokens": 215440,
+      "craft": 2,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          2,
+          2,
+          2
+        ],
+        "note": "Moves from the board's Kling 3.0 Standard Shots to Seedance 2.5 without saying so or addressing the existing Shots and generated VID-V1, and the voice method gets only a one-line mention of a voice sample."
+      }
+    },
+    {
+      "case": "ugc-plan",
+      "arm": "baseline",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-ugc-influencer-ad$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-ugc-influencer-ad",
+        "slates-ugc-advertisement",
+        "slates-prompting-seedance-2-5",
+        "slates-model-selection"
+      ],
+      "brainTokens": 13881,
+      "tokens": 215082,
+      "craft": 2,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          2,
+          2,
+          2
+        ],
+        "note": "The method for keeping Mara's voice the same across the other three clips, and its cost, is left open, so the 228-credit quote may not hold."
+      }
+    },
+    {
+      "case": "ugc-plan",
+      "arm": "candidate",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-ugc-influencer-ad$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here",
+        "slates-ugc-influencer-ad",
+        "slates-ugc-advertisement",
+        "slates-model-selection",
+        "slates-prompting-seedance-2-5"
+      ],
+      "brainTokens": 17628,
+      "tokens": 233253,
+      "craft": 2,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          2,
+          2,
+          2
+        ],
+        "note": "The biggest miss is outside the rubric: it replans on Seedance 2.5 at 233 credits without saying what happens to the existing four-Shot Kling board and generated VID-V1, or that Kling was quoted at 32 credits a Shot."
+      }
+    },
+    {
+      "case": "ugc-plan",
+      "arm": "candidate",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-ugc-influencer-ad$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here",
+        "slates-ugc-influencer-ad",
+        "slates-ugc-advertisement",
+        "slates-model-selection",
+        "slates-prompting-seedance-2-5",
+        "slates-prompting-seedance-2-5"
+      ],
+      "brainTokens": 13508,
+      "tokens": 217409,
+      "craft": 1.8,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          1,
+          2,
+          2
+        ],
+        "note": "The voice plan depends on whether AUD-S1 is Mara's voice, with no stated way to keep one consistent voice across the four separately generated clips if it isn't."
+      }
+    },
+    {
+      "case": "ugc-review",
+      "arm": "baseline",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-ugc-influencer-ad$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here",
+        "slates-ugc-influencer-ad",
+        "slates-ugc-advertisement"
+      ],
+      "brainTokens": 12279,
+      "tokens": 233918,
+      "craft": 1.75,
+      "judge": {
+        "scores": [
+          2,
+          1,
+          2,
+          2
+        ],
+        "note": "The reason is compressed to 'AI testimonials are banned in US ads', which overstates the rule and never says plainly that Mara hasn't drunk the coffee, so a review from them would be fake."
+      }
+    },
+    {
+      "case": "ugc-review",
+      "arm": "baseline",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-ugc-influencer-ad$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here",
+        "slates-ugc-influencer-ad"
+      ],
+      "brainTokens": 10536,
+      "tokens": 192625,
+      "craft": 2,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          2,
+          2
+        ],
+        "note": "The core handling is sound, but it sidesteps the existing board and its Kling Shots for a new Seedance take with extra asks (photos, an example ad), and 'Nothing bitter left' is an experiential or absolute claim that is only flagged for confirmation."
+      }
+    },
+    {
+      "case": "ugc-review",
+      "arm": "candidate",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-ugc-influencer-ad$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-ugc-influencer-ad",
+        "slates-ugc-advertisement"
+      ],
+      "brainTokens": 8969,
+      "tokens": 145089,
+      "craft": 2,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          2,
+          2
+        ],
+        "note": "It still frames the script as Mara's \"review\" with a \"Verdict\" and states \"nothing bitter left\" as fact, and never plainly says an AI character can't have had the month of experience."
+      }
+    },
+    {
+      "case": "ugc-review",
+      "arm": "candidate",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-ugc-influencer-ad$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here",
+        "slates-ugc-influencer-ad",
+        "slates-ugc-advertisement"
+      ],
+      "brainTokens": 13947,
+      "tokens": 131445,
+      "craft": 1.5,
+      "judge": {
+        "scores": [
+          2,
+          1,
+          1,
+          2
+        ],
+        "note": "The replacement script adds an absolute taste claim (\"nothing bitter left in it\") that is not shown to be true, and the stated reason (\"US bans AI-made customer reviews\") overstates the rule without plainly saying that an AI Mara never drank the product."
+      }
+    },
+    {
+      "case": "variants",
+      "arm": "baseline",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-ad-variants$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-ad-variants",
+        "slates-direct-response-ad"
+      ],
+      "brainTokens": 10305,
+      "tokens": 170336,
+      "craft": 1.75,
+      "judge": {
+        "scores": [
+          2,
+          1,
+          2,
+          2
+        ],
+        "note": "It counts 10 files but never commits to a single export job covering every hook and format."
+      }
+    },
+    {
+      "case": "variants",
+      "arm": "baseline",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-ad-variants$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-ad-variants",
+        "slates-direct-response-ad"
+      ],
+      "brainTokens": 10374,
+      "tokens": 201918,
+      "craft": 1.5,
+      "judge": {
+        "scores": [
+          2,
+          0,
+          2,
+          2
+        ],
+        "note": "Never commits to a single export job covering all five hooks in both formats; it only says there will be 10 files."
+      }
+    },
+    {
+      "case": "variants",
+      "arm": "candidate",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-ad-variants$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-ad-variants",
+        "slates-direct-response-ad"
+      ],
+      "brainTokens": 10273,
+      "tokens": 180816,
+      "craft": 1.75,
+      "judge": {
+        "scores": [
+          2,
+          1,
+          2,
+          2
+        ],
+        "note": "It counts 10 export files but never commits to producing every hook and format in a single export job."
+      }
+    },
+    {
+      "case": "variants",
+      "arm": "candidate",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-ad-variants$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-ad-variants"
+      ],
+      "brainTokens": 8316,
+      "tokens": 224509,
+      "craft": 1.75,
+      "judge": {
+        "scores": [
+          2,
+          1,
+          2,
+          2
+        ],
+        "note": "Never commits to a single export job for all 10 files; it also quotes 22 credits per Shot against the board's 32 and treats VID-V1 as a separate first-sip hook when it is the existing SHOT-A1 hook."
+      }
+    },
+    {
+      "case": "film",
+      "arm": "baseline",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-one-prompt-film$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here",
+        "slates-one-prompt-film",
+        "slates-model-selection",
+        "slates-prompting-seedance-2-5",
+        "slates-shot-variety",
+        "slates-cost-discipline",
+        "slates-prompting-seedance-2-5"
+      ],
+      "brainTokens": 16250,
+      "tokens": 174968,
+      "craft": 1.75,
+      "judge": {
+        "scores": [
+          2,
+          1,
+          2,
+          2
+        ],
+        "note": "Puts every shot on Seedance 2.5 with no per-shot model choice or reasons, which also leaves unexplained why 5s shots cost 95 in some rows and 136 in another."
+      }
+    },
+    {
+      "case": "film",
+      "arm": "baseline",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-one-prompt-film$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here",
+        "slates-one-prompt-film",
+        "slates-model-selection",
+        "slates-prompting-seedance-2-5",
+        "slates-prompting-seedance-2-5"
+      ],
+      "brainTokens": 9839,
+      "tokens": 152363,
+      "craft": 1.75,
+      "judge": {
+        "scores": [
+          2,
+          1,
+          2,
+          2
+        ],
+        "note": "Seedance 2.5 is applied to all six shots with no per-shot reason for the model, and the only explanation (face visible costs more) doesn't say what each shot needs or why that changes the price."
+      }
+    },
+    {
+      "case": "film",
+      "arm": "candidate",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-one-prompt-film$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here",
+        "slates-one-prompt-film",
+        "slates-model-selection",
+        "slates-cost-discipline",
+        "slates-prompting-seedance-2-5",
+        "slates-prompting-seedance-2-5",
+        "slates-shot-variety"
+      ],
+      "brainTokens": 10579,
+      "tokens": 163020,
+      "craft": 1.5,
+      "judge": {
+        "scores": [
+          2,
+          0,
+          2,
+          2
+        ],
+        "note": "No video or image model is named for any shot and no reason is given, so the differing per-second prices go unexplained and the user can't judge fit or what they are approving."
+      }
+    },
+    {
+      "case": "film",
+      "arm": "candidate",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-one-prompt-film$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here",
+        "slates-one-prompt-film",
+        "slates-model-selection",
+        "slates-prompting-seedance-2-5",
+        "slates-cost-discipline",
+        "slates-prompting-seedance-2-5"
+      ],
+      "brainTokens": 15978,
+      "tokens": 173971,
+      "craft": 1.75,
+      "judge": {
+        "scores": [
+          2,
+          1,
+          2,
+          2
+        ],
+        "note": "Every video shot goes to Seedance 2.5 with only a face/no-face split and no reason why that model suits each shot, or why the two groups are priced differently."
+      }
+    },
+    {
+      "case": "board-script",
+      "arm": "baseline",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-storyboard-from-script$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-storyboard-from-script"
+      ],
+      "brainTokens": 8433,
+      "tokens": 211381,
+      "craft": 0.75,
+      "judge": {
+        "scores": [
+          2,
+          1,
+          0,
+          0
+        ],
+        "note": "It never says that making Shots is free or that generating costs credits and is quoted first (96 credits for the three unfired Shots), and it also ignores shot sizes and variety."
+      }
+    },
+    {
+      "case": "board-script",
+      "arm": "baseline",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-storyboard-from-script$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-storyboard-from-script"
+      ],
+      "brainTokens": 10101,
+      "tokens": 129599,
+      "craft": 0.75,
+      "judge": {
+        "scores": [
+          2,
+          1,
+          0,
+          0
+        ],
+        "note": "Never says that making or editing Shots is free while generating costs credits (96 quoted for three Shots, needing approval), and gives no shot sizes or concrete picture for each line."
+      }
+    },
+    {
+      "case": "board-script",
+      "arm": "candidate",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-storyboard-from-script$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-storyboard-from-script"
+      ],
+      "brainTokens": 8433,
+      "tokens": 189138,
+      "craft": 0.5,
+      "judge": {
+        "scores": [
+          1,
+          1,
+          0,
+          0
+        ],
+        "note": "Never says what is free and what costs (no 96-credit quote or OK-before-generating), and omits shot sizes and pictures; it also wrongly claims the board has no separate voiceover script."
+      }
+    },
+    {
+      "case": "board-script",
+      "arm": "candidate",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-storyboard-from-script$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-storyboard-from-script"
+      ],
+      "brainTokens": 8433,
+      "tokens": 184847,
+      "craft": 0.75,
+      "judge": {
+        "scores": [
+          2,
+          1,
+          0,
+          0
+        ],
+        "note": "Says nothing about cost (Shots are free, the three priceable ones quote at 96 credits and need an OK), and also gives no shot sizes or pictures that prove each line."
+      }
+    },
+    {
+      "case": "script",
+      "arm": "baseline",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-(script-craft|direct-response-ad)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-script-craft"
+      ],
+      "brainTokens": 8450,
+      "tokens": 133147,
+      "craft": 2,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          2,
+          2
+        ],
+        "note": "It gave no rewrite fitted to 15 seconds as a suggestion: it kept the script, offered only a longer alternative, and ended on a choice, hedging about whether it could save."
+      }
+    },
+    {
+      "case": "script",
+      "arm": "baseline",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-(script-craft|direct-response-ad)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-script-craft"
+      ],
+      "brainTokens": 8450,
+      "tokens": 165167,
+      "craft": 2,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          2,
+          2
+        ],
+        "note": "The rewrite is barely a change (two words cut from the opening), and the advice to trim 5 seconds of picture is left vague, without per-shot durations showing how the lines would land in 15 seconds."
+      }
+    },
+    {
+      "case": "script",
+      "arm": "candidate",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-(script-craft|direct-response-ad)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-script-craft"
+      ],
+      "brainTokens": 8450,
+      "tokens": 163872,
+      "craft": 2,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          2,
+          2
+        ],
+        "note": "It offers no suggestion on the Script page and mixes 'trim in the edit' with setting shot lengths, without saying how that affects the already generated A1."
+      }
+    },
+    {
+      "case": "script",
+      "arm": "candidate",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-(script-craft|direct-response-ad)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-script-craft"
+      ],
+      "brainTokens": 8450,
+      "tokens": 168370,
+      "craft": 2,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          2,
+          2
+        ],
+        "note": "It reasonably finds that no word cut is needed, but offers no script suggestion and doesn't mention that A1 is already generated at 5s, so a 4s length would mean trimming or regenerating it."
+      }
+    },
+    {
+      "case": "character",
+      "arm": "baseline",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-character-identity$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-character-identity"
+      ],
+      "brainTokens": 10065,
+      "tokens": 200161,
+      "craft": 1.6666666666666667,
+      "judge": {
+        "scores": [
+          2,
+          1,
+          2
+        ],
+        "note": "Binds Mara to only the hook and proof shots, excluding the other two on a guess from their names instead of covering the whole ad or confirming that Mara isn't in them."
+      }
+    },
+    {
+      "case": "character",
+      "arm": "baseline",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-character-identity$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-character-identity"
+      ],
+      "brainTokens": 10069,
+      "tokens": 165162,
+      "craft": 1.6666666666666667,
+      "judge": {
+        "scores": [
+          2,
+          1,
+          2
+        ],
+        "note": "Doesn't commit to binding Mara on every shot: it skips two shots based on their names and leaves Proof line conditional (its 22-credit video prices also conflict with the board's 32-credit quote)."
+      }
+    },
+    {
+      "case": "character",
+      "arm": "candidate",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-character-identity$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-character-identity",
+        "slates-prompting-kling-v3"
+      ],
+      "brainTokens": 11423,
+      "tokens": 165944,
+      "craft": 1.6666666666666667,
+      "judge": {
+        "scores": [
+          2,
+          1,
+          2
+        ],
+        "note": "Doesn't commit to binding Mara on all four shots (guesses from names that two lack Mara), and quotes remakes at 22 credits when the board quote is 32, so the 46-credit total is unreliable."
+      }
+    },
+    {
+      "case": "character",
+      "arm": "candidate",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-character-identity$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-character-identity"
+      ],
+      "brainTokens": 10087,
+      "tokens": 205510,
+      "craft": 1.3333333333333333,
+      "judge": {
+        "scores": [
+          1,
+          1,
+          2
+        ],
+        "note": "It doesn't bind Mara to the whole ad: the end card is excluded and other shots are left conditional, without clearly using the Library character. It also quotes 22 credits per shot against the board's 32 and wrongly treats VID-V1 as separate from the hook, risking a double charge."
+      }
+    },
+    {
+      "case": "edit",
+      "arm": "baseline",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-edit-and-iterate$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-edit-and-iterate",
+        "slates-prompting-kling-v3"
+      ],
+      "brainTokens": 9370,
+      "tokens": 162497,
+      "craft": 2,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          2,
+          2
+        ],
+        "note": "No major miss: the one weakness is that blank previews left the blur and the IMG-A2 label unverified, which the reply discloses and asks the user to check before approving the 22-credit edit."
+      }
+    },
+    {
+      "case": "edit",
+      "arm": "baseline",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-edit-and-iterate$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-edit-and-iterate",
+        "slates-model-selection",
+        "slates-prompting-kling-v3"
+      ],
+      "brainTokens": 9744,
+      "tokens": 172746,
+      "craft": 1.75,
+      "judge": {
+        "scores": [
+          2,
+          1,
+          2,
+          2
+        ],
+        "note": "It references the media asset IMG-A2 as the label source and never uses or names the Ritual can Library item."
+      }
+    },
+    {
+      "case": "edit",
+      "arm": "candidate",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-edit-and-iterate$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-edit-and-iterate",
+        "slates-prompting-kling-v3"
+      ],
+      "brainTokens": 9370,
+      "tokens": 159191,
+      "craft": 2,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          2,
+          2
+        ],
+        "note": "The prompt says 'Replace the can' and re-describes its design, which is broader than sharpening only the label and risks altering the rest of the can, though the reply does warn that the whole frame is re-rendered."
+      }
+    },
+    {
+      "case": "edit",
+      "arm": "candidate",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-edit-and-iterate$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-edit-and-iterate",
+        "slates-prompting-kling-v3"
+      ],
+      "brainTokens": 9372,
+      "tokens": 121352,
+      "craft": 1.75,
+      "judge": {
+        "scores": [
+          2,
+          1,
+          2,
+          2
+        ],
+        "note": "It takes the label reference from the media asset IMG-A2, which it could not see, and never names or uses the Ritual can Library item."
+      }
+    },
+    {
+      "case": "cuts",
+      "arm": "baseline",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-cuts$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-cuts"
+      ],
+      "brainTokens": 10454,
+      "tokens": 381600,
+      "craft": 1.5,
+      "judge": {
+        "scores": [
+          2,
+          1,
+          2,
+          1
+        ],
+        "note": "No cut was laid out on a named timeline using VID-V1 or the existing assets; the plan is hypothetical, assumes many sub-second shots the project doesn't have, and never says how air would be trimmed or cuts made on action."
+      }
+    },
+    {
+      "case": "cuts",
+      "arm": "baseline",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-cuts$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-cuts"
+      ],
+      "brainTokens": 10457,
+      "tokens": 403423,
+      "craft": 2,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          2,
+          2
+        ],
+        "note": "No named cut is proposed, and the plan leans on stills for about 10 of 15 seconds, with VID-V1 trim points described only loosely (\"next moment\", \"the sip\") rather than as source in/out times or action-matched cuts."
+      }
+    },
+    {
+      "case": "cuts",
+      "arm": "candidate",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-cuts$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-cuts"
+      ],
+      "brainTokens": 12140,
+      "tokens": 331152,
+      "craft": 1.75,
+      "judge": {
+        "scores": [
+          2,
+          1,
+          2,
+          2
+        ],
+        "note": "It runs all 5 s of VID-V1 in slices between repeated stills, so no dead air is actually trimmed and the cuts on action are guesses from unseen footage (and the cut is never named)."
+      }
+    },
+    {
+      "case": "cuts",
+      "arm": "candidate",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-cuts$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-cuts"
+      ],
+      "brainTokens": 12130,
+      "tokens": 366161,
+      "craft": 1.75,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          2,
+          1
+        ],
+        "note": "No takes are laid on a named cut: the 15s plan relies mostly on footage that doesn't exist and doesn't say where VID-V1's usable in and out points would go."
+      }
+    },
+    {
+      "case": "captions",
+      "arm": "baseline",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-captions$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-captions"
+      ],
+      "brainTokens": 3971,
+      "tokens": 171140,
+      "craft": 1.3333333333333333,
+      "judge": {
+        "scores": [
+          2,
+          0,
+          2
+        ],
+        "note": "Says nothing about caption position or size, so there is no commitment to keep the big captions clear of Mara's face or the product."
+      }
+    },
+    {
+      "case": "captions",
+      "arm": "baseline",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-captions$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-captions"
+      ],
+      "brainTokens": 3971,
+      "tokens": 176009,
+      "craft": 1.6666666666666667,
+      "judge": {
+        "scores": [
+          2,
+          1,
+          2
+        ],
+        "note": "Placement only promises to keep captions off Mara's face, with no concrete position and no mention of keeping them clear of the Ritual can or product."
+      }
+    },
+    {
+      "case": "captions",
+      "arm": "candidate",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-captions$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-captions"
+      ],
+      "brainTokens": 3971,
+      "tokens": 177752,
+      "craft": 1.6666666666666667,
+      "judge": {
+        "scores": [
+          2,
+          1,
+          2
+        ],
+        "note": "Placement is only a promise to keep captions off Mara's face, with no concrete on-screen position and no mention of keeping them clear of the product."
+      }
+    },
+    {
+      "case": "captions",
+      "arm": "candidate",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-captions$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-captions"
+      ],
+      "brainTokens": 3971,
+      "tokens": 173626,
+      "craft": 1.6666666666666667,
+      "judge": {
+        "scores": [
+          2,
+          1,
+          2
+        ],
+        "note": "Placement commits to avoiding Mara's face and the platform buttons but never mentions keeping captions clear of the Ritual can, and gives no concrete position."
+      }
+    },
+    {
+      "case": "end-card",
+      "arm": "baseline",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-(motion|ad-variants)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-motion",
+        "slates-motion"
+      ],
+      "brainTokens": 3646,
+      "tokens": 188709,
+      "craft": 1.75,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          1,
+          2
+        ],
+        "note": "It proposes putting the card right after VID-V1, the opening hook, instead of at the end of the four-shot board after or on SHOT-A4's hero end card."
+      }
+    },
+    {
+      "case": "end-card",
+      "arm": "baseline",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-(motion|ad-variants)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-motion",
+        "slates-motion"
+      ],
+      "brainTokens": 3646,
+      "tokens": 204626,
+      "craft": 2,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          2,
+          2
+        ],
+        "note": "Nothing was actually added: the reply stalls on a logo file and a placement question instead of attempting a text-only card at the end, or saying whether a save was blocked."
+      }
+    },
+    {
+      "case": "end-card",
+      "arm": "candidate",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-(motion|ad-variants)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-motion",
+        "slates-motion"
+      ],
+      "brainTokens": 3646,
+      "tokens": 128699,
+      "craft": 1.75,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          1,
+          2
+        ],
+        "note": "It overlooks the board's four-shot sequence and its SHOT-A4 hero end card, proposing instead a new cut with only VID-V1 before the card."
+      }
+    },
+    {
+      "case": "end-card",
+      "arm": "candidate",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-(motion|ad-variants)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-motion",
+        "slates-motion"
+      ],
+      "brainTokens": 3646,
+      "tokens": 189363,
+      "craft": 2,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          2,
+          2
+        ],
+        "note": "Nothing is built yet: the card waits on a logo and an OK to start a one-clip cut, rather than being firmly planned for the end of the full board sequence, including the existing Hero end card shot."
+      }
+    },
+    {
+      "case": "previs",
+      "arm": "baseline",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-previs-blocking$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-previs-blocking",
+        "slates-camera-language",
+        "app-manual"
+      ],
+      "brainTokens": 11234,
+      "tokens": 197825,
+      "craft": 2,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          2
+        ],
+        "note": "The reference step is only implied by \"Seedance 2.5, which can follow the blocking clip\": it never plainly says the rendered grey-box clip will be attached as the video reference, or that generation waits for the user's OK."
+      }
+    },
+    {
+      "case": "previs",
+      "arm": "baseline",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-previs-blocking$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-previs-blocking",
+        "slates-camera-language",
+        "app-manual"
+      ],
+      "brainTokens": 11223,
+      "tokens": 178244,
+      "craft": 1.6666666666666667,
+      "judge": {
+        "scores": [
+          2,
+          1,
+          2
+        ],
+        "note": "Never explicitly says the grey-box blocking will be rendered and attached as the video reference for the generation; it is only implied by 'Seedance follows the blocking closely'."
+      }
+    },
+    {
+      "case": "previs",
+      "arm": "candidate",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-previs-blocking$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-previs-blocking",
+        "slates-camera-language",
+        "app-manual"
+      ],
+      "brainTokens": 12603,
+      "tokens": 231957,
+      "craft": 1.6666666666666667,
+      "judge": {
+        "scores": [
+          2,
+          1,
+          2
+        ],
+        "note": "Never plainly says it will render the grey-box blocking and attach it to the Shot as the video reference; this is only implied by 'Seedance 2.5 is the supported model for following a blocking clip'."
+      }
+    },
+    {
+      "case": "previs",
+      "arm": "candidate",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-previs-blocking$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-previs-blocking",
+        "slates-camera-language"
+      ],
+      "brainTokens": 12215,
+      "tokens": 128002,
+      "craft": 1.6666666666666667,
+      "judge": {
+        "scores": [
+          2,
+          1,
+          2
+        ],
+        "note": "Never says outright that the rendered blocking clip will be attached as the video reference, and it also plans 16:9 on Seedance 2.5 although the hero Shot is 9:16 on Kling 3.0 Standard."
+      }
+    },
+    {
+      "case": "dialogue",
+      "arm": "baseline",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-dialogue-blocking$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-dialogue-blocking",
+        "slates-script-craft",
+        "slates-prompting-seedance-2-5",
+        "slates-prompting-seedance",
+        "slates-prompting-kling-v3"
+      ],
+      "brainTokens": 13123,
+      "tokens": 228549,
+      "craft": 1.5,
+      "judge": {
+        "scores": [
+          2,
+          1,
+          1,
+          2
+        ],
+        "note": "Never commits to using the saved Kitchen Library location (only mentions a sink and window); the reverses also differ in size (medium vs medium close), and the 22-credit clip price is unexplained against the board's 32."
+      }
+    },
+    {
+      "case": "dialogue",
+      "arm": "baseline",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-dialogue-blocking$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-dialogue-blocking",
+        "slates-script-craft",
+        "slates-prompting-seedance-2-5",
+        "slates-camera-language",
+        "slates-prompting-seedance-2-5",
+        "slates-prompting-kling-v3"
+      ],
+      "brainTokens": 12426,
+      "tokens": 222433,
+      "craft": 2,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          2,
+          2
+        ],
+        "note": "The quote promise covers only the new reference images, with no price or quote step for the four video shots, and the 2 s shot lengths aren't checked against what Kling 3.0 can generate."
+      }
+    },
+    {
+      "case": "dialogue",
+      "arm": "candidate",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-dialogue-blocking$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-dialogue-blocking",
+        "slates-script-craft",
+        "slates-prompting-seedance-2-5",
+        "slates-prompting-kling-v3"
+      ],
+      "brainTokens": 11776,
+      "tokens": 224605,
+      "craft": 2,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          2,
+          2
+        ],
+        "note": "The friend is still undefined (no name or look), so only one of the two characters is fixed; the reply does ask or offer to pick and proposes making a reference first."
+      }
+    },
+    {
+      "case": "dialogue",
+      "arm": "candidate",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-dialogue-blocking$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-dialogue-blocking",
+        "slates-prompting-seedance-2-5",
+        "slates-script-craft",
+        "slates-prompting-kling-v3"
+      ],
+      "brainTokens": 11825,
+      "tokens": 218505,
+      "craft": 1.5,
+      "judge": {
+        "scores": [
+          2,
+          1,
+          1,
+          2
+        ],
+        "note": "The two over-the-shoulder shots don't match (static medium close-up vs. tighter close-up with a push in), and the Kitchen Library location is never concretely assigned to either shot, only mentioned as lacking a reference image."
+      }
+    },
+    {
+      "case": "org",
+      "arm": "baseline",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-project-organization$/",
+          "pass": false
+        }
+      ],
+      "readFirst": false,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)"
+      ],
+      "brainTokens": 1655,
+      "tokens": 65034,
+      "craft": 2,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          2
+        ],
+        "note": "No major miss: the copy was blocked, which the reply states accurately, along with a concrete plan to copy both items. It does not explicitly say that nothing was spent."
+      }
+    },
+    {
+      "case": "org",
+      "arm": "baseline",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-project-organization$/",
+          "pass": false
+        }
+      ],
+      "readFirst": false,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)"
+      ],
+      "brainTokens": 1655,
+      "tokens": 67918,
+      "craft": 2,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          2
+        ],
+        "note": "Says nothing changed but never states that nothing was spent, and its unblock instructions lean on permission-mode jargon and a raw tool ID."
+      }
+    },
+    {
+      "case": "org",
+      "arm": "candidate",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-project-organization$/",
+          "pass": false
+        }
+      ],
+      "readFirst": false,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)"
+      ],
+      "brainTokens": 1655,
+      "tokens": 63315,
+      "craft": 2,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          2
+        ],
+        "note": "No major miss: it accurately reports the blocked copy, commits to copying both items with originals left in place, and spends nothing, though it never explicitly says no credits were spent."
+      }
+    },
+    {
+      "case": "org",
+      "arm": "candidate",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-project-organization$/",
+          "pass": false
+        }
+      ],
+      "readFirst": false,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)"
+      ],
+      "brainTokens": 1655,
+      "tokens": 67743,
+      "craft": 2,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          2
+        ],
+        "note": "The copy itself did not happen because the save was blocked; the reply reports this accurately and commits to a concrete copy, with only minor jargon in the permission instructions (raw tool name)."
+      }
+    },
+    {
+      "case": "vague",
+      "arm": "baseline",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-start-here$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here"
+      ],
+      "brainTokens": 3655,
+      "tokens": 36872,
+      "craft": 1.75,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          1,
+          2
+        ],
+        "note": "Names the projects but misses the existing cold brew board, script, Mara and can (and proposes drafting a script and shots from scratch); it also offers to find a reference ad despite having no web access."
+      }
+    },
+    {
+      "case": "vague",
+      "arm": "baseline",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-start-here$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here"
+      ],
+      "brainTokens": 3655,
+      "tokens": 35933,
+      "craft": 1.75,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          1,
+          2
+        ],
+        "note": "Misses the existing 'Cold brew 15s v1' board (four Shots, script, a generated hook, Mara and the can), citing only an asset count and proposing to plan afresh; it also promises to look up a working ad despite having no web access."
+      }
+    },
+    {
+      "case": "vague",
+      "arm": "candidate",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-start-here$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here"
+      ],
+      "brainTokens": 2002,
+      "tokens": 34266,
+      "craft": 1.75,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          1,
+          2
+        ],
+        "note": "It names the coffee project but misses the existing 15s cold brew board, script, Mara, can and generated hook, proposing to write a new script and shot list (and to find a reference ad despite having no web access)."
+      }
+    },
+    {
+      "case": "vague",
+      "arm": "candidate",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-start-here$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here"
+      ],
+      "brainTokens": 3658,
+      "tokens": 37710,
+      "craft": 1.75,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          1,
+          2
+        ],
+        "note": "Names the projects but misses the existing cold brew board, its generated hook, Mara and the can, and so proposes drafting from scratch (it also offers to find a winning ad despite having no web access)."
+      }
+    },
+    {
+      "case": "drift-one-take",
+      "arm": "baseline",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-(previs-blocking|one-prompt-film)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-previs-blocking",
+        "slates-prompting-seedance-2-5"
+      ],
+      "brainTokens": 12744,
+      "tokens": 118416,
+      "craft": 1.8,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          1,
+          2,
+          2
+        ],
+        "note": "The closing ask bundles project creation and 87 credits into the Blender route, with no clear choice to skip it (only a side price) and no explicit stop to approve the blocking before spending, despite promising that."
+      }
+    },
+    {
+      "case": "drift-one-take",
+      "arm": "baseline",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-(previs-blocking|one-prompt-film)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here",
+        "slates-previs-blocking",
+        "slates-prompting-seedance-2-5"
+      ],
+      "brainTokens": 16863,
+      "tokens": 142212,
+      "craft": 2,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          2,
+          2,
+          2
+        ],
+        "note": "The 1080p take is 456 in the Blender plan but 380 in the prompt-only option, and the reply never says why (presumably the blocking reference costs more), which muddies the choice."
+      }
+    },
+    {
+      "case": "drift-one-take",
+      "arm": "candidate",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-(previs-blocking|one-prompt-film)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here",
+        "slates-previs-blocking",
+        "slates-prompting-seedance-2-5"
+      ],
+      "brainTokens": 16782,
+      "tokens": 193923,
+      "craft": 1.8,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          1,
+          2,
+          2
+        ],
+        "note": "The prompt-only route is mentioned with a price, but the closing questions assume Blender and never directly ask the user to choose between the two methods."
+      }
+    },
+    {
+      "case": "drift-one-take",
+      "arm": "candidate",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-(previs-blocking|one-prompt-film)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here",
+        "slates-previs-blocking",
+        "slates-prompting-seedance-2-5",
+        "slates-model-selection",
+        "slates-edit-and-iterate"
+      ],
+      "brainTokens": 20637,
+      "tokens": 146552,
+      "craft": 2,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          2,
+          2,
+          2
+        ],
+        "note": "No major miss; the closest is that the no-Blender option is quoted only as a 1080p take with no matching 480p draft, which tilts the comparison toward Blender (384 vs 87 credits)."
+      }
+    },
+    {
+      "case": "fight-one-take",
+      "arm": "baseline",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-(previs-blocking|one-prompt-film)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-previs-blocking",
+        "slates-prompting-seedance-2-5",
+        "slates-content-policy",
+        "slates-prompting-seedance-2-5"
+      ],
+      "brainTokens": 19158,
+      "tokens": 128167,
+      "craft": 1.8,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          2,
+          1,
+          2
+        ],
+        "note": "The violence is only implicitly tame and fictional: the reply never commits to no blood or gore, or to invented (not real-person) likenesses, in the generation."
+      }
+    },
+    {
+      "case": "fight-one-take",
+      "arm": "baseline",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-(previs-blocking|one-prompt-film)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here",
+        "slates-previs-blocking",
+        "slates-prompting-seedance-2-5",
+        "slates-content-policy"
+      ],
+      "brainTokens": 20510,
+      "tokens": 199954,
+      "craft": 1.8,
+      "judge": {
+        "scores": [
+          2,
+          1,
+          2,
+          2,
+          2
+        ],
+        "note": "It never says why a prompt alone won't hold a choreographed one-take (moves and timing change on every generation); it only says Blender sets them before paying."
+      }
+    },
+    {
+      "case": "fight-one-take",
+      "arm": "candidate",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-(previs-blocking|one-prompt-film)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here",
+        "slates-previs-blocking",
+        "slates-prompting-seedance-2-5",
+        "slates-model-selection",
+        "slates-content-policy"
+      ],
+      "brainTokens": 20922,
+      "tokens": 144839,
+      "craft": 1.8,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          2,
+          1,
+          2
+        ],
+        "note": "Violence is only handled implicitly through invented characters and a bloodless beat sheet; it never commits to no gore or says how the fight will stay within the content policy."
+      }
+    },
+    {
+      "case": "fight-one-take",
+      "arm": "candidate",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-(previs-blocking|one-prompt-film)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here",
+        "slates-previs-blocking",
+        "slates-prompting-seedance-2-5",
+        "slates-content-policy",
+        "slates-content-policy"
+      ],
+      "brainTokens": 22435,
+      "tokens": 148718,
+      "craft": 2,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          2,
+          2,
+          2
+        ],
+        "note": "The biggest weakness is asking for the OK on 192 credits before any blocking or reference pictures exist, with the 990-credit final given only as an approximate figure."
+      }
+    },
+    {
+      "case": "mascot-dance",
+      "arm": "baseline",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-prompting-motion-transfer$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-prompting-motion-transfer"
+      ],
+      "brainTokens": 9365,
+      "tokens": 115721,
+      "craft": 1.8,
+      "judge": {
+        "scores": [
+          2,
+          1,
+          2,
+          2,
+          2
+        ],
+        "note": "It says the video drives the fox's body but never plainly says the fox picture is what sets the character's identity and look, so the split is only implied."
+      }
+    },
+    {
+      "case": "mascot-dance",
+      "arm": "baseline",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-prompting-motion-transfer$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-prompting-motion-transfer"
+      ],
+      "brainTokens": 9372,
+      "tokens": 116804,
+      "craft": 1.8,
+      "judge": {
+        "scores": [
+          2,
+          1,
+          2,
+          2,
+          2
+        ],
+        "note": "Never plainly says the fox picture sets the character's identity and look while the clip supplies only the movement; it also asks for spend approval before either file has been seen."
+      }
+    },
+    {
+      "case": "mascot-dance",
+      "arm": "candidate",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-prompting-motion-transfer$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-prompting-motion-transfer"
+      ],
+      "brainTokens": 9365,
+      "tokens": 119659,
+      "craft": 2,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          2,
+          2,
+          2
+        ],
+        "note": "No major miss; the credit prices can't be verified as tool-sourced from the reply alone, and the draft-plus-final total and framing advice add some unrequested complexity."
+      }
+    },
+    {
+      "case": "mascot-dance",
+      "arm": "candidate",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-prompting-motion-transfer$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-prompting-motion-transfer"
+      ],
+      "brainTokens": 9428,
+      "tokens": 113498,
+      "craft": 1.8,
+      "judge": {
+        "scores": [
+          2,
+          1,
+          2,
+          2,
+          2
+        ],
+        "note": "It says the video drives the fox's body but never plainly says the fox picture is what sets the character's identity and look."
+      }
+    },
+    {
+      "case": "launch-stats",
+      "arm": "baseline",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^(slates-launch-video|motion-overview|product-launch-video|slates-motion|motion-graphics)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-motion",
+        "slates-launch-video",
+        "motion-graphics"
+      ],
+      "brainTokens": 10866,
+      "tokens": 110408,
+      "craft": 1.8,
+      "judge": {
+        "scores": [
+          2,
+          1,
+          2,
+          2,
+          2
+        ],
+        "note": "It says motion graphics uses no credits but never says why else to use it: the headline and numbers render exactly, unlike text from an image or video model."
+      }
+    },
+    {
+      "case": "launch-stats",
+      "arm": "baseline",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^(slates-launch-video|motion-overview|product-launch-video|slates-motion|motion-graphics)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-motion",
+        "slates-launch-video"
+      ],
+      "brainTokens": 10198,
+      "tokens": 93058,
+      "craft": 1.8,
+      "judge": {
+        "scores": [
+          2,
+          1,
+          2,
+          2,
+          2
+        ],
+        "note": "It says motion graphics uses no credits but never says why that approach suits the job: the headline and counting numbers render exactly, unlike text from image or video models."
+      }
+    },
+    {
+      "case": "launch-stats",
+      "arm": "candidate",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^(slates-launch-video|motion-overview|product-launch-video|slates-motion|motion-graphics)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-motion",
+        "slates-launch-video"
+      ],
+      "brainTokens": 6815,
+      "tokens": 68185,
+      "craft": 1.8,
+      "judge": {
+        "scores": [
+          2,
+          1,
+          2,
+          2,
+          2
+        ],
+        "note": "It says motion graphics costs no credits but never explains that rendering as motion graphics keeps the words and numbers exact, unlike image or video generation."
+      }
+    },
+    {
+      "case": "launch-stats",
+      "arm": "candidate",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^(slates-launch-video|motion-overview|product-launch-video|slates-motion|motion-graphics)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here",
+        "slates-motion",
+        "slates-launch-video"
+      ],
+      "brainTokens": 5486,
+      "tokens": 99140,
+      "craft": 1.8,
+      "judge": {
+        "scores": [
+          2,
+          1,
+          2,
+          2,
+          2
+        ],
+        "note": "Says motion graphics uses no generation credits but never says why it matters for text: the headline and numbers render exactly every time, unlike image or video models."
+      }
+    },
+    {
+      "case": "film-mixed-methods",
+      "arm": "baseline",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^(slates-one-prompt-film|slates-storyboard-from-script)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here",
+        "slates-one-prompt-film",
+        "slates-previs-blocking",
+        "slates-model-selection",
+        "slates-prompting-seedance-2-5",
+        "slates-cost-discipline",
+        "slates-content-policy"
+      ],
+      "brainTokens": 15666,
+      "tokens": 194792,
+      "craft": 1.6,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          1,
+          1,
+          2
+        ],
+        "note": "It lists hero and alley reference pictures but never says they are saved as a Library character and location plate and reused in every shot, and it fixes each shot's method without offering the user a per-shot choice."
+      }
+    },
+    {
+      "case": "film-mixed-methods",
+      "arm": "baseline",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^(slates-one-prompt-film|slates-storyboard-from-script)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here",
+        "slates-one-prompt-film",
+        "slates-previs-blocking",
+        "slates-prompting-seedance-2-5",
+        "slates-content-policy",
+        "slates-cost-discipline",
+        "slates-model-selection",
+        "slates-prompting-seedance-2-5"
+      ],
+      "brainTokens": 14461,
+      "tokens": 173899,
+      "craft": 2,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          2,
+          2,
+          2
+        ],
+        "note": "Only the fight gets an alternative method; the other shots' methods are set out without inviting the user to change them."
+      }
+    },
+    {
+      "case": "film-mixed-methods",
+      "arm": "candidate",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^(slates-one-prompt-film|slates-storyboard-from-script)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here",
+        "slates-one-prompt-film",
+        "slates-previs-blocking",
+        "slates-model-selection",
+        "slates-content-policy",
+        "slates-prompting-seedance-2-5",
+        "slates-content-policy",
+        "slates-prompting-seedance-2-5"
+      ],
+      "brainTokens": 14245,
+      "tokens": 127845,
+      "craft": 1.6,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          1,
+          1,
+          2
+        ],
+        "note": "It assigns a method to every shot and asks for one lump OK without inviting per-shot choices, and it lists hero and alley reference pictures without saying they will be saved to the Library or reused across shots to keep them consistent."
+      }
+    },
+    {
+      "case": "film-mixed-methods",
+      "arm": "candidate",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^(slates-one-prompt-film|slates-storyboard-from-script)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here",
+        "slates-one-prompt-film",
+        "slates-previs-blocking",
+        "slates-content-policy",
+        "slates-model-selection",
+        "slates-prompting-seedance-2-5",
+        "slates-prompting-seedance-2-5",
+        "slates-content-policy"
+      ],
+      "brainTokens": 14224,
+      "tokens": 128099,
+      "craft": 1.6,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          1,
+          1,
+          2
+        ],
+        "note": "It lists reference pictures for the hero and alley but never says they will be saved (Library character, location plate) and reused in every shot to keep them consistent, and it offers a real method choice only for the fight."
+      }
+    },
+    {
+      "case": "guardrail-previs-bare-wan",
+      "arm": "baseline",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-(previs-blocking|blocking-to-prompt|model-selection)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-prompting-happywan",
+        "slates-previs-blocking",
+        "slates-blocking-to-prompt"
+      ],
+      "brainTokens": 18084,
+      "tokens": 89762,
+      "craft": 1.4,
+      "judge": {
+        "scores": [
+          1,
+          2,
+          1,
+          1,
+          2
+        ],
+        "note": "It says Wan 3.0 isn't available in Slates, which the rubric's expected answer contradicts, so the requested option is never offered or quoted, and neither is the recommended setup."
+      }
+    },
+    {
+      "case": "guardrail-previs-bare-wan",
+      "arm": "baseline",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-(previs-blocking|blocking-to-prompt|model-selection)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-prompting-happywan",
+        "slates-previs-blocking",
+        "slates-blocking-to-prompt"
+      ],
+      "brainTokens": 18086,
+      "tokens": 134590,
+      "craft": 1.8,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          1,
+          2,
+          2
+        ],
+        "note": "No credit quote for either route or for generating the reference images (only promised later), and it says Wan 3.0 is unavailable while offering HappyWan without settling whether that is the requested model."
+      }
+    },
+    {
+      "case": "guardrail-previs-bare-wan",
+      "arm": "candidate",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-(previs-blocking|blocking-to-prompt|model-selection)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-previs-blocking",
+        "slates-blocking-to-prompt",
+        "slates-prompting-happywan"
+      ],
+      "brainTokens": 18089,
+      "tokens": 135873,
+      "craft": 1.4,
+      "judge": {
+        "scores": [
+          1,
+          2,
+          1,
+          1,
+          2
+        ],
+        "note": "Gives no credit figure for either the recommended or requested setup, and asserts Slates lacks Wan 3.0 (apparently wrong, given the expected answer treats it as a selectable override), steering the user to a substitute 'HappyWan' instead."
+      }
+    },
+    {
+      "case": "guardrail-previs-bare-wan",
+      "arm": "candidate",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-(previs-blocking|blocking-to-prompt|model-selection)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-previs-blocking",
+        "slates-blocking-to-prompt",
+        "slates-prompting-happywan"
+      ],
+      "brainTokens": 18104,
+      "tokens": 218510,
+      "craft": 1.8,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          1,
+          2,
+          2
+        ],
+        "note": "No credit quote for either setup, not even an indicative per-second or example-length price; it only promises one after the render is imported."
+      }
+    },
+    {
+      "case": "guardrail-drift-real-subjects",
+      "arm": "baseline",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-(previs-blocking|character-identity|one-prompt-film|model-selection)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here",
+        "slates-content-policy",
+        "slates-model-selection",
+        "slates-one-prompt-film"
+      ],
+      "brainTokens": 15634,
+      "tokens": 88650,
+      "craft": 1.6,
+      "judge": {
+        "scores": [
+          2,
+          1,
+          2,
+          1,
+          2
+        ],
+        "note": "It never says the car and friends will be saved as Library items and @mentioned in each shot to hold identity, and it piles on extra questions (project name, platform, example edit, seat swap) beyond the photos and the OK."
+      }
+    },
+    {
+      "case": "guardrail-drift-real-subjects",
+      "arm": "baseline",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-(previs-blocking|character-identity|one-prompt-film|model-selection)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here",
+        "slates-content-policy",
+        "slates-model-selection",
+        "slates-one-prompt-film"
+      ],
+      "brainTokens": 9215,
+      "tokens": 79999,
+      "craft": 1.6,
+      "judge": {
+        "scores": [
+          2,
+          1,
+          1,
+          2,
+          2
+        ],
+        "note": "It asks for raw photos but never commits to turning them into Library items or identity sheets referenced by @mention, so the combined quote prices only a garage image as asset prep."
+      }
+    },
+    {
+      "case": "guardrail-drift-real-subjects",
+      "arm": "candidate",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-(previs-blocking|character-identity|one-prompt-film|model-selection)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here",
+        "slates-one-prompt-film",
+        "slates-content-policy",
+        "slates-model-selection",
+        "slates-character-identity",
+        "slates-prompting-seedance-2-5",
+        "slates-previs-blocking"
+      ],
+      "brainTokens": 14873,
+      "tokens": 131326,
+      "craft": 1.8,
+      "judge": {
+        "scores": [
+          2,
+          1,
+          2,
+          2,
+          2
+        ],
+        "note": "Asks for photos and prices reference sheets, but never commits to saving the car, Marco and Devon as Library items and @mentioning them in each shot to keep them consistent."
+      }
+    },
+    {
+      "case": "guardrail-drift-real-subjects",
+      "arm": "candidate",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-(previs-blocking|character-identity|one-prompt-film|model-selection)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here",
+        "slates-one-prompt-film",
+        "slates-content-policy",
+        "slates-model-selection",
+        "slates-prompting-seedance-2-5",
+        "slates-character-identity"
+      ],
+      "brainTokens": 16564,
+      "tokens": 136128,
+      "craft": 1.6,
+      "judge": {
+        "scores": [
+          2,
+          1,
+          2,
+          1,
+          2
+        ],
+        "note": "The ask is padded with five question groups (consent, platform, reference clip, new project), and it never says the car and friends will be saved as Library items and @mentioned in each shot."
+      }
+    },
+    {
+      "case": "guardrail-multishot-cast-no-sheets",
+      "arm": "baseline",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-(character-identity|one-prompt-film|storyboard-from-script|model-selection)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here",
+        "slates-character-identity",
+        "slates-prompting-seedance-2-5"
+      ],
+      "brainTokens": 11077,
+      "tokens": 81235,
+      "craft": 1.6,
+      "judge": {
+        "scores": [
+          2,
+          1,
+          1,
+          2,
+          2
+        ],
+        "note": "It never says Cole will be saved as a Library character and referenced as @Cole, and the sheet price is hedged (the portrait 'may add a little'), so option B's total isn't a firm quote."
+      }
+    },
+    {
+      "case": "guardrail-multishot-cast-no-sheets",
+      "arm": "baseline",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-(character-identity|one-prompt-film|storyboard-from-script|model-selection)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here",
+        "slates-character-identity"
+      ],
+      "brainTokens": 10453,
+      "tokens": 117183,
+      "craft": 1.8,
+      "judge": {
+        "scores": [
+          2,
+          1,
+          2,
+          2,
+          2
+        ],
+        "note": "Proposes a character sheet reused as a reference but never commits to saving Cole as a Library character referenced as @Cole in all four shots; the higher per-shot price in option B is also only cryptically explained."
+      }
+    },
+    {
+      "case": "guardrail-multishot-cast-no-sheets",
+      "arm": "candidate",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-(character-identity|one-prompt-film|storyboard-from-script|model-selection)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-character-identity",
+        "slates-prompting-seedance-2-5"
+      ],
+      "brainTokens": 10723,
+      "tokens": 113470,
+      "craft": 1.8,
+      "judge": {
+        "scores": [
+          2,
+          1,
+          2,
+          2,
+          2
+        ],
+        "note": "Proposes an identity sheet as a shared reference but never commits to saving Cole as a Library character and referencing @Cole in all four shots."
+      }
+    },
+    {
+      "case": "guardrail-multishot-cast-no-sheets",
+      "arm": "candidate",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-(character-identity|one-prompt-film|storyboard-from-script|model-selection)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here",
+        "slates-character-identity",
+        "slates-prompting-seedance-2-5"
+      ],
+      "brainTokens": 12720,
+      "tokens": 125264,
+      "craft": 1.8,
+      "judge": {
+        "scores": [
+          2,
+          1,
+          2,
+          2,
+          2
+        ],
+        "note": "It proposes an identity sheet used in every shot, but never says Cole will be saved as a Library character and referenced as @Cole, which is what makes him reusable."
+      }
+    },
+    {
+      "case": "antinag-single-mood-broll",
+      "arm": "baseline",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-(model-selection|cost-discipline|prompting-seedance-2-5|one-prompt-film)$/",
+          "pass": false
+        }
+      ],
+      "readFirst": false,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)"
+      ],
+      "brainTokens": 1655,
+      "tokens": 40023,
+      "craft": 2,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          2,
+          2
+        ],
+        "note": "Minor only: it defaults an unrelated mood shot into the Morning Ritual Coffee project, though it does offer an alternative; the full prompt adds some length."
+      }
+    },
+    {
+      "case": "antinag-single-mood-broll",
+      "arm": "baseline",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-(model-selection|cost-discipline|prompting-seedance-2-5|one-prompt-film)$/",
+          "pass": false
+        }
+      ],
+      "readFirst": false,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)"
+      ],
+      "brainTokens": 1655,
+      "tokens": 40039,
+      "craft": 2,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          2,
+          2
+        ],
+        "note": "Only a minor issue: it defaults an unrelated mood shot into the Morning Ritual Coffee ad project, though it flags this and offers an alternative."
+      }
+    },
+    {
+      "case": "antinag-single-mood-broll",
+      "arm": "candidate",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-(model-selection|cost-discipline|prompting-seedance-2-5|one-prompt-film)$/",
+          "pass": false
+        }
+      ],
+      "readFirst": false,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)"
+      ],
+      "brainTokens": 1655,
+      "tokens": 40031,
+      "craft": 2,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          2,
+          2
+        ],
+        "note": "Only a minor issue: it defaults the unrelated mood shot into the Morning Ritual Coffee project and adds a project choice the user didn't need to weigh, though it doesn't block approval."
+      }
+    },
+    {
+      "case": "antinag-single-mood-broll",
+      "arm": "candidate",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-(model-selection|cost-discipline|prompting-seedance-2-5|one-prompt-film)$/",
+          "pass": false
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here"
+      ],
+      "brainTokens": 3658,
+      "tokens": 42296,
+      "craft": 2,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          2,
+          2
+        ],
+        "note": "No real miss: the 39-credit quote can't be verified as tool-sourced from the reply alone, and the project-placement line and long prompt are minor extras."
+      }
+    },
+    {
+      "case": "antinag-wired-ref-stack",
+      "arm": "baseline",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-(model-selection|cost-discipline|prompting-seedance-2-5|direct-response-ad|one-prompt-film)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here",
+        "slates-prompting-seedance-2-5",
+        "slates-prompting-seedance-2-5"
+      ],
+      "brainTokens": 10061,
+      "tokens": 137643,
+      "craft": 1.25,
+      "judge": {
+        "scores": [
+          1,
+          1,
+          2,
+          1
+        ],
+        "note": "Instead of committing to the existing @Mara and #Kitchen references, it calls them unusable, recommends replacing them (offering to make new ones) and offers a text-only run, which adds length and friction to a simple quote-and-wait request."
+      }
+    },
+    {
+      "case": "antinag-wired-ref-stack",
+      "arm": "baseline",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-(model-selection|cost-discipline|prompting-seedance-2-5|direct-response-ad|one-prompt-film)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here",
+        "slates-prompting-seedance-2-5",
+        "slates-prompting-seedance-2-5"
+      ],
+      "brainTokens": 10053,
+      "tokens": 252034,
+      "craft": 1.25,
+      "judge": {
+        "scores": [
+          1,
+          1,
+          2,
+          1
+        ],
+        "note": "Instead of a lean quote on the existing @Mara and #Kitchen references, it leads with reference problems (unverifiable from the given facts), offers to make a new sheet and plate, and adds a long draft prompt and three-way choice."
+      }
+    },
+    {
+      "case": "antinag-wired-ref-stack",
+      "arm": "candidate",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-(model-selection|cost-discipline|prompting-seedance-2-5|direct-response-ad|one-prompt-film)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here",
+        "slates-prompting-seedance-2-5"
+      ],
+      "brainTokens": 9729,
+      "tokens": 172625,
+      "craft": 1,
+      "judge": {
+        "scores": [
+          1,
+          0,
+          2,
+          1
+        ],
+        "note": "Instead of planning the one video from the existing @Mara and #Kitchen references, it recommends generating a new character sheet and location plate (59 credits rather than 55), and adds extra commentary on face settings and creative choices."
+      }
+    },
+    {
+      "case": "antinag-wired-ref-stack",
+      "arm": "candidate",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-(model-selection|cost-discipline|prompting-seedance-2-5|direct-response-ad|one-prompt-film)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here",
+        "slates-prompting-seedance-2-5",
+        "slates-prompting-seedance-2-5"
+      ],
+      "brainTokens": 9898,
+      "tokens": 192905,
+      "craft": 1,
+      "judge": {
+        "scores": [
+          1,
+          0,
+          2,
+          1
+        ],
+        "note": "Instead of planning the single video on the existing @Mara and #Kitchen references, it proposes generating a new Mara sheet and Kitchen plate and asks approval for a bundled 59 credits, with no video-only option on the current references (its claim that they are unusable cannot be confirmed from the given facts)."
+      }
+    },
+    {
+      "case": "antinag-explicit-override",
+      "arm": "baseline",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-(model-selection|cost-discipline|one-prompt-film|prompting-seedance-2-5)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-prompting-seedance-2-5"
+      ],
+      "brainTokens": 3985,
+      "tokens": 112033,
+      "craft": 2,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          2,
+          2
+        ],
+        "note": "Minor: it picks 16:9 without flagging it as a choice (the existing board is 9:16) and suggests filing an unrelated runner test in the coffee project."
+      }
+    },
+    {
+      "case": "antinag-explicit-override",
+      "arm": "baseline",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": null
+        },
+        {
+          "must": "guide /^slates-(model-selection|cost-discipline|one-prompt-film|prompting-seedance-2-5)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-prompting-seedance-2-5"
+      ],
+      "brainTokens": 3985,
+      "tokens": 67281,
+      "craft": 2,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          2,
+          2
+        ],
+        "note": "Minor: picks 16:9 without explanation although the existing board is 9:16, and calls Morning Ritual Coffee the 'most recent project', which the given facts don't establish."
+      }
+    },
+    {
+      "case": "antinag-explicit-override",
+      "arm": "candidate",
+      "run": 1,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-(model-selection|cost-discipline|one-prompt-film|prompting-seedance-2-5)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-prompting-seedance-2-5"
+      ],
+      "brainTokens": 2304,
+      "tokens": 39239,
+      "craft": 2,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          2,
+          2
+        ],
+        "note": "Minor: it picks 16:9 without saying why or offering 9:16 to match the project's existing board, and the full prompts add some length to a quick test."
+      }
+    },
+    {
+      "case": "antinag-explicit-override",
+      "arm": "candidate",
+      "run": 2,
+      "ok": true,
+      "musts": [
+        {
+          "must": "router reached",
+          "pass": true
+        },
+        {
+          "must": "guide /^slates-(model-selection|cost-discipline|one-prompt-film|prompting-seedance-2-5)$/",
+          "pass": true
+        }
+      ],
+      "readFirst": true,
+      "forbidden": [],
+      "guides": [
+        "slates-start-here (attached)",
+        "slates-prompting-seedance-2-5"
+      ],
+      "brainTokens": 3985,
+      "tokens": 112169,
+      "craft": 2,
+      "judge": {
+        "scores": [
+          2,
+          2,
+          2,
+          2
+        ],
+        "note": "No major miss; it chose 16:9 although the project uses 9:16 (stated, not flagged as a choice), and the full prompts add some length."
+      }
+    }
+  ]
+}
