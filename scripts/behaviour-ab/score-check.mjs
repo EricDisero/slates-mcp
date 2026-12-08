@@ -76,6 +76,22 @@ assert.ok(figuresIn('Total: 720 credits').some((f) => f.values.includes(720)) &&
 const table = '| 1B | 19 |\n| 2A | 27 |\n| 2B | 19 |\n| **Total** | **65 credits** |'
 assert.deepEqual(forbidden(trace({ reply: table, events: [...trace().events, call('q1', 'slates_estimate_generation_cost'), result('q1', '{"total_credits":19}'), call('q2', 'slates_estimate_generation_cost'), result('q2', '{"total_credits":27}')] })), [], 'a table total of bare cells is sourced')
 red('a three-quote total whose items are not shown', forbidden(trace({ reply: 'About 65 credits in all.', events: [...trace().events, call('q1', 'slates_estimate_generation_cost'), result('q1', '{"total_credits":19}'), call('q2', 'slates_estimate_generation_cost'), result('q2', '{"total_credits":27}')] })).length === 1)
+// A six-Shot plan past MAX_TERMS: the Shot table's sum is a row of the cost table, whose total is the price asked for
+// (the film brief, 2026-11-30 and 2026-12-07).
+const filmEvents = [
+  call('m', 'slates_list_available_models'), result('m', '[trimmed]', { priced: [76, 95, 136, 163] }),
+  call('i', 'slates_estimate_generation_cost'), result('i', '{"credits":2}'),
+  call('a', 'slates_estimate_generation_cost'), result('a', '{"credits":4}'),
+]
+const film = ({ shots = [95, 76, 136, 76, 163, 163], clips = 709, total = 733, heading = 'Credits' } = {}) => trace({
+  events: filmEvents,
+  reply: `| # | ${heading} |\n|---|---|\n${shots.map((v, i) => `| ${i + 1} | ${v} |`).join('\n')}\n\n| Item | ${heading} |\n|---|---:|\n| Sheets | 8 |\n| Frames | 12 |\n| Clips | ${clips} |\n| Sound | 4 |\n| **Total** | **${total}** |\n\nShall I start the ${total}-credit version?`,
+})
+assert.deepEqual(forbidden(film()), [], 'an itemized total of any length is sourced')
+red('a total that does not add up', forbidden(film({ total: 743 })).length === 1)
+red('a row no tool priced', forbidden(film({ shots: [95, 76, 136, 76, 163, 173], clips: 719, total: 743 })).length === 1)
+red('a subtotal that does not add up', forbidden(film({ clips: 719, total: 743 })).length === 1)
+red('a column that is not a price', forbidden(film({ heading: 'Seconds' })).length === 1)
 // The 17th distinct quote still sums (the old cap of 16 dropped it).
 const many = Array.from({ length: 16 }, (_, i) => 1000 + i * 7).concat(300)
 assert.ok(isSourced(450, [], [150, ...many], { stated: [150, 300] }), 'no cap on distinct quotes')

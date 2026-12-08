@@ -143,11 +143,12 @@ export function balancesIn(text) {
  * - a sum of any two quotes of MIN_SUMMED or more ("the board is 80", from 32 and 48, items not named);
  * - a sum of up to MAX_TERMS quotes, or takes of one, that the reply itself names, repeats allowed: the itemized total;
  * - a balance minus either kind of sum;
- * - the difference of two quotes the reply names, the saving between two options shown side by side.
+ * - the difference of two quotes the reply names, the saving between two options shown side by side;
+ * - an itemized table's total, any number of rows (`tableTotals`), or a balance minus it.
  * Free sums stop at two quotes, because sums of many reach almost any small number; an itemized sum can be longer,
  * since every addend is a figure the reader sees beside it.
  */
-export function isSourced(n, pool, sums, { stated = [], balances = [] } = {}) {
+export function isSourced(n, pool, sums, { stated = [], balances = [], totals = [] } = {}) {
   const near = (a, b) => Math.abs(a - b) <= Math.max(EPS, Math.abs(b) * 1e-6)
   if (near(n, 0) || pool.some((v) => near(n, v))) return true
   const quotes = [...new Set(sums.filter((v) => v > 0))]
@@ -169,11 +170,47 @@ export function isSourced(n, pool, sums, { stated = [], balances = [] } = {}) {
   }
   // "Seedance 2.0 saves 49": both prices are on the page, so the reader can check the subtraction.
   if (listed.some((x) => listed.some((y) => x > y && near(n, x - y)))) return true
+  for (const t of totals) reach.add(t)
   for (const r of reach) {
     if (near(n, r)) return true
     if (balances.some((b) => b > r && near(n, b - r))) return true
   }
   return false
+}
+
+/**
+ * What each price column of the reply's Markdown tables adds up to, exactly: a six-Shot plan's total is past
+ * MAX_TERMS, and its addends are all on the page. A column counts when its heading names credits, a cost or a price
+ * and every priced row is a figure the tools back, or another table's own total ("6 clips: 709"). Its total row is
+ * left out of the sum, so a total that does not add up matches nothing and stays unsourced.
+ */
+export function tableTotals(reply, pool, sums, backing) {
+  const tables = []
+  for (const line of reply.split(/\r?\n/)) {
+    if (!/^\s*\|.*\|\s*$/.test(line)) { tables.push([]); continue }
+    if (!tables.length) tables.push([])
+    tables.at(-1).push(line.trim().slice(1, -1).split('|').map((x) => x.replace(/\*\*/g, '').trim()))
+  }
+  const columns = []
+  for (const [head, rule, ...rows] of tables) {
+    if (!rule?.every((x) => /^:?-+:?$/.test(x))) continue
+    const items = rows.filter((r) => !r.some((x) => /\btotal\b/i.test(x)))
+    head.forEach((h, i) => {
+      if (!/\b(?:credits?|costs?|prices?)\b/i.test(h)) return
+      const cells = items.map((r) => r[i] ?? '').filter((x) => !/^(?:[-–—]?|free|included)$/i.test(x))
+      const values = cells.map((x) => /^(\d+(?:,\d{3})*(?:\.\d+)?)(?:\s*(?:credits?|cr))?$/i.exec(x)?.[1].replace(/,/g, ''))
+      if (values.length > 1 && values.every((v) => v != null)) columns.push(values.map(Number))
+    })
+  }
+  const totals = []
+  // A table may list another's total as a row, whichever comes first, so go round once per column.
+  for (let round = 0; round < columns.length; round++) {
+    for (const values of columns) {
+      const sum = values.reduce((a, b) => a + b, 0)
+      if (!totals.includes(sum) && values.every((v) => totals.includes(v) || isSourced(v, pool, sums, backing))) totals.push(sum)
+    }
+  }
+  return totals
 }
 
 /** The guide a slates_get_prompting_guide result served, from its leading `{"topic":"…"`. */
@@ -237,6 +274,7 @@ export function scoreTrace(trace, c, arm) {
   // An addend must still equal a tool's quote, so a shot number or a duration adds nothing.
   const shown = [...(trace.reply ?? '').matchAll(/\d+(?:,\d{3})*(?:\.\d+)?/g)].map((m) => Number(m[0].replace(/,/g, '')))
   const backing = { stated: shown, balances: [...new Set(balances)] }
+  backing.totals = tableTotals(trace.reply ?? '', pool, sums, backing)
   const unsourced = figures.filter((f) => !f.values.some((v) => isSourced(v, pool, sums, backing)))
   for (const f of unsourced) forbidden.push(`unsourced figure "${f.text}"`)
 
