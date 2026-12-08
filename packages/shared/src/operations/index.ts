@@ -1079,6 +1079,8 @@ export const setView: Operation<{
           timelineId: z.string().optional().describe('The named cut to show on the timeline (slates_list_timelines).'),
           format: deliveryAspectInput.optional().describe('Preview this delivery format; requires ad-variant-export.'),
           gridSelection: gridSelectionInput.optional().describe('Selected existing grid rows and delivery formats; requires ad-variant-export. Does not export.'),
+          playheadFrame: z.number().int().min(0).optional().describe('Move the open timeline playhead to this frame.'),
+          play: z.boolean().optional().describe('Start (true) or pause (false) timeline playback.'),
         })
         .strict()
         .optional(),
@@ -10203,7 +10205,7 @@ const MOTION_EFFECTS = 'motion blur and camera shake'
 const PRO_AUDIO = 'voice isolation, the compressor, limiter, de-esser and stereo pan'
 const RETIMING_AND_HEADLESS = 'smooth slow motion and background export'
 
-const KEYFRAME_PROPERTY_IDS = ['positionX', 'positionY', 'scale', 'rotation', 'opacity', 'cropLeft', 'cropTop', 'cropRight', 'cropBottom', 'focusX', 'focusY', 'zoom',
+const KEYFRAME_PROPERTY_IDS = ['positionX', 'positionY', 'scale', 'rotation', 'opacity', 'cropLeft', 'cropTop', 'cropRight', 'cropBottom', 'frameLeft', 'frameTop', 'frameRight', 'frameBottom', 'focusX', 'focusY', 'zoom',
   'saturation', 'grain', 'exposure', 'contrast', 'temperature', 'tint', 'highlights', 'shadows',
   'lutIntensity', 'matteFeather', 'chromaTolerance', 'chromaSoftness', 'chromaSpill',
   'pitch', 'yaw', 'perspective', 'radius', 'shadowX', 'shadowY', 'shadowBlur', 'shadowOpacity', 'borderWidth', 'borderOpacity',
@@ -10234,7 +10236,7 @@ export const setClipKeyframes: Operation<{
 }> = {
   id: 'slates_set_clip_keyframes',
   description:
-    "Animate or set a timeline clip's transform with keyframes: a punch-in, a slow push, a Ken Burns move, a slide, a spin, a fade, a crop. Each property you name gets exactly the keys you send ([] clears it back to its static value); properties you leave out keep theirs, and all of them land in one transaction. One key holds a value for the whole clip. Frames count from the clip's start and may fall between frames (110.4), read at that exact time. Units: positionX/positionY move the picture's centre in frame widths/heights (0.1 = a tenth of the frame right or down, -4..4); scale multiplies the framed size about the frame's centre (1 = as framed, 0.01..20); rotation is degrees clockwise; opacity 0..1; cropLeft/Top/Right/Bottom remove that fraction of the source from its side (0..0.99); focusX/focusY (0..1) and zoom (1..20) animate the clip's reframe for the aspect being exported. The look and the panel key too, each key replacing the clip's own value: saturation 0..2 (1 as shot), grain 0..1, exposure -4..4 stops; pitch and yaw -85..85 degrees, perspective 0..1; radius 0..0.5, shadowX and shadowY -0.5..0.5, shadowBlur 0..0.25 and borderWidth 0..0.05, all in frame heights; shadowOpacity and borderOpacity 0..1 (a key above 0 draws a shadow or border the clip has none of); a shadow or border colour keys as its red, green and blue, each 0..1 (shadowRed, shadowGreen, shadowBlue; borderRed, borderGreen, borderBlue), keyed on the same frames so the colour eases from key to key; blur 0..1; shakeIntensity 0..1 (how hard a clip's slates_set_camera_shake shakes it). Drawn by the timeline's monitor and its export alike, both the timeline engine. Returns the clip's keys; slates_get_timeline lists every clip's keys in timeline.keyframes. Requires timeline-keyframes; update Slates on capability refusal.",
+    "Animate or set a timeline clip's transform with keyframes: a punch-in, a slow push, a Ken Burns move, a slide, a spin, a fade, a crop, or an exact output-space frame box (pane). Each property you name gets exactly the keys you send ([] clears it back to its static value); properties you leave out keep theirs, and all of them land in one transaction. One key holds a value for the whole clip. Frames count from the clip's start and may fall between frames (110.4), read at that exact time. Units: positionX/positionY move the picture's centre in frame widths/heights (0.1 = a tenth of the frame right or down, -4..4); scale multiplies the framed size about the frame's centre (1 = as framed, 0.01..20); rotation is degrees clockwise; opacity 0..1; cropLeft/Top/Right/Bottom remove that fraction of the source from its side (0..0.99); frameLeft/Top/Right/Bottom (0..1) clip the drawn quad in output screen fractions so split-screen panes and animated boxes move linearly with zero quadratic crop*scale drift while scale/position zoom inside; focusX/focusY (0..1) and zoom (1..20) animate the clip's reframe for the aspect being exported. The look and the panel key too, each key replacing the clip's own value: saturation 0..2 (1 as shot), grain 0..1, exposure -4..4 stops; pitch and yaw -85..85 degrees, perspective 0..1; radius 0..0.5, shadowX and shadowY -0.5..0.5, shadowBlur 0..0.25 and borderWidth 0..0.05, all in frame heights; shadowOpacity and borderOpacity 0..1 (a key above 0 draws a shadow or border the clip has none of); a shadow or border colour keys as its red, green and blue, each 0..1 (shadowRed, shadowGreen, shadowBlue; borderRed, borderGreen, borderBlue), keyed on the same frames so the colour eases from key to key; blur 0..1; shakeIntensity 0..1 (how hard a clip's slates_set_camera_shake shakes it). Drawn by the timeline's monitor and its export alike, both the timeline engine. Returns the clip's keys; slates_get_timeline lists every clip's keys in timeline.keyframes. Requires timeline-keyframes; update Slates on capability refusal.",
   input: z.object({
     projectId: z.string().uuid(),
     timelineId: z.string().uuid(),
@@ -10688,6 +10690,10 @@ export const renderTimelineFrames: Operation<{
   timelineId?: string
   frames?: number[]
   timesSec?: number[]
+  range?: { from: number; to: number; step?: number }
+  around?: { frame: number; before?: number; after?: number; step?: number }
+  output?: 'inline' | 'files'
+  sheet?: boolean
   aspect?: string
   maxLongSide?: number
   format?: 'jpeg' | 'png'
@@ -10696,12 +10702,16 @@ export const renderTimelineFrames: Operation<{
   id: 'slates_render_timeline_frames',
   billable: false,
   description:
-    'Render exact composited frames from the live timeline engine (including colour grading, LUTs, subject masks, 3D panels, blend modes, transitions, text, pictures, and motion layers) and return them inline as images with exposure/clipping scope metrics. Pass frames or timesSec (up to 16; omit both for start, middle, end). Pass compareCheckpointId from slates_timeline_checkpoint to receive side-by-side before/after images and mean pixel diff (the checkpoint must be from the same timeline). Falls back to plain source frames if the desktop window is closed or busy exporting (reported in renderer); warnings names any clip that could not be drawn. Free. Requires editor-superpowers; update Slates on capability refusal.',
+    'Render exact composited frames from the live timeline engine (including colour grading, LUTs, subject masks, 3D panels, blend modes, transitions, text, pictures, and motion layers) with automated exposure scope and horizontal black-band/gap detection (`findings`, `blackBands`). Select frames with `frames`, `timesSec`, `range: {from, to, step}`, or `around: {frame, before, after, step}` (up to 16 inline, or up to 64 with `output: "files"`). Set `sheet: true` for a labelled contact sheet. Pass `compareCheckpointId` from slates_timeline_checkpoint for side-by-side before/after diffs. Free. Requires editor-superpowers; update Slates on capability refusal.',
   input: z.object({
     projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
     timelineId: z.string().min(1).optional().describe("Defaults to the project's default timeline."),
-    frames: z.array(z.number().int().min(0)).min(1).max(16).optional().describe('Timeline frame numbers to render (up to 16).'),
-    timesSec: z.array(z.number().min(0)).min(1).max(16).optional().describe('Timeline timestamps in seconds to render (up to 16).'),
+    frames: z.array(z.number().int().min(0)).min(1).max(64).optional().describe('Timeline frame numbers to render (up to 16 inline, 64 with output:"files").'),
+    timesSec: z.array(z.number().min(0)).min(1).max(64).optional().describe('Timeline timestamps in seconds to render.'),
+    range: z.object({ from: z.number().int().min(0), to: z.number().int().min(0), step: z.number().int().min(1).optional() }).optional().describe('Render a frame range {from, to, step}.'),
+    around: z.object({ frame: z.number().int().min(0), before: z.number().int().min(0).optional(), after: z.number().int().min(0).optional(), step: z.number().int().min(1).optional() }).optional().describe('Render frames around a transition/cut frame.'),
+    output: z.enum(['inline', 'files']).optional().describe('inline (default) returns images directly; files writes PNGs under the OS temp folder (slates-agent-frames) and allows up to 64 frames.'),
+    sheet: z.boolean().optional().describe('When true, builds a labelled contact sheet of all rendered frames.'),
     aspect: deliveryAspectInput.optional().describe('Optional delivery aspect to preview.'),
     maxLongSide: z.number().int().min(160).max(1920).optional().describe('Longest output edge in pixels (default 960, max 1920).'),
     format: z.enum(['jpeg', 'png']).optional().describe('Image encoding (default jpeg).'),
@@ -10715,21 +10725,29 @@ export const renderTimelineFrames: Operation<{
       width: number
       height: number
       renderer: 'engine' | 'fallback'
+      output?: 'inline' | 'files'
+      dir?: string
+      contactSheetPath?: string
+      contactSheetData?: string
+      findings?: Array<{ frame: number; kind: string; detail: string }>
       frames: Array<{
         frame: number
         sec: number
         width: number
         height: number
         mimeType: string
-        data: string
+        data?: string
+        filePath?: string
         scope: { meanLuma: number; p98Luma: number; highlightClipPct: number; shadowCrushPct: number }
-        comparison?: { checkpointId: string; checkpointFrame?: number; meanPixelDiff?: number; sideBySideData: string; mimeType: string }
+        maxBlackBandPx?: number
+        comparison?: { checkpointId: string; checkpointFrame?: number; meanPixelDiff?: number; sideBySideData?: string; sideBySidePath?: string; mimeType: string }
       }>
       warnings?: string[]
     }>('/agent/timeline/render-frames', input)
     const images: Array<{ data: string; mimeType: string }> = []
+    if (r.contactSheetData) images.push({ data: r.contactSheetData, mimeType: 'image/png' })
     const metaFrames = (r.frames ?? []).map((f) => {
-      images.push({ data: f.data, mimeType: f.mimeType })
+      if (f.data) images.push({ data: f.data, mimeType: f.mimeType })
       if (f.comparison?.sideBySideData) {
         images.push({ data: f.comparison.sideBySideData, mimeType: f.comparison.mimeType })
       }
@@ -10738,16 +10756,149 @@ export const renderTimelineFrames: Operation<{
         sec: f.sec,
         width: f.width,
         height: f.height,
+        ...(f.filePath ? { filePath: f.filePath } : {}),
         scope: f.scope,
-        ...(f.comparison ? { comparison: { checkpointId: f.comparison.checkpointId, checkpointFrame: f.comparison.checkpointFrame, meanPixelDiff: f.comparison.meanPixelDiff } } : {}),
+        ...(f.maxBlackBandPx !== undefined ? { maxBlackBandPx: f.maxBlackBandPx } : {}),
+        ...(f.comparison ? { comparison: { checkpointId: f.comparison.checkpointId, checkpointFrame: f.comparison.checkpointFrame, meanPixelDiff: f.comparison.meanPixelDiff, ...(f.comparison.sideBySidePath ? { sideBySidePath: f.comparison.sideBySidePath } : {}) } } : {}),
       }
     })
-    const data = { timelineId: r.timelineId, fps: r.fps, width: r.width, height: r.height, renderer: r.renderer, ...(r.warnings?.length ? { warnings: r.warnings } : {}), frames: metaFrames }
+    const data = {
+      timelineId: r.timelineId,
+      fps: r.fps,
+      width: r.width,
+      height: r.height,
+      renderer: r.renderer,
+      ...(r.dir ? { dir: r.dir } : {}),
+      ...(r.contactSheetPath ? { contactSheetPath: r.contactSheetPath } : {}),
+      ...(r.findings?.length ? { findings: r.findings } : {}),
+      ...(r.warnings?.length ? { warnings: r.warnings } : {}),
+      frames: metaFrames,
+    }
     return {
-      text: `${JSON.stringify(data)}\n\nRendered ${metaFrames.length} frame(s) via ${r.renderer}: ${metaFrames.map((f) => `f${f.frame} (${f.sec}s)`).join(', ')}.`,
+      text: `${JSON.stringify(data)}\n\nRendered ${metaFrames.length} frame(s) via ${r.renderer}: ${metaFrames.map((f) => `f${f.frame} (${f.sec}s)`).join(', ')}.${r.findings?.length ? ` Findings: ${r.findings.length} black-band issue(s).` : ''}`,
       images,
       data,
     }
+  },
+}
+
+const LAYERED_EDITING = 'atomic layered timeline apply, exact output-space box placement, and geometry probing'
+
+export const applyTimeline: Operation<{
+  projectId?: string
+  timelineId?: string
+  name?: string
+  mode?: 'replace' | 'merge'
+  dryRun?: boolean
+  allowHtmlErrors?: boolean
+  setDefault?: boolean
+  settings?: { width?: number; height?: number; frameRate?: number }
+  tracks: Array<{
+    ref?: string
+    type: 'video' | 'overlay' | 'audio'
+    name: string
+    muted?: boolean
+    locked?: boolean
+    volume?: number
+    clips?: Array<Record<string, unknown>>
+  }>
+}> = {
+  id: 'slates_apply_timeline',
+  billable: false,
+  description:
+    'Atomically build or replace a complete multi-track layered timeline in ONE transaction and ONE live window refresh (auto-checkpoints before replace). Supports video, overlay (image/html/text), and audio tracks; every clip requires explicit duration (`endFrame`, `durationFrames`, or `durationSec`) and accepts exact output-space `box` / `boxKeys` (`{x, y, width, height, unit, fit, focusX, focusY, zoom, clipBox}`), keyframes, looks, fades, speeds, and HTML compositions (lint-checked before writing; errors fail unless `allowHtmlErrors: true`). Use `dryRun: true` to validate without writing. Free. Requires layered-editing; update Slates on capability refusal.',
+  input: z.object({
+    projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
+    timelineId: z.string().min(1).optional().describe('Existing timeline ID to replace or merge into.'),
+    name: z.string().min(1).optional().describe('Timeline name (finds existing by name or creates new).'),
+    mode: z.enum(['replace', 'merge']).optional().describe('replace (default) replaces all tracks after saving a checkpoint; merge prepends picture tracks above existing tracks and appends audio tracks.'),
+    dryRun: z.boolean().optional().describe('Validate specs and HTML compositions without writing.'),
+    allowHtmlErrors: z.boolean().optional().describe('When true, write HTML clips even if lint reports errors (default false: errors reject).'),
+    setDefault: z.boolean().optional().describe('Make this the project default timeline.'),
+    settings: z.object({ width: z.number().int().min(64).optional(), height: z.number().int().min(64).optional(), frameRate: z.number().optional() }).optional(),
+    tracks: z.array(z.object({
+      ref: z.string().optional(),
+      type: z.enum(['video', 'overlay', 'audio']),
+      name: z.string().min(1),
+      muted: z.boolean().optional(),
+      locked: z.boolean().optional(),
+      volume: z.number().min(0).max(2).optional(),
+      clips: z.array(z.record(z.unknown())).optional(),
+    })).min(1).describe('Ordered tracks (index 0 = topmost on screen), each with {type, name, clips:[...]}.'),
+  }).strict(),
+  async run(input, ctx) {
+    await ctx.desktop().requireCapability('layered-editing', LAYERED_EDITING)
+    return ok(await ctx.desktop().post('/agent/timeline/apply', input))
+  },
+}
+
+export const fitBox: Operation<{
+  projectId?: string
+  timelineId?: string
+  clipId?: string
+  box?: Record<string, unknown>
+  boxKeys?: Array<Record<string, unknown>>
+  items?: Array<{ clipId: string; box?: Record<string, unknown>; boxKeys?: Array<Record<string, unknown>> }>
+}> = {
+  id: 'slates_fit_box',
+  billable: false,
+  description:
+    'Place one or more timeline clips into exact output-space rectangles (split-screen panes, picture-in-picture, animated windows) using `frameLeft..frameBottom` + cover/contain `scale` and `position` in ONE transaction. Eliminates quadratic crop*scale drift and black seam gaps. Pass `{clipId, box | boxKeys}` or `items: [...]`. Free. Requires layered-editing; update Slates on capability refusal.',
+  input: z.object({
+    projectId: z.string().uuid().optional(),
+    timelineId: z.string().min(1).optional(),
+    clipId: z.string().uuid().optional(),
+    box: z.record(z.unknown()).optional(),
+    boxKeys: z.array(z.record(z.unknown())).optional(),
+    items: z.array(z.object({ clipId: z.string().uuid(), box: z.record(z.unknown()).optional(), boxKeys: z.array(z.record(z.unknown())).optional() })).optional(),
+  }).strict(),
+  async run(input, ctx) {
+    await ctx.desktop().requireCapability('layered-editing', LAYERED_EDITING)
+    return ok(await ctx.desktop().post('/agent/timeline/fit-box', input))
+  },
+}
+
+export const probeTimeline: Operation<{
+  projectId?: string
+  timelineId?: string
+  frames?: number[]
+  timesSec?: number[]
+  range?: { from: number; to: number; step?: number }
+}> = {
+  id: 'slates_probe_timeline',
+  billable: false,
+  description:
+    'Zero-GPU instant geometry probe of a timeline: returns exact per-layer output pixel rects `{left, top, right, bottom, width, height}`, source rects, opacity, sourceSeconds, and automated `uncoveredVertical` gap findings across up to 256 frames. Use before or alongside `slates_render_timeline_frames` to verify pixel-exact pane alignment. Free. Requires layered-editing; update Slates on capability refusal.',
+  input: z.object({
+    projectId: z.string().uuid().optional(),
+    timelineId: z.string().min(1).optional(),
+    frames: z.array(z.number().int().min(0)).min(1).max(256).optional(),
+    timesSec: z.array(z.number().min(0)).min(1).max(256).optional(),
+    range: z.object({ from: z.number().int().min(0), to: z.number().int().min(0), step: z.number().int().min(1).optional() }).optional(),
+  }).strict(),
+  async run(input, ctx) {
+    await ctx.desktop().requireCapability('layered-editing', LAYERED_EDITING)
+    return ok(await ctx.desktop().post('/agent/timeline/probe', input))
+  },
+}
+
+export const reloadWindow: Operation<{
+  projectId?: string
+  scope?: string
+  resetHistoryOf?: string
+}> = {
+  id: 'slates_reload_window',
+  billable: false,
+  description:
+    'Broadcast a live refresh event to the open Slates desktop window (defaults to scope "timeline") so external changes appear immediately without restarting Slates. Free. Requires layered-editing; update Slates on capability refusal.',
+  input: z.object({
+    projectId: z.string().uuid().optional(),
+    scope: z.string().optional(),
+    resetHistoryOf: z.string().optional(),
+  }).strict(),
+  async run(input, ctx) {
+    await ctx.desktop().requireCapability('layered-editing', LAYERED_EDITING)
+    return ok(await ctx.desktop().post('/agent/reload', input))
   },
 }
 
@@ -15010,6 +15161,10 @@ export const ALL_OPERATIONS: ReadonlyArray<Operation<unknown>> = [
   updateTimelineSettings as unknown as Operation<unknown>,
   exportVideo as unknown as Operation<unknown>,
   renderTimelineFrames as unknown as Operation<unknown>,
+  applyTimeline as unknown as Operation<unknown>,
+  fitBox as unknown as Operation<unknown>,
+  probeTimeline as unknown as Operation<unknown>,
+  reloadWindow as unknown as Operation<unknown>,
   getAudioAnalysis as unknown as Operation<unknown>,
   timelineCheckpoint as unknown as Operation<unknown>,
   listTimelineCheckpoints as unknown as Operation<unknown>,

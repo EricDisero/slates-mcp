@@ -67,6 +67,7 @@ const READ_ONLY_PREFIXES = [
   'slates_quote_v2v_passes',
   // Renders timeline frames for inspection; POSTs because frames/timesSec arrays are payload, writes nothing.
   'slates_render_timeline_frames',
+  'slates_probe_timeline',
 ]
 
 /**
@@ -272,6 +273,10 @@ export const OPERATION_GROUPS: Record<OperationGroup, readonly string[]> = {
     'slates_run_v2v_passes',
     'slates_v2v_passes_to_variants',
     'slates_render_timeline_frames',
+    'slates_apply_timeline',
+    'slates_fit_box',
+    'slates_probe_timeline',
+    'slates_reload_window',
     'slates_get_audio_analysis',
     'slates_timeline_checkpoint',
     'slates_list_timeline_checkpoints',
