@@ -609,6 +609,7 @@ console.log('agent-surface-lockstep-check')
     ['slates_quote_cut_drafts', 'POST carries target resolutions for the cut. A quote spends nothing and changes no media or edits.'],
     ['slates_render_timeline_frames', 'POSTs because frame/time lists are payload; renders frames in memory and changes no timeline state.'],
     ['slates_probe_timeline', 'POSTs because frame/range lists are payload; computes clip pixel rects in memory and changes no timeline state.'],
+    ['slates_get_html_clip_parts', 'POSTs like the patch it comes before; reads a layer and writes nothing.'],
     ['slates_get_audio_analysis', 'POSTs because analysis options and target selectors are payload; reads audio metrics only and writes nothing.'],
   ])
 

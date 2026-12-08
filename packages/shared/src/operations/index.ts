@@ -10406,6 +10406,52 @@ export const updateHtmlClip: Operation<{ projectId: string; clipId: string; html
   },
 }
 
+const LAYER_PARTS = "changing a layer's words, colours, fonts and timing in place"
+
+export const getHtmlClipParts: Operation<{ projectId?: string; clipId: string }> = {
+  id: 'slates_get_html_clip_parts',
+  billable: false,
+  description:
+    "Read what can be changed inside a graphic, title or motion block already on the timeline: each piece of text, colour, font and animation timing in its HTML, with an id, a label and its value now. Read this, then change only those with slates_patch_html_clip, instead of rewriting the document with slates_update_html_clip. Values a composition declares itself are not here: set those as `variables`. Returns `base`, which the patch needs. Writes nothing. Free.",
+  input: z.object({
+    projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
+    clipId: z.string().uuid().describe('An HTML clip (slates_get_timeline).'),
+  }).strict(),
+  async run(input, ctx) {
+    await ctx.desktop().requireCapability('layer-parts', LAYER_PARTS)
+    return ok(await ctx.desktop().post('/agent/timeline/inspect-html-clip', input))
+  },
+}
+
+export const patchHtmlClip: Operation<{
+  projectId?: string
+  clipId: string
+  base: string
+  edits: Array<{ id: string; value: string | { start?: number; duration?: number; ease?: string } } | { find: string; replace: string }>
+}> = {
+  id: 'slates_patch_html_clip',
+  billable: false,
+  description:
+    "Change words, colours, fonts or animation timing inside a graphic on the timeline and leave every other character of it alone. Read it with slates_get_html_clip_parts first and pass its `base`. Each edit is `{ id, value }` for a part (text; a colour as #rrggbb; a font name; or `{ start, duration, ease }` in seconds for timing), or `{ find, replace }` for exact text that appears once in the HTML. All the edits are made or none is, as one Undo step. Refused if the layer changed since you read it: read it again. Returns the new `base`, so you can patch again, and the composition check's findings: fix every error. Free.",
+  input: z.object({
+    projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
+    clipId: z.string().uuid().describe('An HTML clip (slates_get_timeline).'),
+    base: z.string().min(1).describe('From slates_get_html_clip_parts, or the last patch.'),
+    edits: z.array(z.union([
+      z.object({
+        id: z.string().min(1).describe('A part from slates_get_html_clip_parts.'),
+        value: z.union([z.string(), z.object({ start: z.number().min(0).optional(), duration: z.number().min(0).optional(), ease: z.string().min(1).optional() }).strict()]),
+      }).strict(),
+      z.object({ find: z.string().min(1).describe('Exact text that is in the HTML once.'), replace: z.string() }).strict(),
+    ])).min(1).max(200),
+  }).strict(),
+  async run(input, ctx) {
+    await ctx.desktop().requireCapability('layer-parts', LAYER_PARTS)
+    const r = await ctx.desktop().post<{ clipId: string; base: string; findings?: CompositionFindings }>('/agent/timeline/patch-html-clip', input)
+    return ok(r, `Changed HTML clip ${r.clipId}. ${describeFindings(r.findings)} ${JSON.stringify(r)}`)
+  },
+}
+
 export const checkComposition: Operation<{ html: string }> = {
   id: 'slates_check_composition',
   description:
@@ -10782,6 +10828,7 @@ export const renderTimelineFrames: Operation<{
   },
 }
 
+const BLUEPRINTS = 'whole edits made from raw footage'
 const LAYERED_EDITING = 'atomic layered timeline apply, exact output-space box placement, and geometry probing'
 
 export const applyTimeline: Operation<{
@@ -10793,7 +10840,7 @@ export const applyTimeline: Operation<{
   allowHtmlErrors?: boolean
   setDefault?: boolean
   settings?: { width?: number; height?: number; frameRate?: number }
-  tracks: Array<{
+  tracks?: Array<{
     ref?: string
     type: 'video' | 'overlay' | 'audio'
     name: string
@@ -10802,11 +10849,12 @@ export const applyTimeline: Operation<{
     volume?: number
     clips?: Array<Record<string, unknown>>
   }>
+  blueprint?: { id: string; footage: Record<string, unknown>; words: Record<string, unknown>; accent?: string }
 }> = {
   id: 'slates_apply_timeline',
   billable: false,
   description:
-    'Atomically build or replace a complete multi-track layered timeline in ONE transaction and ONE live window refresh (auto-checkpoints before replace). Supports video, overlay (image/html/text), and audio tracks; every clip requires explicit duration (`endFrame`, `durationFrames`, or `durationSec`) and accepts exact output-space `box` / `boxKeys` (`{x, y, width, height, unit, fit, focusX, focusY, zoom, clipBox}`), keyframes, looks, fades, speeds, and HTML compositions (lint-checked before writing; errors fail unless `allowHtmlErrors: true`). Use `dryRun: true` to validate without writing. Free. Requires layered-editing; update Slates on capability refusal.',
+    'Atomically build or replace a complete multi-track layered timeline in ONE transaction and ONE live window refresh (auto-checkpoints before replace). Supports video, overlay (image/html/text), and audio tracks; every clip requires explicit duration (`endFrame`, `durationFrames`, or `durationSec`) and accepts exact output-space `box` / `boxKeys` (`{x, y, width, height, unit, fit, focusX, focusY, zoom, clipBox}`), keyframes, looks, fades, speeds, and HTML compositions (lint-checked before writing; errors fail unless `allowHtmlErrors: true`). `attachTo` on a clip names the `ref` of another to stay with through later edits. Or send `blueprint` in place of `tracks` to make a whole finished edit from raw footage (slates_list_blueprints). Use `dryRun: true` to validate without writing; with a blueprint it returns the tracks, to change and send yourself. Free. Requires layered-editing; update Slates on capability refusal.',
   input: z.object({
     projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
     timelineId: z.string().min(1).optional().describe('Existing timeline ID to replace or merge into.'),
@@ -10824,11 +10872,31 @@ export const applyTimeline: Operation<{
       locked: z.boolean().optional(),
       volume: z.number().min(0).max(2).optional(),
       clips: z.array(z.record(z.unknown())).optional(),
-    })).min(1).describe('Ordered tracks (index 0 = topmost on screen), each with {type, name, clips:[...]}.'),
+    })).min(1).optional().describe('Ordered tracks (index 0 = topmost on screen), each with {type, name, clips:[...]}. This or blueprint.'),
+    blueprint: z.object({
+      id: z.string().min(1),
+      footage: z.record(z.unknown()).describe('Each slot: a list of asset ids, or {assetId, inSec, outSec, atSec, focusX, focusY}. inSec and outSec trim the file; atSec is seconds into the cut; focusX and focusY (0 to 1) keep a face in a crop.'),
+      words: z.record(z.unknown()).describe('The words it puts on screen. A list entry may be {text, atSec} where the blueprint says timed.'),
+      accent: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional().describe('Brand colour, #rrggbb.'),
+    }).strict().optional().describe('A whole edit from slates_list_blueprints, in place of tracks.'),
   }).strict(),
   async run(input, ctx) {
     await ctx.desktop().requireCapability('layered-editing', LAYERED_EDITING)
+    if (!input.tracks === !input.blueprint) throw new Error('Send tracks, or a blueprint from slates_list_blueprints: one of them.')
+    if (input.blueprint || input.tracks?.some((t) => t.clips?.some((c) => c.attachTo !== undefined))) await ctx.desktop().requireCapability('blueprints', BLUEPRINTS)
     return ok(await ctx.desktop().post('/agent/timeline/apply', input))
+  },
+}
+
+export const listBlueprints: Operation<Record<string, never>> = {
+  id: 'slates_list_blueprints',
+  billable: false,
+  description:
+    'List the whole edits Slates can make from raw footage in one call: a split-screen property showcase for real estate, a direct-response ad, a software or SaaS launch film, and a founder or talking-head reel. Each says what footage and words it takes. Look here first when someone hands over footage and wants a finished video; then call slates_apply_timeline with `blueprint`. Writes nothing. Free.',
+  input: z.object({}).strict(),
+  async run(_input, ctx) {
+    await ctx.desktop().requireCapability('blueprints', BLUEPRINTS)
+    return ok(await ctx.desktop().get('/agent/blueprints'))
   },
 }
 
@@ -10858,27 +10926,47 @@ export const fitBox: Operation<{
   },
 }
 
+const TIMELINE_CHECKS = ['contrast', 'safe-area', 'occlusion', 'audio', 'pacing'] as const
+const TIMELINE_PLATFORMS = ['tiktok', 'reels', 'meta-feed', 'stories', 'shorts', 'youtube'] as const
+
 export const probeTimeline: Operation<{
   projectId?: string
   timelineId?: string
   frames?: number[]
   timesSec?: number[]
   range?: { from: number; to: number; step?: number }
+  checks?: 'all' | Array<(typeof TIMELINE_CHECKS)[number]>
+  platform?: (typeof TIMELINE_PLATFORMS)[number]
 }> = {
   id: 'slates_probe_timeline',
   billable: false,
   description:
-    'Zero-GPU instant geometry probe of a timeline: returns exact per-layer output pixel rects `{left, top, right, bottom, width, height}`, source rects, opacity, sourceSeconds, and automated `uncoveredVertical` gap findings across up to 256 frames. Use before or alongside `slates_render_timeline_frames` to verify pixel-exact pane alignment. Free. Requires layered-editing; update Slates on capability refusal.',
+    'Zero-GPU instant geometry probe of a timeline: returns exact per-layer output pixel rects `{left, top, right, bottom, width, height}`, source rects, opacity, sourceSeconds, and automated `uncoveredVertical` gap findings across up to 256 frames. With `checks`, also the faults in the whole cut before anyone renders it: text too faint to read, text off the frame or under the buttons a platform draws, text or a picture hidden behind another layer, sound that clips, vanishes or clicks, and shots too short to see or text too quick to read. Each finding says what, where and how to fix it; `unknown` means it could not tell, so look at that frame. Use before or alongside `slates_render_timeline_frames` to verify pixel-exact pane alignment. Free. Requires layered-editing; update Slates on capability refusal.',
   input: z.object({
     projectId: z.string().uuid().optional(),
     timelineId: z.string().min(1).optional(),
     frames: z.array(z.number().int().min(0)).min(1).max(256).optional(),
     timesSec: z.array(z.number().min(0)).min(1).max(256).optional(),
     range: z.object({ from: z.number().int().min(0), to: z.number().int().min(0), step: z.number().int().min(1).optional() }).optional(),
+    checks: z.union([z.literal('all'), z.array(z.enum(TIMELINE_CHECKS)).min(1)]).optional().describe('Which faults to look for; "all" for every one.'),
+    platform: z.enum(TIMELINE_PLATFORMS).optional().describe('Where the cut will be posted, for what its own interface covers.'),
   }).strict(),
   async run(input, ctx) {
     await ctx.desktop().requireCapability('layered-editing', LAYERED_EDITING)
+    if (input.checks !== undefined) await ctx.desktop().requireCapability('timeline-checks', 'the timeline checks')
     return ok(await ctx.desktop().post('/agent/timeline/probe', input))
+  },
+}
+
+export const getPlaybackHealth: Operation<{ limit?: number }> = {
+  id: 'slates_get_playback_health',
+  billable: false,
+  description:
+    'What went wrong while the preview played in the open Slates window: dropped frames, a blank or frozen picture, slow decoding, sound drifting from the picture or dropping out, and a lost graphics card. Use it when someone says playback stutters, freezes, goes black or loses sync. It holds what happened since Slates opened, stays on this machine, and says nothing about an exported file. Writes nothing. Free.',
+  input: z.object({ limit: z.number().int().min(1).max(256).optional().describe('How many of the latest faults to list.') }).strict(),
+  async run(input, ctx) {
+    await ctx.desktop().requireCapability('playback-health', 'playback health')
+    return ok(await ctx.desktop().get('/agent/playback/health', input))
   },
 }
 
@@ -11020,6 +11108,24 @@ export const linkClips: Operation<{ projectId?: string; clipIds: string[]; link:
   async run(input, ctx) {
     await ctx.desktop().requireCapability('editor-superpowers', SUPERPOWERS)
     return ok(await ctx.desktop().post('/agent/timeline/link-clips', input))
+  },
+}
+
+export const attachClips: Operation<{ projectId: string; clipIds: string[]; parentClipId: string | null }> = {
+  id: 'slates_attach_clips',
+  billable: false,
+  description:
+    'Attach graphics, captions, lower thirds, callouts, cutaways or sound effects to the clip they belong to, such as the person talking, so each stays on its own word or moment when that clip is split, trimmed, moved, slipped, retimed or cut by transcript. Attach them before you recut a take. Pass `parentClipId: null` to let them go; they stay where they are. Undoable. Free.',
+  input: z.object({
+    projectId: z.string().uuid(),
+    clipIds: z.array(z.string().min(1)).min(1).describe('The clips to attach, or let go.'),
+    parentClipId: z.string().min(1).nullable().describe('The clip they stay with, on the same timeline; null to let them go.'),
+  }).strict(),
+  async run({ projectId, clipIds, parentClipId }, ctx) {
+    await ctx.desktop().requireCapability('clip-anchors', 'clips attached to other clips')
+    return ok(parentClipId === null
+      ? await ctx.desktop().post('/agent/timeline/detach-clips', { projectId, clipIds })
+      : await ctx.desktop().post('/agent/timeline/attach-clips', { projectId, clipIds, parentClipId }))
   },
 }
 
@@ -15154,6 +15260,8 @@ export const ALL_OPERATIONS: ReadonlyArray<Operation<unknown>> = [
   addCaptions as unknown as Operation<unknown>,
   addHtmlClip as unknown as Operation<unknown>,
   updateHtmlClip as unknown as Operation<unknown>,
+  getHtmlClipParts as unknown as Operation<unknown>,
+  patchHtmlClip as unknown as Operation<unknown>,
   checkComposition as unknown as Operation<unknown>,
   listMotionBlocks as unknown as Operation<unknown>,
   updateTimelineTrack as unknown as Operation<unknown>,
@@ -15161,9 +15269,11 @@ export const ALL_OPERATIONS: ReadonlyArray<Operation<unknown>> = [
   updateTimelineSettings as unknown as Operation<unknown>,
   exportVideo as unknown as Operation<unknown>,
   renderTimelineFrames as unknown as Operation<unknown>,
+  listBlueprints as unknown as Operation<unknown>,
   applyTimeline as unknown as Operation<unknown>,
   fitBox as unknown as Operation<unknown>,
   probeTimeline as unknown as Operation<unknown>,
+  getPlaybackHealth as unknown as Operation<unknown>,
   reloadWindow as unknown as Operation<unknown>,
   getAudioAnalysis as unknown as Operation<unknown>,
   timelineCheckpoint as unknown as Operation<unknown>,
@@ -15171,6 +15281,7 @@ export const ALL_OPERATIONS: ReadonlyArray<Operation<unknown>> = [
   timelineRestore as unknown as Operation<unknown>,
   muteClips as unknown as Operation<unknown>,
   linkClips as unknown as Operation<unknown>,
+  attachClips as unknown as Operation<unknown>,
   rippleToFrame as unknown as Operation<unknown>,
   overwriteRange as unknown as Operation<unknown>,
   placeObjectWipe as unknown as Operation<unknown>,
