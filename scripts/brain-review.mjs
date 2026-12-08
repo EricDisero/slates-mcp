@@ -107,6 +107,7 @@ export function checkCandidateApi({ api, apiHead, current }) {
     : execFileSync('npm', args, opts)
   let action = 'git worktree add --detach'
   let added = false
+  let outcome
   try {
     git(api, 'worktree', 'add', '--detach', checkout, apiHead)
     added = true
@@ -127,20 +128,20 @@ export function checkCandidateApi({ api, apiHead, current }) {
     action = 'npm run check:brain'
     npm('run', 'check:brain')
     console.log(`✓ slates-api check:brain passed at ${apiHead.slice(0, 12)}`)
-    return { servedHash }
+    outcome = { servedHash }
   } catch (error) {
     const cause = [error.stderr, error.stdout].filter(Boolean).join('\n').trim()
-    return { refusal: `slates-api ${apiHead.slice(0, 12)}: ${action} failed\n${cause || error.message}\nRun node scripts/brain-snapshot.mjs and npm run check:brain from a clean checkout of that candidate commit with its candidate pin.` }
-  } finally {
-    if (added) {
-      if (dirname(realpathSync(checkout)) !== realpathSync(scratch) ||
-          readdirSync(checkout, { recursive: true, withFileTypes: true }).some((entry) => entry.isSymbolicLink())) {
-        throw new Error(`Cannot safely remove the brain check worktree at ${checkout}; inspect its links before removing it.`)
-      }
-      git(api, 'worktree', 'remove', '--force', checkout)
-    }
-    rmSync(scratch, { recursive: true, force: true })
+    outcome = { refusal: `slates-api ${apiHead.slice(0, 12)}: ${action} failed\n${cause || error.message}\nRun node scripts/brain-snapshot.mjs and npm run check:brain from a clean checkout of that candidate commit with its candidate pin.` }
   }
+  if (added) {
+    if (dirname(realpathSync(checkout)) !== realpathSync(scratch) ||
+        readdirSync(checkout, { recursive: true, withFileTypes: true }).some((entry) => entry.isSymbolicLink())) {
+      throw new Error(`Cannot safely remove the brain check worktree at ${checkout}; inspect its links before removing it.`)
+    }
+    git(api, 'worktree', 'remove', '--force', checkout)
+  }
+  rmSync(scratch, { recursive: true, force: true })
+  return outcome
 }
 
 /** Shared preflight for a release batch, approval and the npm publish guard. */

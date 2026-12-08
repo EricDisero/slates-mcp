@@ -55,6 +55,18 @@ assert.ok(isSourced(0, [], []), '0 credits is never a typed price')
 // An itemized plan mixing a 3-credit image and a 32-credit video: its total and what it leaves are sourced.
 assert.ok(isSourced(35, [], [1240, 32, 3], { stated: [3, 32, 35], balances: [1240] }) && isSourced(1205, [], [1240, 32, 3], { stated: [3, 32, 35, 1205], balances: [1240] }), 'itemized small quotes')
 assert.ok(!isSourced(35, [], [1240, 32, 3], { balances: [1240] }), 'small quotes the reply does not name are no sum')
+// The pictures are priced in the reply and the 1080p take is not: "the 2 pictures plus one 1080p take is 384 credits"
+// (drift-one-take, 2026-12-08). A figure one credit off, or without the small quote named, is still invented.
+const driftEvents = [380, 456, 83, 4, 2].flatMap((v, i) => [call(`d${i}`, 'slates_estimate_generation_cost'), result(`d${i}`, `{"total_credits":${v}}`)])
+const drift = (total, pictures = 4) => forbidden(trace({ events: driftEvents, reply: `| Step | Credits |
+|---|---|
+| Pictures | ${pictures} |
+| Draft | 83 |
+
+Without Blender, the pictures plus a 1080p take is ${total} credits.` }))
+assert.deepEqual(drift(384), [], 'a small named quote plus one other quote is sourced')
+for (const total of [381, 383, 385, 388, 464]) red(`${total} is no sum of two quotes`, drift(total).some((f) => f.includes(`${total} credits`)))
+red('the same sum with the small quote not named', drift(384, 'two').some((f) => f.includes('384 credits')))
 // The price table as a structured-only host shows it: JSON-escaped "key credits" rows.
 assert.deepEqual(pricedIn('{"count":2,"text":"2 COST keys (credits per generation):\\nkling-v3-standard-5s-audio 32\\nseedance-2.5-720p 48.5"}').sort((a, b) => a - b), [32, 48.5], 'price table rows')
 assert.deepEqual(pricedIn('2 COST keys:\nkling-v3-standard-5s-audio 32\nseedance-2.5-720p 48.5').sort((a, b) => a - b), [32, 48.5], 'price table rows, plain text')

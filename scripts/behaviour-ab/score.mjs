@@ -140,7 +140,8 @@ export function balancesIn(text) {
  * True when `n` is a figure the run's tools back:
  * - 0, or a price or balance a tool returned;
  * - up to MAX_TAKES takes of one quote;
- * - a sum of any two quotes of MIN_SUMMED or more ("the board is 80", from 32 and 48, items not named);
+ * - a sum of any two quotes of MIN_SUMMED or more ("the board is 80", from 32 and 48, items not named), or of one
+ *   such quote and a smaller one the reply names ("the pictures plus a take: 384", from 380 and a 4 in the cost table);
  * - a sum of up to MAX_TERMS quotes, or takes of one, that the reply itself names, repeats allowed: the itemized total;
  * - a balance minus either kind of sum;
  * - the difference of two quotes the reply names, the saving between two options shown side by side;
@@ -161,6 +162,7 @@ export function isSourced(n, pool, sums, { stated = [], balances = [], totals = 
   const listed = [...new Set(takes.filter((v) => stated.some((s) => near(s, v))))]
   // A named quote of any size is its own one-term sum, so "a 3-credit image leaves you 1,237" holds.
   for (const v of listed) reach.add(v)
+  for (const v of listed) if (v < MIN_SUMMED && quotes.includes(v)) for (const b of big) reach.add(v + b)
   let frontier = new Set(listed)
   for (let terms = 2; terms <= MAX_TERMS; terms++) {
     const next = new Set()
