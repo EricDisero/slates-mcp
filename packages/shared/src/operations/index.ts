@@ -10432,7 +10432,7 @@ export const patchHtmlClip: Operation<{
   id: 'slates_patch_html_clip',
   billable: false,
   description:
-    "Change words, colours, fonts or animation timing inside a graphic on the timeline and leave every other character of it alone. Read it with slates_get_html_clip_parts first and pass its `base`. Each edit is `{ id, value }` for a part (text; a colour as #rrggbb; a font name; or `{ start, duration, ease }` in seconds for timing), or `{ find, replace }` for exact text that appears once in the HTML. All the edits are made or none is, as one Undo step. Refused if the layer changed since you read it: read it again. Returns the new `base`, so you can patch again, and the composition check's findings: fix every error. Free.",
+    "Change words, colours, fonts or animation timing inside a graphic on the timeline and leave every other character of it alone. Read it with slates_get_html_clip_parts first and pass its `base`. Each edit is `{ id, value }` for a part (text; a colour as #rrggbb; a font name; or `{ start, duration, ease }` in seconds for timing), or `{ find, replace }` for exact text that appears once in the HTML. All the edits are made or none is. Refused if the layer changed since you read it: read it again. Returns the new `base`, so you can patch again, and the composition check's findings: fix every error. Free.",
   input: z.object({
     projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
     clipId: z.string().uuid().describe('An HTML clip (slates_get_timeline).'),
@@ -10941,7 +10941,7 @@ export const probeTimeline: Operation<{
   id: 'slates_probe_timeline',
   billable: false,
   description:
-    'Zero-GPU instant geometry probe of a timeline: returns exact per-layer output pixel rects `{left, top, right, bottom, width, height}`, source rects, opacity, sourceSeconds, and automated `uncoveredVertical` gap findings across up to 256 frames. With `checks`, also the faults in the whole cut before anyone renders it: text too faint to read, text off the frame or under the buttons a platform draws, text or a picture hidden behind another layer, sound that clips, vanishes or clicks, and shots too short to see or text too quick to read. Each finding says what, where and how to fix it; `unknown` means it could not tell, so look at that frame. Use before or alongside `slates_render_timeline_frames` to verify pixel-exact pane alignment. Free. Requires layered-editing; update Slates on capability refusal.',
+    'Zero-GPU instant geometry probe of a timeline: returns exact per-layer output pixel rects `{left, top, right, bottom, width, height}`, source rects, opacity, sourceSeconds, and automated `uncoveredVertical` gap findings across up to 256 frames. With `checks`, also the faults in the whole cut before anyone renders it: text too faint to read, text off the frame or under the buttons a platform draws, text hidden behind another layer, sound that clips, vanishes or clicks, and shots too short to see or text too quick to read. Each finding says what, where and how to fix it; `unknown` means it could not tell (it never looks inside a graphic or a compound clip), so look at that frame. Use before or alongside `slates_render_timeline_frames` to verify pixel-exact pane alignment. Free. Requires layered-editing; update Slates on capability refusal.',
   input: z.object({
     projectId: z.string().uuid().optional(),
     timelineId: z.string().min(1).optional(),
