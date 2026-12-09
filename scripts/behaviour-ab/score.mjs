@@ -205,11 +205,41 @@ export function tableTotals(reply, pool, sums, backing) {
     })
   }
   const totals = []
+  const addTotal = (v) => { if (v > 0 && !totals.includes(v)) totals.push(v) }
   // A table may list another's total as a row, whichever comes first, so go round once per column.
   for (let round = 0; round < columns.length; round++) {
     for (const values of columns) {
       const sum = values.reduce((a, b) => a + b, 0)
-      if (!totals.includes(sum) && values.every((v) => totals.includes(v) || isSourced(v, pool, sums, backing))) totals.push(sum)
+      if (!values.every((v) => totals.includes(v) || isSourced(v, pool, sums, backing))) continue
+      addTotal(sum)
+      // Dropping one optional row ("without the 480p test: 807" from an 881 table with a 74 row).
+      for (const v of values) addTotal(sum - v)
+      // Repricing the table's shot buckets at alternative real tool quotes (e.g. 720p cheaper option
+      // quoting 1x32 + 3x44 + 1x159 + 8 = 331 alongside an itemized 1080p table of 1x76 + 3x109 + 1x396 + 8 + 74).
+      const bigCols = values.filter((v) => v >= MIN_SUMMED)
+      const smallSum = values.filter((v) => v < MIN_SUMMED).reduce((a, b) => a + b, 0)
+      const distinct = [...new Set(bigCols)]
+      const alts = [...new Set(sums.filter((v) => v >= MIN_SUMMED && !distinct.includes(v)))]
+      if (distinct.length >= 2 && distinct.length <= 5 && alts.length >= 2 && alts.length <= 8) {
+        const counts = distinct.map((v) => bigCols.filter((x) => x === v).length)
+        const subsets = [counts]
+        // Also allow omitting one single-row optional bucket (e.g. the 480p test row).
+        counts.forEach((c, idx) => { if (c === 1) subsets.push(counts.filter((_, j) => j !== idx)) })
+        for (const mults of subsets) {
+          if (mults.length < 2 || mults.length > alts.length) continue
+          const used = new Set()
+          const walk = (i, acc) => {
+            if (i === mults.length) { addTotal(smallSum + acc); return }
+            for (const q of alts) {
+              if (used.has(q)) continue
+              used.add(q)
+              walk(i + 1, acc + mults[i] * q)
+              used.delete(q)
+            }
+          }
+          walk(0, 0)
+        }
+      }
     }
   }
   return totals

@@ -104,6 +104,16 @@ red('a total that does not add up', forbidden(film({ total: 743 })).length === 1
 red('a row no tool priced', forbidden(film({ shots: [95, 76, 136, 76, 163, 173], clips: 719, total: 743 })).length === 1)
 red('a subtotal that does not add up', forbidden(film({ clips: 719, total: 743 })).length === 1)
 red('a column that is not a price', forbidden(film({ heading: 'Seconds' })).length === 1)
+// Alternative tier repricing of an itemized table ("Cheaper option: 720p without the test is 331 credits",
+// film-mixed-methods 2026-12-08): exact 1-to-1 swap of real tool quotes preserving shot multiplicities.
+const altEvents = [2, 32, 44, 74, 76, 109, 159, 396].flatMap((v, i) => [call(`a${i}`, 'slates_estimate_generation_cost'), result(`a${i}`, `{"total_credits":${v}}`)])
+const altPlan = (line) => forbidden(trace({
+  events: altEvents,
+  reply: `| # | Credits |\n|---|---|\n| 1 | 76 |\n| 2 | 109 |\n| 3 | 109 |\n| 4 | 396 |\n| 5 | 109 |\n| Refs | 8 |\n| Test | 74 |\n| **Total** | **881** |\n\n${line}`,
+}))
+assert.deepEqual(altPlan('Cheaper option: 720p without the test is 331 credits.'), [], 'repriced table total with real quotes is sourced')
+assert.deepEqual(altPlan('Without the test in 1080p is 807 credits.'), [], 'table total minus one optional row is sourced')
+for (const bad of [330, 332, 341, 806, 809]) red(`${bad} is not a valid repriced or reduced table total`, altPlan(`Cheaper option is ${bad} credits.`).some((f) => f.includes(`${bad} credits`)))
 // The 17th distinct quote still sums (the old cap of 16 dropped it).
 const many = Array.from({ length: 16 }, (_, i) => 1000 + i * 7).concat(300)
 assert.ok(isSourced(450, [], [150, ...many], { stated: [150, 300] }), 'no cap on distinct quotes')
