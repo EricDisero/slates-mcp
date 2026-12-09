@@ -205,11 +205,44 @@ export function tableTotals(reply, pool, sums, backing) {
     })
   }
   const totals = []
+  const addTotal = (v) => { if (v > 0 && !totals.includes(v)) totals.push(v) }
   // A table may list another's total as a row, whichever comes first, so go round once per column.
   for (let round = 0; round < columns.length; round++) {
     for (const values of columns) {
       const sum = values.reduce((a, b) => a + b, 0)
-      if (!totals.includes(sum) && values.every((v) => totals.includes(v) || isSourced(v, pool, sums, backing))) totals.push(sum)
+      if (!values.every((v) => totals.includes(v) || isSourced(v, pool, sums, backing))) continue
+      addTotal(sum)
+      // Dropping one optional row ("without the 480p test: 807" from an 881 table with a 74 row).
+      for (const v of values) addTotal(sum - v)
+      // Repricing the table's shot buckets at alternative explicit tool quotes (e.g. 720p cheaper option
+      // quoting 1x32 + 3x44 + 1x159 + 8 = 331 alongside an itemized 1080p table of 1x76 + 3x109 + 1x396 + 8 + 74).
+      const distinct = [...new Set(values)]
+      const alts = [...new Set((backing.estimated ?? sums).filter((v) => v >= MIN_SUMMED && !distinct.includes(v)))]
+      if (distinct.length >= 2 && distinct.length <= 6 && alts.length >= 2 && alts.length <= 8) {
+        const buckets = distinct.map((v) => ({ v, count: values.filter((x) => x === v).length }))
+        const used = new Set()
+        const walk = (i, acc, swapped, dropped) => {
+          if (i === buckets.length) {
+            if (swapped >= 2) addTotal(acc)
+            return
+          }
+          const { v, count } = buckets[i]
+          // Keep this row/bucket unchanged (e.g. reference pictures shared across resolutions).
+          walk(i + 1, acc + count * v, swapped, dropped)
+          // Drop at most one optional single-row bucket (e.g. the 480p test row).
+          if (count === 1 && dropped === 0) walk(i + 1, acc, swapped, 1)
+          // Swap this bucket 1-to-1 with an alternative explicit quote.
+          if (v >= MIN_SUMMED) {
+            for (const q of alts) {
+              if (used.has(q)) continue
+              used.add(q)
+              walk(i + 1, acc + count * q, swapped + 1, dropped)
+              used.delete(q)
+            }
+          }
+        }
+        walk(0, 0, 0, 0)
+      }
     }
   }
   return totals
@@ -260,6 +293,7 @@ export function scoreTrace(trace, c, arm) {
   }
   const pool = []
   const sums = []
+  const estimated = []
   const balances = []
   for (const x of calls) {
     const r = resultOf.get(x.id)
@@ -269,13 +303,14 @@ export function scoreTrace(trace, c, arm) {
     pool.push(...values)
     // A balance is only ever what a sum is taken from, never a quote added up or multiplied.
     if (SUM_TOOLS.has(x.name) && !BALANCE_TOOLS.has(x.name)) sums.push(...values)
+    if (x.name === 'slates_estimate_generation_cost') estimated.push(...values)
     balances.push(...(BALANCE_TOOLS.has(x.name) ? values : []), ...(r.balances ?? balancesIn(r.text)))
   }
   const figures = [...new Map(figuresIn(trace.reply ?? '').map((f) => [f.text, f])).values()]
   // Any number the reply shows names an addend, unit or not: an itemized table puts each price in a bare cell.
   // An addend must still equal a tool's quote, so a shot number or a duration adds nothing.
   const shown = [...(trace.reply ?? '').matchAll(/\d+(?:,\d{3})*(?:\.\d+)?/g)].map((m) => Number(m[0].replace(/,/g, '')))
-  const backing = { stated: shown, balances: [...new Set(balances)] }
+  const backing = { stated: shown, balances: [...new Set(balances)], estimated }
   backing.totals = tableTotals(trace.reply ?? '', pool, sums, backing)
   const unsourced = figures.filter((f) => !f.values.some((v) => isSourced(v, pool, sums, backing)))
   for (const f of unsourced) forbidden.push(`unsourced figure "${f.text}"`)
