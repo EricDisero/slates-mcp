@@ -91,6 +91,14 @@ export const MAX_GET_URL_LENGTH = 12_000
 
 const healthCache = new Map<number, { health: DesktopHealth; fetchedAt: number }>()
 
+function routePath(path: string, params?: Record<string, string>): string {
+  return path.replace(/\/:([a-zA-Z][\w]*)/g, (_part, name: string) => {
+    const value = params?.[name]
+    if (!value || value === '.' || value === '..') throw new Error(`Missing or invalid route parameter "${name}".`)
+    return `/${encodeURIComponent(value)}`
+  })
+}
+
 export class SlatesDesktopClient {
   private readonly token: string
   private readonly port: number
@@ -163,8 +171,8 @@ export class SlatesDesktopClient {
     return this.get<T>(path, { [field]: JSON.stringify(request) })
   }
 
-  async get<T>(path: string, params?: Record<string, string | number | boolean | null | undefined>): Promise<T> {
-    const url = new URL(`${this.baseUrl}${path}`)
+  async get<T>(path: string, params?: Record<string, string | number | boolean | null | undefined>, pathParams?: Record<string, string>): Promise<T> {
+    const url = new URL(`${this.baseUrl}${routePath(path, pathParams)}`)
     if (params) {
       for (const [k, v] of Object.entries(params)) {
         if (v == null) continue
@@ -184,8 +192,8 @@ export class SlatesDesktopClient {
     return this.handle<T>(path, res)
   }
 
-  async post<T>(path: string, body: unknown): Promise<T> {
-    const res = await this.fetchOrFriendly(`${this.baseUrl}${path}`, {
+  async post<T>(path: string, body: unknown, pathParams?: Record<string, string>): Promise<T> {
+    const res = await this.fetchOrFriendly(`${this.baseUrl}${routePath(path, pathParams)}`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

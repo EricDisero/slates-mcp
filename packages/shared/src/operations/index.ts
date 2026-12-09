@@ -638,32 +638,58 @@ function backgroundSubmitted(
 
 // ── Workspace + identity ────────────────────────────────────────
 
+interface ActiveDirectorPack {
+  id: string
+  title: string
+  activationDirective: string | null
+  guides: string[]
+  brief: Record<string, string> | null
+}
+
+interface WorkspaceProjects {
+  projects: Array<Record<string, unknown>>
+  activeProjectId?: string | null
+  activeProject?: unknown
+  activePack?: ActiveDirectorPack | null
+}
+
+async function activePackContext(activePack: ActiveDirectorPack | null | undefined, ctx: OperationContext) {
+  if (activePack?.guides.length && ctx.cloud && !servedBrain().entitledPacks?.includes(activePack.id)) {
+    // A long-running external server can be holding the brain from before this pack was installed.
+    await refreshServedBrain(ctx.cloud, { force: true })
+  }
+  return activePack ? { _activePack: activePack } : {}
+}
+
 export const getWorkspaceState: Operation<{ projectId?: string; limit?: number }> = {
   id: 'slates_get_workspace_state',
   description:
-    'Snapshot of the user\'s Slates workspace: the project list (most recent first) plus the active project in full when you name one. It also returns generationDefaults (the default image and video model and image settings) for when the user states no preference.',
+    'Read the workspace, including the active project, its Director Pack when set, the projects in recent order, and generation defaults.',
   input: z.object({
     projectId: z.string().optional(),
     limit: z.number().int().min(1).max(200).optional().describe('How many projects to list, newest first. Default 40.'),
   }),
   async run(input, ctx) {
     const desktop = ctx.desktop()
-    const { projects } = await desktop.get<{ projects: unknown[] }>('/agent/projects')
+    const hasPacks = await desktop.hasCapability('director-packs')
+    const workspace = hasPacks
+      ? await desktop.get<WorkspaceProjects>('/agent/workspace', { projectId: input.projectId })
+      : await desktop.get<WorkspaceProjects>('/agent/projects')
     // 🚨 COMPACT ROWS, AND A CAP. This returned every project's FULL row — fine
     // at fourteen projects and unbounded by construction, on the one op the
     // doctrine tells the agent to call first in every session. The fields kept
     // are the ones a routing decision actually uses; the full row is one
     // slates_get_project away.
     const limit = input.limit ?? 40
-    const rows = (projects ?? []) as Array<Record<string, unknown>>
+    const rows = workspace.projects ?? []
     const compact = rows.slice(0, limit).map((p) => ({
       id: p.id,
       name: p.name,
       asset_count: p.assetCount ?? p.asset_count ?? undefined,
       updated_at: p.updatedAt ?? p.updated_at ?? undefined,
     }))
-    let activeProject: unknown = undefined
-    if (input.projectId) {
+    let activeProject = workspace.activeProject
+    if (!hasPacks && input.projectId) {
       const r = await desktop.get<{ project: unknown }>('/agent/projects/get', { id: input.projectId })
       activeProject = r.project
     }
@@ -674,6 +700,8 @@ export const getWorkspaceState: Operation<{ projectId?: string; limit?: number }
         ? { truncated: `${rows.length - compact.length} more — raise limit or call slates_list_projects.` }
         : {}),
       activeProject,
+      ...(hasPacks ? { activeProjectId: workspace.activeProjectId } : {}),
+      ...await activePackContext(workspace.activePack, ctx),
       generationDefaults: {
         imageModel: defaultModelFor('image'),
         imageResolution: defaultImageResolutionFor(defaultModelFor('image')),
@@ -2799,8 +2827,62 @@ export const getProject: Operation<{ id: string }> = {
   description: 'Get a Slates project by id.',
   input: z.object({ id: z.string().uuid() }),
   async run(input, ctx) {
-    const r = await ctx.desktop().get<{ project: unknown }>('/agent/projects/get', { id: input.id })
-    return ok(r)
+    const desktop = ctx.desktop()
+    type Result = { project: unknown; activePack?: ActiveDirectorPack | null }
+    const { project, activePack } = await desktop.hasCapability('director-packs')
+      ? await desktop.get<Result>('/agent/projects/:projectId', undefined, { projectId: input.id })
+      : await desktop.get<Result>('/agent/projects/get', { id: input.id })
+    return ok({ project, ...await activePackContext(activePack, ctx) })
+  },
+}
+
+// Mirror the controlled facets in slates-api/src/lib/packs/taxonomy.ts.
+const packSlug = z.string().max(100).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
+const packFilters = z.object({
+  craft: z.enum(['code-motion', 'generative-video', 'generative-image', 'editing-cuts', 'captions-type', 'blocking-3d', 'audio-sfx', 'ad-playbook']).optional(),
+  useCase: z.enum(['product-ads', 'ugc-talking-head', 'saas-launch', 'cinema-film', 'social-reels', 'explainers', 'brand-logo', 'music-visuals']).optional(),
+  vibe: z.enum(['cinematic', 'raw-handheld', 'minimal', 'editorial', 'kinetic', 'tactile-3d', 'liquid-glass', 'print-riso', 'hud-tech', 'high-energy']).optional(),
+  aspect: z.enum(['9:16', '16:9', '1:1', '4:5']).optional(),
+  credits: z.enum(['zero', 'low', 'ai-gen']).optional(),
+  input: z.enum(['idea', 'product-photo', 'your-footage', 'script']).optional(),
+  q: z.string().max(200).optional(),
+  owned: z.boolean().optional().describe('True shows packs on the signed-in account.'),
+}).strict()
+
+export const listPacks: Operation<z.infer<typeof packFilters>> = {
+  id: 'slates_list_packs',
+  description: 'Browse Director Packs by creative craft, use case, vibe, aspect ratio, credit use, or required input. Returns pack summaries, ownership and Complete Collection upgrade information.',
+  input: packFilters,
+  async run(input, ctx) {
+    const desktop = ctx.desktop()
+    await desktop.requireCapability('director-packs', 'browsing Director Packs')
+    return ok(await desktop.get('/agent/packs', input))
+  },
+}
+
+export const getPack: Operation<{ slug: string }> = {
+  id: 'slates_get_pack',
+  description: 'Inspect a Director Pack by slug, including facets, contents, demos and quick brief. Packs on the signed-in account include their activation directive and guide names.',
+  input: z.object({ slug: packSlug }).strict(),
+  async run(input, ctx) {
+    const desktop = ctx.desktop()
+    await desktop.requireCapability('director-packs', 'reading a Director Pack')
+    return ok(await desktop.get('/agent/packs/:slug', undefined, { slug: input.slug }))
+  },
+}
+
+export const setProjectPack: Operation<{ projectId: string; packId: string | null; brief?: Record<string, string> | null }> = {
+  id: 'slates_set_project_pack',
+  description: 'Set the active Director Pack on a project when the user asks to use it. Requires a pack the account owns. Add optional quick-brief answers by field key, or pass null as packId to clear the selection. This does not buy a pack or generate media.',
+  input: z.object({
+    projectId: z.string().uuid(),
+    packId: packSlug.nullable(),
+    brief: z.record(z.string()).nullable().optional(),
+  }).strict(),
+  async run({ projectId, packId, brief }, ctx) {
+    const desktop = ctx.desktop()
+    await desktop.requireCapability('director-packs', 'setting the project’s Director Pack')
+    return ok(await desktop.post('/agent/projects/:projectId/pack', { packId, brief }, { projectId }))
   },
 }
 
@@ -15446,6 +15528,9 @@ export const ALL_OPERATIONS: ReadonlyArray<Operation<unknown>> = [
   listProjects as unknown as Operation<unknown>,
   createProject as unknown as Operation<unknown>,
   getProject as unknown as Operation<unknown>,
+  listPacks as unknown as Operation<unknown>,
+  getPack as unknown as Operation<unknown>,
+  setProjectPack as unknown as Operation<unknown>,
   listAssets as unknown as Operation<unknown>,
   getAssetImage as unknown as Operation<unknown>,
   getAssetsBatch as unknown as Operation<unknown>,

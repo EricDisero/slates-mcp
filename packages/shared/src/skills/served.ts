@@ -20,6 +20,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { AGENT_DIR, readConnection, tokenHash } from '../auth.js'
+import type { BrainBundleResponse, BrainIndexResponse } from '../clients/cloud.js'
 import { SKILLS } from './content.js'
 
 export interface LockedGuide {
@@ -43,6 +44,8 @@ export interface ServedBrain {
   source: 'dir' | 'server' | 'cache' | 'none'
   /** The account it was served to (slates-api user id); null from a folder or with nothing. */
   account?: string | null
+  /** Director Pack ids included in this account's bundle. */
+  entitledPacks?: readonly string[]
   /** Why the last refresh did not reach the server, for the guide op to say. */
   problem?: string
 }
@@ -79,7 +82,7 @@ function fromCache(): CachedBrain | null {
   try {
     const c = JSON.parse(readFileSync(BRAIN_CACHE, 'utf8')) as Partial<CachedBrain>
     if (typeof c.version !== 'string' || !c.files || typeof c.files !== 'object') return null
-    return { version: c.version, tiers: c.tiers ?? [], files: c.files, locked: c.locked ?? [], source: 'cache', account: c.account ?? null, token: c.token ?? null }
+    return { version: c.version, tiers: c.tiers ?? [], files: c.files, locked: c.locked ?? [], source: 'cache', account: c.account ?? null, entitledPacks: c.entitledPacks, token: c.token ?? null }
   } catch {
     return null
   }
@@ -156,7 +159,12 @@ function writeCache(key: string | null): void {
 export function refreshServedBrain(cloud: () => CloudGet, { force = false } = {}): Promise<ServedBrain> {
   if (state.source === 'dir') return Promise.resolve(state)
   if (!force && Date.now() - checkedAt < REFRESH_EVERY_MS) return Promise.resolve(state)
-  if (inflight) return inflight
+  if (inflight) {
+    if (!force) return inflight
+    const queuedAt = generation
+    // An install or purchase can complete while an earlier request is reading the old bundle.
+    return inflight.then(() => queuedAt === generation ? refreshServedBrain(cloud, { force }) : state)
+  }
   const started = generation
   const stale = () => started !== generation
   const run: Promise<ServedBrain> = (async () => {
@@ -168,16 +176,18 @@ export function refreshServedBrain(cloud: () => CloudGet, { force = false } = {}
     try {
       const client = cloud()
       key = client.credentialKey ?? cliKey()
-      const index = await timeout(client.get<{ version: string; tiers: string[]; account?: string | null }>('/brain'))
+      const index = await timeout(client.get<BrainIndexResponse>('/brain'))
       if (stale()) return state
-      const same = (b: ServedBrain) => index.version === b.version && index.tiers.join() === b.tiers.join() && (index.account ?? null) === (b.account ?? null)
+      const same = (b: ServedBrain) => index.version === b.version && index.tiers.join() === b.tiers.join() &&
+        (index.account ?? null) === (b.account ?? null) &&
+        (index.entitledPacks === undefined || index.entitledPacks.join() === b.entitledPacks?.join())
       if (held && same(held)) state = { ...held, source: 'server' }
       held = null
-      if (!same(state)) {
-        const bundle = await timeout(client.get<{ version: string; tiers: string[]; account?: string | null; files: Record<string, string>; locked: LockedGuide[] }>('/brain/bundle'))
+      if (force || !same(state)) {
+        const bundle = await timeout(client.get<BrainBundleResponse>('/brain/bundle'))
         if (stale()) return state
         if (!bundle?.files || typeof bundle.files !== 'object') throw new Error('the brain bundle was malformed')
-        state = { version: bundle.version, tiers: bundle.tiers, files: bundle.files, locked: bundle.locked ?? [], source: 'server', account: bundle.account ?? null }
+        state = { version: bundle.version, tiers: bundle.tiers, files: bundle.files, locked: bundle.locked ?? [], source: 'server', account: bundle.account ?? null, entitledPacks: bundle.entitledPacks }
         writeCache(key)
       } else {
         state = { ...state, source: 'server', problem: undefined }

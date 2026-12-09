@@ -1,7 +1,20 @@
 import { requireCloudToken, tokenHash } from '../auth.js'
 
 import { SLATES_API_URL } from '../api-url.js'
+import type { LockedGuide } from '../skills/served.js'
 const FALLBACK_CLOUD_BASE_URL = SLATES_API_URL
+
+export interface BrainIndexResponse {
+  version: string
+  tiers: string[]
+  account?: string | null
+  entitledPacks?: string[]
+}
+
+export interface BrainBundleResponse extends BrainIndexResponse {
+  files: Record<string, string>
+  locked?: LockedGuide[]
+}
 
 // The slates_sk_ bearer is attached to every cloud request, and an env block in a
 // plugin or project config can reach this process. So SLATES_CLOUD_BASE_URL may
