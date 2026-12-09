@@ -73,6 +73,8 @@ export const ANALYTICS_EVENTS: readonly AnalyticsEvent[] = [
   { name: 'mega_credits_purchased', senders: API, kind: 'purchase', what: 'The mega credit pack upsell' },
   { name: 'credit_boost_purchased', senders: API, kind: 'purchase', what: 'The credit boost upsell' },
   { name: 'credits_purchased', senders: API, kind: 'purchase', what: 'A credit pack bought on its own' },
+  { name: 'director_pack_purchased', senders: API, kind: 'purchase', what: 'A Director Pack bought on its own' },
+  { name: 'director_pack_bundle_purchased', senders: API, kind: 'purchase', what: 'A Complete Director Packs purchase' },
   { name: 'vault_purchased', senders: API, kind: 'purchase', what: 'The legacy vault SKU (unrouted since 2026-07-09)' },
 
   // ── Funnel ──
