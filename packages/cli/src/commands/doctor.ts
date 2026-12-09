@@ -174,6 +174,7 @@ const REQUIRED_CAPABILITIES: Array<[token: string, what: string, fallback?: stri
   ['clip-anchors', 'clips attached to other clips'],
   ['layered-editing', 'atomic layered timeline apply, exact output-space box placement, and geometry probing'],
   ['retiming-and-headless', 'smooth slow motion, and exports that leave the window alone'],
+  ['frame-repair', 'scanning for and repairing dropped or frozen frames'],
   ['editor-superpowers', 'WYSIWYG frame capture, audio event analysis, timeline checkpoints, editing parity and post-export verification'],
 ]
 

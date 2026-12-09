@@ -57,6 +57,7 @@ const QUESTIONS = [
   ['line up two cameras by sound', ['Timeline: Sync audio']],
   ['where is the gain reduction meter', ['Timeline: compressor, de-esser and limiter pictures']],
   ['my slow motion is choppy', ['Timeline: Smooth slow-mo']],
+  ['how do I fix dropped or frozen frames in a video?', ['Dropped-frame repair']],
   ['export without moving the window', ['Timeline: export in the background']],
   ['can I export ProRes camera footage', ['Timeline: export in the background']],
   ['add a compressor to a voice', ['Timeline: compressor, limiter']],

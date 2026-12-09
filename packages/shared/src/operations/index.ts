@@ -12001,6 +12001,47 @@ export const setOpticalFlow: Operation<{
   },
 }
 
+// ── Dropped-frame repair (routes-frame-repair.ts) ─
+
+const frameRepairAssetInput = {
+  projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
+  assetId: z.string().min(1).describe('A video asset code (VID-V3) or ID.'),
+}
+
+export const scanDroppedFrames: Operation<{ projectId?: string; assetId: string; force?: boolean }> = {
+  id: 'slates_scan_dropped_frames',
+  billable: false,
+  description: 'Scan a video for dropped or frozen frames and save the scan on the asset. Returns gaps, times, and a motion trace, or the reason the video format is unsupported. Free and local. Requires frame-repair.',
+  input: z.object({
+    ...frameRepairAssetInput,
+    force: z.boolean().optional().describe('Scan again instead of reusing the stored result.'),
+  }).strict(),
+  async run(input, ctx) {
+    const desktop = ctx.desktop()
+    await desktop.requireCapability('frame-repair', 'dropped-frame repair')
+    const assetId = (await resolveAssetRefs(ctx, input.projectId, [input.assetId])).id(input.assetId)
+    const scan = await desktop.post<{ unsupportedReason?: string }>('/agent/assets/scan-dropped-frames', { ...input, assetId })
+    return ok(scan, scan.unsupportedReason)
+  },
+}
+
+export const repairDroppedFrames: Operation<{ projectId?: string; assetId: string; timelineId?: string; clipId?: string }> = {
+  id: 'slates_repair_dropped_frames',
+  billable: false,
+  description: 'Fill dropped or frozen frames and save a repaired video in Media. The original stays intact. With clipId, replace that clip’s source with the repaired copy and check timeline.replaced in the result. Free and local. Requires frame-repair.',
+  input: z.object({
+    ...frameRepairAssetInput,
+    timelineId: z.string().min(1).optional().describe('With clipId, defaults to the clip’s own timeline.'),
+    clipId: z.string().min(1).optional().describe('An unlocked timeline clip using this video.'),
+  }).strict(),
+  async run(input, ctx) {
+    const desktop = ctx.desktop()
+    await desktop.requireCapability('frame-repair', 'dropped-frame repair')
+    const assetId = (await resolveAssetRefs(ctx, input.projectId, [input.assetId])).id(input.assetId)
+    return ok(await desktop.post('/agent/assets/repair-dropped-frames', { ...input, assetId }))
+  },
+}
+
 // ── CRUD completion (agent API v1 routes — no capability check) ─
 
 export const updateProject: Operation<{ id: string; name?: string; description?: string }> = {
@@ -15683,6 +15724,8 @@ export const ALL_OPERATIONS: ReadonlyArray<Operation<unknown>> = [
   autoCalibrateEffect as unknown as Operation<unknown>,
   syncAudioWaveform as unknown as Operation<unknown>,
   setOpticalFlow as unknown as Operation<unknown>,
+  scanDroppedFrames as unknown as Operation<unknown>,
+  repairDroppedFrames as unknown as Operation<unknown>,
   exportTimelineXml as unknown as Operation<unknown>,
   revealFile as unknown as Operation<unknown>,
   updateProject as unknown as Operation<unknown>,

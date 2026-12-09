@@ -307,6 +307,8 @@ export const OPERATION_GROUPS: Record<OperationGroup, readonly string[]> = {
     'slates_auto_calibrate_effect',
     'slates_sync_audio_waveform',
     'slates_set_optical_flow',
+    'slates_scan_dropped_frames',
+    'slates_repair_dropped_frames',
   ],
   // Rename, delete, reorder. The 63-op CRUD tail the review measured at 39.5 KB.
   admin: [
