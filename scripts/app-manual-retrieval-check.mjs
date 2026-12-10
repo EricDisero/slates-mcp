@@ -99,6 +99,7 @@ const QUESTIONS = [
   ['does the studio agent cost credits', ['credits and cost']],
   ['can the studio agent think on my claude plan', ['where it thinks']],
   ['how do I use Blender with Slates for a camera move', ['Blender previs']],
+  ['block out a shot in 3D with stand-ins and bake a blocking clip', ['3D previs']],
   ['use codex with my chatgpt plan for the studio agent', ['where it thinks']],
   ['how do I connect a plan and install Codex for the Director', ['Director: Connect a plan']],
   ['stop the agent while it is running', ['stop or cancel a run']],

@@ -57,6 +57,7 @@ const READ_ONLY_PREFIXES = [
   'slates_blender_scene',
   'slates_blender_docs',
   'slates_blender_search_docs',
+  'slates_previs_get',
   // Runs HyperFrames' check on a composition and writes nothing; it POSTs because the document is the payload.
   'slates_check_composition',
   'slates_quote_cut_drafts',
@@ -348,6 +349,13 @@ export const OPERATION_GROUPS: Record<OperationGroup, readonly string[]> = {
     'slates_list_winning_ad_niches',
     'slates_break_down_winning_ad',
   ],
+  // Built-in 3D previs: blocking scenes, surgical edits and the baked reference clip.
+  previs: [
+    'slates_previs_create',
+    'slates_previs_get',
+    'slates_previs_patch',
+    'slates_previs_bake',
+  ],
   // A third transport nobody without Blender installed can reach.
   blender: [
     'slates_blender_status',
@@ -388,6 +396,7 @@ export const GROUP_SUMMARY: Record<OperationGroup, string> = {
   timeline: 'named cuts and exporting several at once, what made an exported ad (its recipe ID); the timeline (tracks, clips, markers, settings), text, picture and HTML motion layers, captions, video export and FCP7 XML export for DaVinci Resolve or Premiere, clip trimming',
   ads: 'ad accounts, Google Ads Editor CSV export, split tests and winning ads',
   admin: 'rename / delete / reorder for projects, characters, locations, looks, boards, scenes and frames; shot duplicate, split and merge; spend limits',
+  previs: 'built-in 3D previs: blocking scenes with colour-coded proxies and camera setups, surgical edits, the baked reference clip',
   blender: 'the Blender previs bridge — scene inspection, bpy execution, API docs, grey-box render',
 }
 

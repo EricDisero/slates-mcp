@@ -175,6 +175,7 @@ const REQUIRED_CAPABILITIES: Array<[token: string, what: string, fallback?: stri
   ['layered-editing', 'atomic layered timeline apply, exact output-space box placement, and geometry probing'],
   ['retiming-and-headless', 'smooth slow motion, and exports that leave the window alone'],
   ['frame-repair', 'scanning for and repairing dropped or frozen frames'],
+  ['previs-3d', 'built-in 3D previs scenes and their baked blocking clips'],
   ['editor-superpowers', 'WYSIWYG frame capture, audio event analysis, timeline checkpoints, editing parity and post-export verification'],
 ]
 

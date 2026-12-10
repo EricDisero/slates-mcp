@@ -319,7 +319,7 @@ export interface OperationAnnotations {
 }
 
 export type OperationTier = 'core' | 'extended'
-export type OperationGroup = 'script' | 'library' | 'timeline' | 'admin' | 'blender' | 'ads'
+export type OperationGroup = 'script' | 'library' | 'timeline' | 'admin' | 'previs' | 'blender' | 'ads'
 
 // ── Helpers ─────────────────────────────────────────────────────
 
@@ -12042,6 +12042,162 @@ export const repairDroppedFrames: Operation<{ projectId?: string; assetId: strin
   },
 }
 
+// ── Built-in 3D previs (slate routes-previs.ts) ─
+// A previs scene is a PRV- gallery row backed by a structured scene: grey set, colour-coded proxies, and one
+// camera setup per shot. The bake is an ordinary VID- asset for slates_generate_video's videoReferenceAssetIds.
+
+const PREVIS_3D = 'built-in 3D previs'
+const previsVec3 = z.tuple([z.number(), z.number(), z.number()])
+const previsPose = z.object({
+  pos: previsVec3.describe('Camera position, metres (y up).'),
+  lookAt: previsVec3.optional().describe('Aim point; default [0, 0.9, 0].'),
+  followActorId: z.string().optional().describe('Aim at this actor instead of lookAt.'),
+})
+const previsKeyframe = z.object({
+  t: z.number().min(0).describe('Seconds.'),
+  pos: previsVec3.describe('Ground position, metres.'),
+  rotY: z.number().describe('Facing, radians; 0 faces +z.'),
+  scale: z.number().positive().optional(),
+})
+const previsActor = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  color: z.string().min(1).describe('red, blue, green, orange, purple or lime (or a hex). One colour per subject.'),
+  silhouette: z.enum(['humanoid', 'car', 'box', 'prop']),
+  facingMarker: z.boolean().optional().describe('A light bar on the front; default true.'),
+  mention: z.string().optional().describe('The cast @mention this proxy stands for, e.g. "@Hero"; the legend reads RED = @Hero.'),
+  keyframes: z.array(previsKeyframe).min(1),
+})
+const previsBlock = z.object({
+  id: z.string().min(1), name: z.string().min(1),
+  size: previsVec3.describe('Width, height, depth in metres.'), pos: previsVec3.describe('Centre.'), rotY: z.number(),
+})
+const previsShot = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  startSec: z.number().min(0),
+  endSec: z.number().positive().describe('Shots never overlap; the next shot starting is a hard cut.'),
+  lensMm: z.number().min(14).max(200).optional().describe('Default 35.'),
+  easing: z.enum(['linear', 'easeIn', 'easeOut', 'easeInOut']).optional(),
+  handheld: z.number().min(0).max(1).optional().describe('Deterministic handheld sway, 0 to 1.'),
+  boardShotId: z.string().optional().describe('The board Shot this setup previews.'),
+  cameraStart: previsPose,
+  cameraEnd: previsPose,
+})
+const previsScene = z.object({
+  version: z.literal(1),
+  format: z.object({
+    fps: z.number().min(12).max(60).optional().describe('Default 24.'),
+    aspect: z.enum(['16:9', '9:16', '1:1', '4:5']),
+    durationSec: z.number().positive(),
+  }),
+  set: z.object({
+    ground: z.enum(['checker', 'grey']).describe('checker reads speed and distance; grey is a plain floor.'),
+    tileMeters: z.number().positive().optional(),
+    blocks: z.array(previsBlock).describe('Grey boxes for walls, doors, counters, cover.'),
+  }),
+  actors: z.array(previsActor),
+  shots: z.array(previsShot),
+})
+const previsTarget = {
+  projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
+  previsId: z.string().min(1).optional().describe('The scene id, its PRV- code or its gallery asset id.'),
+  code: z.string().min(1).optional().describe('Alias of previsId for a PRV- code.'),
+}
+const previsPatchInput = z.object({
+  format: previsScene.shape.format.partial().optional(),
+  set: previsScene.shape.set.omit({ blocks: true }).partial().optional(),
+  upsertBlocks: z.array(previsBlock.partial().extend({ id: z.string().min(1) })).optional(),
+  removeBlockIds: z.array(z.string()).optional(),
+  upsertActors: z.array(previsActor.omit({ keyframes: true, mention: true }).partial().extend({
+    id: z.string().min(1), keyframes: z.array(previsKeyframe).optional(), mention: z.string().nullable().optional(),
+  })).optional(),
+  removeActorIds: z.array(z.string()).optional(),
+  upsertActorKeyframes: z.array(previsKeyframe.partial().extend({ actorId: z.string().min(1), t: z.number().min(0) })).optional()
+    .describe('Adds or changes one key by its time.'),
+  removeActorKeyframes: z.array(z.object({ actorId: z.string().min(1), t: z.number().min(0) })).optional(),
+  upsertShots: z.array(previsShot.omit({ cameraStart: true, cameraEnd: true, boardShotId: true }).partial().extend({
+    id: z.string().min(1),
+    boardShotId: z.string().nullable().optional(),
+    cameraStart: previsPose.partial().extend({ lookAt: previsVec3.nullable().optional(), followActorId: z.string().nullable().optional() }).optional(),
+    cameraEnd: previsPose.partial().extend({ lookAt: previsVec3.nullable().optional(), followActorId: z.string().nullable().optional() }).optional(),
+  })).optional().describe('Changes only the fields named; null clears an optional field.'),
+  removeShotIds: z.array(z.string()).optional(),
+  shotOrder: z.array(z.string()).optional().describe('Every shot id in a new order; the time slots stay put.'),
+})
+
+type PrevisRecordOut = Record<string, unknown> & { scene?: unknown; scenes?: Record<string, unknown>[] }
+const previsSummary = ({ scene: _scene, humanPaths: _paths, ...rest }: Record<string, unknown>) => rest
+
+function previsRef(input: { previsId?: string; code?: string }): string {
+  const ref = input.previsId ?? input.code
+  if (!ref) throw new Error('Pass previsId (or code): list the project’s scenes with slates_previs_get.')
+  return ref
+}
+
+export const previsCreate: Operation<{ projectId?: string; name?: string; scene?: unknown }> = {
+  id: 'slates_previs_create',
+  billable: false,
+  description:
+    'Create a 3D previs scene (a PRV- gallery item): a neutral grey set, colour-coded proxy actors with facing markers, and one camera setup per shot, for blocking camera paths, reveals, entrances and multi-cut timing before generating. Omit scene for a starter scene to edit. Returns id, assetId, code, name, revision, cutSeconds, colorLegend and scene. Then slates_previs_patch to adjust and slates_previs_bake for the reference clip. Free and local. Requires previs-3d.',
+  input: z.object({
+    projectId: previsTarget.projectId,
+    name: z.string().min(1).optional().describe('Default "Untitled Previs".'),
+    scene: previsScene.optional(),
+  }).strict(),
+  async run(input, ctx) {
+    await ctx.desktop().requireCapability('previs-3d', PREVIS_3D)
+    const r = await ctx.desktop().post<Record<string, unknown>>('/agent/previs/create', input)
+    const { id, assetId, code, name, revision, cutSeconds, colorLegend, scene } = r
+    return ok({ id, assetId, code, name, revision, cutSeconds, colorLegend, scene })
+  },
+}
+
+export const previsGet: Operation<{ projectId?: string; previsId?: string; code?: string }> = {
+  id: 'slates_previs_get',
+  billable: false,
+  description:
+    "List a project's 3D previs scenes, or read one by previsId or PRV- code: scene, cutSeconds, colorLegend (legendLine reads RED = @Hero), humanPaths and humanEdits (what the person changed by hand since your last edit), lastBakedAssetId and bakedRevision (the bake is stale when it is below revision). Read before patching. Free. Requires previs-3d.",
+  input: z.object(previsTarget).strict(),
+  async run(input, ctx) {
+    await ctx.desktop().requireCapability('previs-3d', PREVIS_3D)
+    const id = input.previsId ?? input.code
+    const r = await ctx.desktop().get<PrevisRecordOut>('/agent/previs', { projectId: input.projectId, previsId: id })
+    return ok(r.scenes ? { scenes: r.scenes.map(previsSummary) } : r)
+  },
+}
+
+export const previsPatch: Operation<{ projectId?: string; previsId?: string; code?: string; name?: string; patch: unknown; overrideHuman?: string[] }> = {
+  id: 'slates_previs_patch',
+  billable: false,
+  description:
+    "Change a 3D previs scene surgically: shots, actors and their keys, set blocks or format, naming only what changes. Paths the person edited by hand (humanPaths, e.g. shot:push.lensMm, actor:hero.pos) stay as they left them and come back in kept; name one in overrideHuman only when they asked you to change it. Returns the scene, kept, changedShotIds, cutSeconds and colorLegend. Rebake afterwards. Free. Requires previs-3d.",
+  input: z.object({
+    ...previsTarget,
+    name: z.string().min(1).optional(),
+    patch: previsPatchInput,
+    overrideHuman: z.array(z.string()).optional().describe('Human-edited paths (or a whole object, shot:<id>) this patch may change.'),
+  }).strict(),
+  async run(input, ctx) {
+    await ctx.desktop().requireCapability('previs-3d', PREVIS_3D)
+    const r = await ctx.desktop().post<Record<string, unknown>>('/agent/previs/patch', { ...input, previsId: previsRef(input), code: undefined })
+    const { id, code, revision, scene, kept, changedShotIds, cutSeconds, colorLegend, humanEdits } = r
+    return ok({ id, code, revision, scene, kept, changedShotIds, cutSeconds, colorLegend, humanEdits })
+  },
+}
+
+export const previsBake: Operation<{ projectId?: string; previsId?: string; code?: string }> = {
+  id: 'slates_previs_bake',
+  billable: false,
+  description:
+    "Bake a 3D previs scene into a deterministic MP4 blocking clip saved as a project VID- video asset, the same frames every time. Pass the returned assetId in slates_generate_video's videoReferenceAssetIds, durationSec as the reference length, cutSeconds for the cut timing and colorLegend lines to bind each colour to its @mention. Returns previsId, code, assetId, assetCode, filePath, durationSec, width, height, cutSeconds and colorLegend. Free and local; seconds to a minute. Requires previs-3d.",
+  input: z.object(previsTarget).strict(),
+  async run(input, ctx) {
+    await ctx.desktop().requireCapability('previs-3d', PREVIS_3D)
+    return ok(await ctx.desktop().post('/agent/previs/bake', { projectId: input.projectId, previsId: previsRef(input) }))
+  },
+}
+
 // ── CRUD completion (agent API v1 routes — no capability check) ─
 
 export const updateProject: Operation<{ id: string; name?: string; description?: string }> = {
@@ -15726,6 +15882,10 @@ export const ALL_OPERATIONS: ReadonlyArray<Operation<unknown>> = [
   setOpticalFlow as unknown as Operation<unknown>,
   scanDroppedFrames as unknown as Operation<unknown>,
   repairDroppedFrames as unknown as Operation<unknown>,
+  previsCreate as unknown as Operation<unknown>,
+  previsGet as unknown as Operation<unknown>,
+  previsPatch as unknown as Operation<unknown>,
+  previsBake as unknown as Operation<unknown>,
   exportTimelineXml as unknown as Operation<unknown>,
   revealFile as unknown as Operation<unknown>,
   updateProject as unknown as Operation<unknown>,
