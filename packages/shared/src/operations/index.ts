@@ -2555,7 +2555,9 @@ export const estimateGenerationCost: Operation<{
     }
     if (input.batch) assertBatch(resolveVideoModel(input.model)?.model)
     const registry = await ctx.cloud().get<ModelRegistryResponse>('/api/agent/models')
-    const byKey = new Map(registry.models.filter((m) => !retiredModelOfKey(m.model)).map((m) => [m.model, creditCost(m)]))
+    const liveModels = registry.models.filter((m) => !retiredModelOfKey(m.model))
+    const byKey = new Map(liveModels.map((m) => [m.model, creditCost(m)]))
+    const byListKey = new Map(liveModels.map((m) => [m.model, listCredits(m)]))
 
     // 1) exact registry cost key
     let key: string | null = !input.seedanceDraft && !input.batch && byKey.has(input.model) ? input.model : null
@@ -2729,16 +2731,20 @@ export const estimateGenerationCost: Operation<{
         }
         const blocks = Math.max(1, toolBlocks(secs))
         key = toolBlockKey(stem, blocks)
-        await loadDynamicPrice(ctx, byKey, key)
+        await loadDynamicPrice(ctx, byKey, key, byListKey)
         if (!byKey.has(key)) {
-          const oneBlock = byKey.get(toolBlockKey(stem, 1))
+          const oneBlockKey = toolBlockKey(stem, 1)
+          const oneBlock = byKey.get(oneBlockKey)
           if (oneBlock != null) byKey.set(key, oneBlock * blocks)
+          const oneBlockList = byListKey.get(oneBlockKey)
+          if (oneBlockList != null) byListKey.set(key, oneBlockList * blocks)
         }
       }
     }
 
-    await loadDynamicPrice(ctx, byKey, key)
+    await loadDynamicPrice(ctx, byKey, key, byListKey)
     const perCredits = key != null ? byKey.get(key) : undefined
+    const perListCredits = key != null ? (byListKey.get(key) ?? perCredits) : undefined
     if (key != null && perCredits == null && key !== input.model) {
       // The model is known and these parameters built a key the price list lacks: name the key, not the model.
       throw new Error(
@@ -2754,7 +2760,9 @@ export const estimateGenerationCost: Operation<{
       )
     }
     const qty = input.quantity ?? 1
+    const perList = perListCredits ?? perCredits
     const totalCredits = perCredits * qty
+    const totalListCredits = perList * qty
     // 🚨 THE CRAFT CARD RIDES THIS RESULT. Measured 2026-08-30: the never-use
     // list inlined where the agent could not skip it moved compliance 0/8 →
     // 30/32, while the same guidance behind `slates_get_prompting_guide` sat at
@@ -2786,17 +2794,35 @@ export const estimateGenerationCost: Operation<{
           return `${o.model} ${fmtCredits(o.credits)}${settings.length ? ` (${settings.join(', ')})` : ''}`
         }).join('; ') + `.${unpricedNote}`
       : unpricedNote ? `\n${unpricedNote.trim()}` : ''
+    const isBatchedImage = ownImage != null || isBatchedImageCostKey(key)
+    // Image calls accept `count` in one call, so their ceiling is the batch list total; every other surface
+    // (video, audio, edit, studio/upsample, tools) runs one generation per call, so passing a multi-unit sum
+    // as approvedCredits would over-approve a single recomposed call.
+    const approvedForCall = isBatchedImage ? totalListCredits : perList
+    const discounted = totalListCredits !== totalCredits
+    const listNote = discounted
+      ? qty > 1 && !isBatchedImage
+        ? `; list ${fmtCredits(totalListCredits)} total, approvedCredits=${perList} per call`
+        : qty > 1 && isBatchedImage
+          ? `; list ${fmtCredits(totalListCredits)}, approvedCredits=${totalListCredits} for count=${qty} (${perList} each)`
+          : `; list ${fmtCredits(totalListCredits)}, approvedCredits=${totalListCredits}`
+      : qty > 1 && !isBatchedImage
+        ? `; approvedCredits=${perList} per call`
+        : ''
     return ok({
       model: input.model,
       cost_key: key,
       quantity: qty,
       cost_per_credits: perCredits,
       total_credits: totalCredits,
+      approvedCredits: approvedForCall,
+      ...(qty > 1 ? { approved_credits_per_generation: perList } : {}),
+      ...(discounted ? { list_credits: totalListCredits, ...(qty > 1 ? { list_credits_per_generation: perList } : {}) } : {}),
       requires_confirm: totalCredits > CONFIRM_CREDITS,
       ...(cheaper?.shown.length ? { cheaper_options: cheaper.shown } : {}),
       ...(card ? { craft_card: card, craft_card_skill: skill } : {}),
       ...(banned ? { banned_tokens: banned } : {}),
-    }, `${input.model}${qty > 1 ? ` ×${qty}` : ''}: ${fmtCredits(totalCredits)} (${key}).` +
+    }, `${input.model}${qty > 1 ? ` ×${qty}` : ''}: ${fmtCredits(totalCredits)} (${key}${listNote}).` +
       cheaperLine +
       (card ? `\n\n--- HOW TO PROMPT ${input.model} ---\n${card}` : '') +
       (banned ? `\n\n${banned}` : ''))
@@ -4790,6 +4816,21 @@ export function imageCostKey(
   return `nano-banana-3-${valid?.includes(resolution) ? resolution : defaultImageResolutionFor(model)}`
 }
 
+/** True for cost keys served by `slates_generate_image` (which batches `count` variations in one call), excluding single-shot studio/upsample keys. */
+function isBatchedImageCostKey(costKey: string): boolean {
+  const base = IMAGE_MODELS.find((m) => costKey.startsWith(`${m}-`))
+  if (!base) return false
+  const suffix = costKey.slice(base.length + 1)
+  const rungs = IMAGE_RESOLUTIONS.join('|')
+  if (base === 'nano-banana-3') return new RegExp(`^(?:v2i-)?(?:${rungs})$`).test(suffix)
+  if (billsEachInputImage(base)) return new RegExp(`^(?:${rungs})(?:-ref\\d+)?$`).test(suffix)
+  if (isGptImageModel(base)) {
+    const tiers = GPT_QUALITY_TIERS.map(gptKeyTier).join('|')
+    return new RegExp(`^(?:${tiers})-(?:${rungs})(?:-sq|-43)?$`).test(suffix)
+  }
+  return new RegExp(`^(?:${rungs})$`).test(suffix)
+}
+
 type CheaperImageOption = { model: ImageModelId; credits: number; resolution: ImageResolution; quality?: GptQualityId }
 
 /**
@@ -5858,8 +5899,27 @@ function referenceSecondsRefusal(model: string, clips: readonly number[]): { req
     : null
 }
 
-/** The reply when a video prices above what was approved: nothing ran, and the new price is the one to approve. */
-function videoPriceChanged(model: string, costKey: string, credits: number, approved: number) {
+/** The reply when a video prices above what was approved, or its resolved inputs changed since approval: nothing ran, and the returned ceiling/fingerprint are what to confirm. */
+function videoPriceChanged(
+  model: string,
+  costKey: string,
+  credits: number,
+  approved: number,
+  opts?: { debit?: number; fingerprint?: string; listOnly?: boolean },
+) {
+  const debit = opts?.debit
+  const discounted = debit != null && debit !== credits
+  const inputsChanged = credits <= approved
+  const debitNote = discounted ? ` (your tier debits ${fmtCredits(debit)})` : ''
+  const message = inputsChanged
+    ? `Nothing ran. The inputs for this ${model} call (${costKey}) changed since it was quoted ` +
+      `(list ceiling ${fmtCredits(credits)}${debitNote}). Review the updated composition and re-call with confirm=true and approvedCredits=${credits}.`
+    : discounted || opts?.listOnly
+      ? `Nothing ran. This ${model} call (${costKey}) has list ceiling ${fmtCredits(credits)}${debitNote}, ` +
+        `above the ${fmtCredits(approved)} approved. Confirm the desktop ceiling with confirm=true and approvedCredits=${credits}.`
+      : `Nothing ran. This ${model} call now prices at ${fmtCredits(credits)} (${costKey}), above the ${fmtCredits(approved)} approved: ` +
+        `a reference measured longer, or the prompt names a character or look that brings a billed input. ` +
+        `Tell the user, and once they approve, re-call with confirm=true and approvedCredits=${credits}.`
   return {
     requires_confirm: true,
     quote_exceeded: true,
@@ -5868,10 +5928,9 @@ function videoPriceChanged(model: string, costKey: string, credits: number, appr
     estimated_cents: credits,
     estimated_credits: credits,
     approvedCredits: credits,
-    message:
-      `Nothing ran. This ${model} call now prices at ${fmtCredits(credits)} (${costKey}), above the ${fmtCredits(approved)} approved: ` +
-      `a reference measured longer, or the prompt names a character or look that brings a billed input. ` +
-      `Tell the user, and once they approve, re-call with confirm=true and approvedCredits=${credits}.`,
+    ...(discounted ? { debit_credits: debit } : {}),
+    ...(opts?.fingerprint ? { quote_fingerprint: opts.fingerprint } : {}),
+    message,
   }
 }
 
@@ -7061,7 +7120,7 @@ export const generateVideo: Operation<{
     // character that gained a billed picture since the pre-flight is asked about again, never run.
     const approvedCredits = requestedCredits(ctx, input)
     if (approvedCredits != null && quotedCredits > approvedCredits) {
-      return ok(videoPriceChanged(input.model, costKey, quotedCredits, approvedCredits))
+      return ok(videoPriceChanged(input.model, costKey, quotedCredits, approvedCredits, { debit: totalCents }))
     }
     if (intentHits.length > 0 && !input.confirm) {
       return ok({
@@ -7317,7 +7376,7 @@ export const generateVideo: Operation<{
       generationId?: string
       generationIds?: string[]
       error?: string
-      quoteExceeded?: { credits: number; costKey: string }
+      quoteExceeded?: { credits: number; costKey: string; fingerprint?: string }
       warnings?: string[]
       draftExpiresAt?: string
     }>('/agent/generation/video', {
@@ -7328,7 +7387,25 @@ export const generateVideo: Operation<{
       background,
     })
     if (result.quoteExceeded) {
-      return ok(videoPriceChanged(input.model, result.quoteExceeded.costKey, result.quoteExceeded.credits, quotedCredits))
+      const exceeded = result.quoteExceeded
+      const isDiscountedTier = entry.list_credits != null && entry.list_credits !== totalCents
+      let exceededDebit: number | undefined
+      if (isDiscountedTier) {
+        if (exceeded.costKey === costKey) {
+          exceededDebit = totalCents
+        } else {
+          const exceededEntry = registry.models.find((m) => m.model === exceeded.costKey) ??
+            (await cloud.get<ModelRegistryResponse>(`/api/agent/models?costKey=${encodeURIComponent(exceeded.costKey)}`).catch(() => ({ models: [] }))).models[0]
+          if (exceededEntry && exceededEntry.list_credits != null) {
+            exceededDebit = creditCost(exceededEntry)
+          }
+        }
+      }
+      return ok(videoPriceChanged(input.model, exceeded.costKey, exceeded.credits, quotedCredits, {
+        debit: exceededDebit,
+        fingerprint: exceeded.fingerprint,
+        listOnly: isDiscountedTier && exceededDebit == null,
+      }))
     }
     if (!result.success) {
       throw new Error(result.error ?? 'Generation failed')
@@ -13672,10 +13749,18 @@ interface ShotDetail extends ShotSummary {
 }
 
 /** Fetch a dynamic cloud cost key for the standalone generation estimate. */
-async function loadDynamicPrice(ctx: OperationContext, byKey: Map<string, number>, key: string | null): Promise<void> {
+async function loadDynamicPrice(
+  ctx: OperationContext,
+  byKey: Map<string, number>,
+  key: string | null,
+  byListKey?: Map<string, number>,
+): Promise<void> {
   if (!key || byKey.has(key)) return
   const response = await ctx.cloud().get<ModelRegistryResponse>(`/api/agent/models?costKey=${encodeURIComponent(key)}`)
-  for (const row of response.models) byKey.set(row.model, creditCost(row))
+  for (const row of response.models) {
+    byKey.set(row.model, creditCost(row))
+    byListKey?.set(row.model, listCredits(row))
+  }
 }
 
 interface DesktopShotQuote {

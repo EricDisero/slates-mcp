@@ -25,7 +25,7 @@ import { desktopSource } from './desktop-source.mjs'
 import { SlatesDesktopClient, MAX_GET_URL_LENGTH } from '../packages/shared/dist/clients/desktop.js'
 import {
   listShots, generateVideo, editImage, generateLipSync, generateMotionTransfer, generateImage, getAsset, editCut, listAssets,
-  imageStudio, upscaleImage, generateAntigravityImage, setAppSettings,
+  imageStudio, upscaleImage, generateAntigravityImage, setAppSettings, estimateGenerationCost,
   videoCostKey, imageCostKey, IMAGE_MODELS, VIDEO_MODELS,
 } from '../packages/shared/dist/operations/index.js'
 import { MODEL_CAPABILITIES, maxIngredientImagesFor } from '../packages/shared/dist/prompts/model-capabilities.js'
@@ -199,11 +199,17 @@ try {
     assert.deepEqual([dearer.data.quote_exceeded, dearer.data.estimated_credits, dearer.data.variant], [true, 63, 'seedance-2.5-vref-720p-21s'], 'a price above the approved credits is asked about again')
     assert.equal(d.sent('POST /agent/generation/video').length, before, 'and nothing is sent')
 
-    // The desktop composes a dearer request than it quoted (the route's own refusal).
-    answer = { success: false, quoteExceeded: { credits: 66, costKey: 'seedance-2.5-vref-720p-22s' } }
+    // The desktop composes a dearer request than it quoted (the route's own refusal), or inputs changed at the same price.
+    answer = { success: false, quoteExceeded: { credits: 66, costKey: 'seedance-2.5-vref-720p-22s', fingerprint: 'fp-22s' } }
     const refused = await generateVideo.run({ ...call, confirm: true, approvedCredits: 63, background: true }, ctx)
-    assert.deepEqual([refused.data.quote_exceeded, refused.data.estimated_credits, refused.data.approvedCredits], [true, 66, 66], "the route's refusal comes back as a new price to approve, never an error")
+    assert.deepEqual([refused.data.quote_exceeded, refused.data.estimated_credits, refused.data.approvedCredits, refused.data.quote_fingerprint], [true, 66, 66, 'fp-22s'], "the route's refusal comes back as a new price and fingerprint to approve, never an error")
     assert.match(refused.data.message, /^Nothing ran\./)
+    // Equal-price fingerprint drift: never claims "63 credits above the 63 credits approved".
+    answer = { success: false, quoteExceeded: { credits: 63, costKey: 'seedance-2.5-vref-720p-21s', fingerprint: 'fp-changed' } }
+    const drifted = await generateVideo.run({ ...call, confirm: true, approvedCredits: 63, background: true }, ctx)
+    assert.deepEqual([drifted.data.quote_exceeded, drifted.data.approvedCredits, drifted.data.quote_fingerprint], [true, 63, 'fp-changed'])
+    assert.match(drifted.data.message, /inputs .* changed since it was quoted/i)
+    assert.doesNotMatch(drifted.data.message, /above the 63 credits approved/)
     answer = made
 
     // The confirm approves the figure in the unit the desktop holds (list credits), and a run approved below the
@@ -212,12 +218,85 @@ try {
     const discounted = ctxFor(d, cloud({ 'seedance-2.5-vref-720p-21s': 45 }))
     discounted.cloud = () => ({ get: async (path) => {
       const key = new URL(path, 'http://x').searchParams.get('costKey') ?? quote.costKey
+      if (key === 'seedance-2.5-vref-720p-22s') return { models: [{ model: key, cost_credits: 48, list_credits: 66 }] }
       return { models: [{ model: key, cost_credits: 45, list_credits: 63 }] }
     } })
     const sentCount = d.sent('POST /agent/generation/video').length
     const underList = await generateVideo.run({ ...call, confirm: true, approvedCredits: 50, background: true }, discounted)
-    assert.deepEqual([underList.data.quote_exceeded, underList.data.estimated_credits], [true, 63], 'an approval below the list quote asks again, even where the debit (45) fits under it')
+    assert.deepEqual([underList.data.quote_exceeded, underList.data.estimated_credits, underList.data.debit_credits], [true, 63, 45], 'an approval below the list quote asks again, even where the debit (45) fits under it, and names the tier debit')
+    assert.match(underList.data.message, /list ceiling 63 credits \(your tier debits 45 credits\)/)
     assert.equal(d.sent('POST /agent/generation/video').length, sentCount, 'and nothing is sent')
+    // Discounted desktop refusal on a changed key looks up the new key's tier debit and forwards the fingerprint.
+    answer = { success: false, quoteExceeded: { credits: 66, costKey: 'seedance-2.5-vref-720p-22s', fingerprint: 'fp-disc-22s' } }
+    const discountedRefused = await generateVideo.run({ ...call, confirm: true, approvedCredits: 63, background: true }, discounted)
+    assert.deepEqual(
+      [discountedRefused.data.quote_exceeded, discountedRefused.data.approvedCredits, discountedRefused.data.debit_credits, discountedRefused.data.quote_fingerprint],
+      [true, 66, 48, 'fp-disc-22s'],
+      'discounted desktop refusal resolves the new key debit and forwards quote_fingerprint'
+    )
+    assert.match(discountedRefused.data.message, /list ceiling 66 credits \(your tier debits 48 credits\)/)
+    answer = made
+    // slates_estimate_generation_cost on a discounted tier returns both the tier debit (total_credits) and the list
+    // ceiling (approvedCredits / list_credits), so passing its approvedCredits into generate_video succeeds first try.
+    const discountedEst = await estimateGenerationCost.run({ model: quote.costKey }, discounted)
+    assert.deepEqual(
+      [discountedEst.data.total_credits, discountedEst.data.list_credits, discountedEst.data.approvedCredits],
+      [45, 63, 63],
+      'estimate exposes tier debit as total_credits and list ceiling as approvedCredits/list_credits'
+    )
+    assert.match(discountedEst.text, /45 credits \(.*list 63 credits, approvedCredits=63\)/)
+    const ranFromEst = await generateVideo.run({ ...call, confirm: true, approvedCredits: discountedEst.data.approvedCredits, background: true }, discounted)
+    assert.equal(ranFromEst.data.cost_credits, 45, 'generate_video reports the tier debit')
+    assert.equal(d.sent('POST /agent/generation/video').at(-1).maxCredits, 63, 'and holds the desktop to the list ceiling from the estimate')
+    // Multi-video estimate: approvedCredits stays at the per-call ceiling (63), never the batch sum (126), so a
+    // single recomposed 90-credit video cannot slip past approval.
+    const multiVideoEst = await estimateGenerationCost.run({ model: quote.costKey, quantity: 2 }, discounted)
+    assert.deepEqual(
+      [multiVideoEst.data.total_credits, multiVideoEst.data.list_credits, multiVideoEst.data.list_credits_per_generation, multiVideoEst.data.approvedCredits, multiVideoEst.data.approved_credits_per_generation],
+      [90, 126, 63, 63, 63],
+      'multi-video estimate keeps approvedCredits at the per-call ceiling (63), never the batch sum (126)'
+    )
+    assert.match(multiVideoEst.text, /approvedCredits=63 per call/)
+    quote = { costKey: 'seedance-2.5-vref-720p-30s', credits: 90 }
+    const blockedReprice = await generateVideo.run({ ...call, confirm: true, approvedCredits: multiVideoEst.data.approvedCredits, background: true }, discounted)
+    assert.equal(blockedReprice.data.quote_exceeded, true, 'a 90-credit reprice is still blocked by the 63 per-call approval from a quantity=2 estimate')
+    quote = { costKey: 'seedance-2.5-vref-720p-21s', credits: 63 }
+    const discountedImage = ctxFor(d, { get: async () => ({
+      models: [
+        { model: 'nano-banana-3-2k', cost_credits: 3, list_credits: 4 },
+        { model: 'seedream-5-5-2k', cost_credits: 3, list_credits: 4 },
+        { model: 'nano-banana-3-layers-2k-3l', cost_credits: 18, list_credits: 24 },
+      ],
+    }) })
+    const multiImageEst = await estimateGenerationCost.run({ model: 'nano-banana-3', resolution: '2k', quantity: 4 }, discountedImage)
+    assert.deepEqual(
+      [multiImageEst.data.total_credits, multiImageEst.data.list_credits, multiImageEst.data.approvedCredits, multiImageEst.data.approved_credits_per_generation],
+      [12, 16, 16, 4],
+      'multi-image estimate exposes aggregate ceiling (16) for one batched count=4 call plus per-image ceiling (4)'
+    )
+    const exactImageKeyEst = await estimateGenerationCost.run({ model: 'seedream-5-5-2k', quantity: 4 }, discountedImage)
+    assert.deepEqual(
+      [exactImageKeyEst.data.total_credits, exactImageKeyEst.data.list_credits, exactImageKeyEst.data.approvedCredits, exactImageKeyEst.data.approved_credits_per_generation],
+      [12, 16, 16, 4],
+      'exact image cost-key batch estimate matches base-id batch estimate (aggregate approvedCredits=16, per-gen 4)'
+    )
+    const imgDesktop = await desktop({
+      'POST /agent/generation/image': () => ({ success: true, background: true, generationIds: ['g1', 'g2', 'g3', 'g4'] }),
+    })
+    const seedreamBatch = await generateImage.run(
+      { projectId, model: 'seedream-5-5', resolution: '2k', prompt: 'A ceramic mug on linen.', aspectRatio: '16:9', count: 4, confirm: true, approvedCredits: exactImageKeyEst.data.approvedCredits, background: true },
+      ctxFor(imgDesktop, discountedImage.cloud()),
+    )
+    assert.equal(seedreamBatch.data.quote_exceeded, undefined, 'passing exact-key batch approvedCredits into generate_image succeeds without quote_exceeded')
+    assert.equal(imgDesktop.sent('POST /agent/generation/image').at(-1).maxCredits, 16)
+    const multiStudioEst = await estimateGenerationCost.run({ model: 'nano-banana-3-layers-2k-3l', quantity: 2 }, discountedImage)
+    assert.deepEqual(
+      [multiStudioEst.data.total_credits, multiStudioEst.data.list_credits, multiStudioEst.data.approvedCredits],
+      [36, 48, 24],
+      'single-shot studio key keeps approvedCredits per call (24), never the batch sum (48)'
+    )
+    const listEst = await estimateGenerationCost.run({ model: quote.costKey }, ctx)
+    assert.deepEqual([listEst.data.total_credits, listEst.data.approvedCredits, 'list_credits' in listEst.data], [63, 63, false], 'on a list tier, approvedCredits equals total_credits and list_credits is omitted')
     // A host's approval carries the quote it was approved for to the desktop.
     await generateVideo.run({ ...call, confirm: true, background: true }, { ...ctx, spend: { approvedCredits: 63, quoteFingerprint: 'fp-v', approved: () => true } })
     assert.deepEqual([d.sent('POST /agent/generation/video').at(-1).maxCredits, d.sent('POST /agent/generation/video').at(-1).quoteFingerprint], [63, 'fp-v'])
