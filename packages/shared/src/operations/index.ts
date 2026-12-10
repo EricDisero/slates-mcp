@@ -12047,11 +12047,27 @@ export const repairDroppedFrames: Operation<{ projectId?: string; assetId: strin
 // camera setup per shot. The bake is an ordinary VID- asset for slates_generate_video's videoReferenceAssetIds.
 
 const PREVIS_3D = 'built-in 3D previs'
+// slate's `src/shared/previs.ts` lists and bounds, mirrored (lockstep check 16): a schema that drifts refuses a
+// scene the app takes, or sends one it rejects.
+const PREVIS_ASPECTS = ['16:9', '9:16', '1:1', '4:5'] as const
+const PREVIS_GROUNDS = ['grey', 'checker'] as const
+const PREVIS_SILHOUETTES = ['humanoid', 'car', 'box', 'prop'] as const
+const PREVIS_EASINGS = ['linear', 'easeIn', 'easeOut', 'easeInOut'] as const
+const PREVIS_LIMITS = {
+  fps: { min: 12, max: 60 },
+  durationSec: { min: 0.25, max: 120 },
+  lensMm: { min: 14, max: 200 },
+  tileMeters: { min: 0.1, max: 50 },
+  handheld: { min: 0, max: 1 },
+} as const
+const PREVIS_ID_PATTERN = /^[A-Za-z0-9_-]+$/
+const previsId = z.string().regex(PREVIS_ID_PATTERN, 'Letters, digits, - and _ only.')
+const previsBounded = (name: keyof typeof PREVIS_LIMITS) => z.number().min(PREVIS_LIMITS[name].min).max(PREVIS_LIMITS[name].max)
 const previsVec3 = z.tuple([z.number(), z.number(), z.number()])
 const previsPose = z.object({
   pos: previsVec3.describe('Camera position, metres (y up).'),
   lookAt: previsVec3.optional().describe('Aim point; default [0, 0.9, 0].'),
-  followActorId: z.string().optional().describe('Aim at this actor instead of lookAt.'),
+  followActorId: previsId.optional().describe('Aim at this actor instead of lookAt.'),
 })
 const previsKeyframe = z.object({
   t: z.number().min(0).describe('Seconds.'),
@@ -12060,26 +12076,26 @@ const previsKeyframe = z.object({
   scale: z.number().positive().optional(),
 })
 const previsActor = z.object({
-  id: z.string().min(1),
+  id: previsId,
   name: z.string().min(1),
   color: z.string().min(1).describe('red, blue, green, orange, purple or lime (or a hex). One colour per subject.'),
-  silhouette: z.enum(['humanoid', 'car', 'box', 'prop']),
+  silhouette: z.enum(PREVIS_SILHOUETTES),
   facingMarker: z.boolean().optional().describe('A light bar on the front; default true.'),
   mention: z.string().optional().describe('The cast @mention this proxy stands for, e.g. "@Hero"; the legend reads RED = @Hero.'),
   keyframes: z.array(previsKeyframe).min(1),
 })
 const previsBlock = z.object({
-  id: z.string().min(1), name: z.string().min(1),
+  id: previsId, name: z.string().min(1),
   size: previsVec3.describe('Width, height, depth in metres.'), pos: previsVec3.describe('Centre.'), rotY: z.number(),
 })
 const previsShot = z.object({
-  id: z.string().min(1),
+  id: previsId,
   name: z.string().min(1),
   startSec: z.number().min(0),
   endSec: z.number().positive().describe('Shots never overlap; the next shot starting is a hard cut.'),
-  lensMm: z.number().min(14).max(200).optional().describe('Default 35.'),
-  easing: z.enum(['linear', 'easeIn', 'easeOut', 'easeInOut']).optional(),
-  handheld: z.number().min(0).max(1).optional().describe('Deterministic handheld sway, 0 to 1.'),
+  lensMm: previsBounded('lensMm').optional().describe('Default 35.'),
+  easing: z.enum(PREVIS_EASINGS).optional(),
+  handheld: previsBounded('handheld').optional().describe('Deterministic handheld sway, 0 to 1.'),
   boardShotId: z.string().optional().describe('The board Shot this setup previews.'),
   cameraStart: previsPose,
   cameraEnd: previsPose,
@@ -12087,13 +12103,13 @@ const previsShot = z.object({
 const previsScene = z.object({
   version: z.literal(1),
   format: z.object({
-    fps: z.number().min(12).max(60).optional().describe('Default 24.'),
-    aspect: z.enum(['16:9', '9:16', '1:1', '4:5']),
-    durationSec: z.number().positive(),
+    fps: previsBounded('fps').optional().describe('Default 24.'),
+    aspect: z.enum(PREVIS_ASPECTS),
+    durationSec: previsBounded('durationSec'),
   }),
   set: z.object({
-    ground: z.enum(['checker', 'grey']).describe('checker reads speed and distance; grey is a plain floor.'),
-    tileMeters: z.number().positive().optional(),
+    ground: z.enum(PREVIS_GROUNDS).describe('checker reads speed and distance; grey is a plain floor.'),
+    tileMeters: previsBounded('tileMeters').optional().describe('One checker square, metres; default 1.'),
     blocks: z.array(previsBlock).describe('Grey boxes for walls, doors, counters, cover.'),
   }),
   actors: z.array(previsActor),
@@ -12107,23 +12123,23 @@ const previsTarget = {
 const previsPatchInput = z.object({
   format: previsScene.shape.format.partial().optional(),
   set: previsScene.shape.set.omit({ blocks: true }).partial().optional(),
-  upsertBlocks: z.array(previsBlock.partial().extend({ id: z.string().min(1) })).optional(),
-  removeBlockIds: z.array(z.string()).optional(),
+  upsertBlocks: z.array(previsBlock.partial().extend({ id: previsId })).optional(),
+  removeBlockIds: z.array(previsId).optional(),
   upsertActors: z.array(previsActor.omit({ keyframes: true, mention: true }).partial().extend({
-    id: z.string().min(1), keyframes: z.array(previsKeyframe).optional(), mention: z.string().nullable().optional(),
+    id: previsId, keyframes: z.array(previsKeyframe).optional(), mention: z.string().nullable().optional(),
   })).optional(),
-  removeActorIds: z.array(z.string()).optional(),
-  upsertActorKeyframes: z.array(previsKeyframe.partial().extend({ actorId: z.string().min(1), t: z.number().min(0) })).optional()
+  removeActorIds: z.array(previsId).optional(),
+  upsertActorKeyframes: z.array(previsKeyframe.partial().extend({ actorId: previsId, t: z.number().min(0) })).optional()
     .describe('Adds or changes one key by its time.'),
-  removeActorKeyframes: z.array(z.object({ actorId: z.string().min(1), t: z.number().min(0) })).optional(),
+  removeActorKeyframes: z.array(z.object({ actorId: previsId, t: z.number().min(0) })).optional(),
   upsertShots: z.array(previsShot.omit({ cameraStart: true, cameraEnd: true, boardShotId: true }).partial().extend({
-    id: z.string().min(1),
+    id: previsId,
     boardShotId: z.string().nullable().optional(),
-    cameraStart: previsPose.partial().extend({ lookAt: previsVec3.nullable().optional(), followActorId: z.string().nullable().optional() }).optional(),
-    cameraEnd: previsPose.partial().extend({ lookAt: previsVec3.nullable().optional(), followActorId: z.string().nullable().optional() }).optional(),
+    cameraStart: previsPose.partial().extend({ lookAt: previsVec3.nullable().optional(), followActorId: previsId.nullable().optional() }).optional(),
+    cameraEnd: previsPose.partial().extend({ lookAt: previsVec3.nullable().optional(), followActorId: previsId.nullable().optional() }).optional(),
   })).optional().describe('Changes only the fields named; null clears an optional field.'),
-  removeShotIds: z.array(z.string()).optional(),
-  shotOrder: z.array(z.string()).optional().describe('Every shot id in a new order; the time slots stay put.'),
+  removeShotIds: z.array(previsId).optional(),
+  shotOrder: z.array(previsId).optional().describe('Every shot id in a new order; the time slots stay put.'),
 })
 
 type PrevisRecordOut = Record<string, unknown> & { scene?: unknown; scenes?: Record<string, unknown>[] }
@@ -12167,17 +12183,17 @@ export const previsGet: Operation<{ projectId?: string; previsId?: string; code?
   },
 }
 
-export const previsPatch: Operation<{ projectId?: string; previsId?: string; code?: string; name?: string; patch: unknown; overrideHuman?: string[] }> = {
+export const previsPatch: Operation<{ projectId?: string; previsId?: string; code?: string; name?: string; patch?: unknown; overrideHuman?: string[] }> = {
   id: 'slates_previs_patch',
   billable: false,
   description:
-    "Change a 3D previs scene surgically: shots, actors and their keys, set blocks or format, naming only what changes. Paths the person edited by hand (humanPaths, e.g. shot:push.lensMm, actor:hero.pos) stay as they left them and come back in kept; name one in overrideHuman only when they asked you to change it. Returns the scene, kept, changedShotIds, cutSeconds and colorLegend. Rebake afterwards. Free. Requires previs-3d.",
+    "Change a 3D previs scene surgically: shots, actors and their keys, set blocks or format, naming only what changes (never a whole scene), or rename it with name alone. Paths the person edited by hand (humanPaths, e.g. shot:push.lensMm, actor:hero.pos) stay as they left them and come back in kept; name one in overrideHuman only when they asked you to change it. Returns the scene, kept, changedShotIds, cutSeconds and colorLegend. Rebake afterwards. Free. Requires previs-3d.",
   input: z.object({
     ...previsTarget,
     name: z.string().min(1).optional(),
-    patch: previsPatchInput,
+    patch: previsPatchInput.optional(),
     overrideHuman: z.array(z.string()).optional().describe('Human-edited paths (or a whole object, shot:<id>) this patch may change.'),
-  }).strict(),
+  }).strict().refine((d) => d.patch !== undefined || d.name !== undefined, { message: 'Pass patch, name or both' }),
   async run(input, ctx) {
     await ctx.desktop().requireCapability('previs-3d', PREVIS_3D)
     const r = await ctx.desktop().post<Record<string, unknown>>('/agent/previs/patch', { ...input, previsId: previsRef(input), code: undefined })

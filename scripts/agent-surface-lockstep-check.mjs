@@ -45,6 +45,10 @@
 //                         cap, the caption tiers and default style, and the motion
 //                         registry's item types equal slate's.
 //  13. ASSET NAME LIMITS — the label and note limits equal slate's `assetLabel.ts`.
+//  14. SCHEMAS RENDER    — every op schema renders as an object; a zod 4 schema is refused.
+//  15. DRAFT 2020-12     — every op schema compiles as JSON Schema draft 2020-12.
+//  16. PREVIS MIRROR     — the previs ops' aspects, grounds, silhouettes, easings, bounds and id
+//                         pattern equal slate's `src/shared/previs.ts`, and the schemas use them.
 //
 // 🚨 A CHECKER NOBODY HAS SEEN FAIL IS NOT A CHECKER. Each of them has been
 // mutation-tested (break it, confirm red, restore, confirm green). If you add
@@ -1191,6 +1195,45 @@ function zodDescriptions(op) {
   if (invalid.length) fail(CHECK, `tool schemas Claude's API refuses: ${invalid.join('; ')}`)
   else if (probe) fail(CHECK, probe)
   else pass(CHECK, `${ALL_OPERATIONS.length} tool schemas compile as draft 2020-12; a tuple renders as prefixItems`)
+}
+
+// ── 16. the previs scene's lists and bounds, mirrored exactly ──────────────
+// `slates_previs_create` / `slates_previs_patch` validate a scene before the call; slate's
+// `src/shared/previs.ts` (`normalizePrevisScene`) is what enforces it. A copy that drifts is a schema refusing a
+// scene the app takes, or sending one it rejects (an id with `.` or `:` breaks every human path, `actor:<id>.pos`).
+{
+  const CHECK = '16 previs-mirror'
+  const file = join(desktopRoot, 'src', 'shared', 'previs.ts')
+  if (!existsSync(file)) {
+    warn(`${CHECK}: slate not on disk beside slates-mcp; skipped`)
+  } else {
+    const desk = readFileSync(file, 'utf8')
+    const opsSrc = readFileSync(join(sharedRoot, 'src', 'operations', 'index.ts'), 'utf8')
+    const list = (src, name) => {
+      const m = new RegExp(`const ${name}\\b[^=]*=\\s*\\[([^\\]]*)\\]`).exec(src)
+      return m ? [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1]).join(',') : null
+    }
+    // Each `key: { min, max }` of the named object, in order.
+    const limits = (src, name) => {
+      const body = new RegExp(`const ${name}\\b[^=]*=\\s*\\{([\\s\\S]*?)\\n\\}`).exec(src)?.[1]
+      return body ? [...body.matchAll(/(\w+):\s*\{\s*min:\s*([\d.]+)\s*,\s*max:\s*([\d.]+)\s*\}/g)]
+        .map(([, key, min, max]) => `${key} ${Number(min)}..${Number(max)}`).join('; ') : null
+    }
+    const pattern = (src, name) => new RegExp(`const ${name}\\s*=\\s*(/[^\\n]+/[a-z]*)`).exec(src)?.[1] ?? null
+    const pairs = [
+      ['PREVIS_ASPECTS', list], ['PREVIS_GROUNDS', list], ['PREVIS_SILHOUETTES', list], ['PREVIS_EASINGS', list],
+      ['PREVIS_LIMITS', limits], ['PREVIS_ID_PATTERN', pattern],
+    ]
+    const drift = pairs.flatMap(([name, read]) => {
+      const [a, b] = [read(desk, name), read(opsSrc, name)]
+      if (a === null || b === null || a === '' || b === '') return [`${name} not found in ${a ? 'slates-mcp' : 'slate'}`]
+      // A mirror nothing reads is decoration: each must be used past its own declaration.
+      const used = opsSrc.split(name).length - 1 >= 2
+      return [...(a === b ? [] : [`${name} [${b}] ≠ slate [${a}]`]), ...(used ? [] : [`${name} is declared but no schema uses it`])]
+    })
+    if (drift.length) fail(CHECK, drift.join('; '))
+    else pass(CHECK, `${pairs.length} previs lists, bounds and the id pattern equal slate's`)
+  }
 }
 
 // ── report ──────────────────────────────────────────────────────────────────
