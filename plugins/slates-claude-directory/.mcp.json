@@ -3,7 +3,7 @@
     "slates": {
       "args": [
         "-y",
-        "@slatesvideo/mcp-server@0.6.23"
+        "@slatesvideo/mcp-server@0.6.24"
       ],
       "command": "npx"
     }
