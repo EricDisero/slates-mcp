@@ -501,6 +501,8 @@ export interface ModelCapability {
   providerAspectRatios?: Record<string, AspectRatio[]>
   videoResolution?: VideoResolutionCapability
   duration?: DurationCapability
+  /** Mirrors the desktop pricing row while its batch lane is unavailable. */
+  batchPaused?: boolean
 
   // ── Reference caps ──
   /** Max reference images in create-image mode (image models). */
@@ -883,6 +885,7 @@ export const MODEL_CAPABILITIES: Record<string, ModelCapability> = {
   // the image-to-video request has no ratio field.
 
   'magi-2': {
+    batchPaused: true,
     soundCanBeDisabled: true,
     promptOptionalWithFirstFrame: true,
     referenceSecondsTolerance: 0,

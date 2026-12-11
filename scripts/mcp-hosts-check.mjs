@@ -248,6 +248,50 @@ try {
   const retryId = '44444444-4444-4444-8444-444444444444'
   await assert.rejects(op('slates_upscale_image').run({ projectId: PROJECT, assetId: PROJECT, factor: 2, confirm: true, requestId: retryId }, upscaleCtx),
     new RegExp(`socket hang up.*requestId=${retryId}`), 'the error text carries the request id')
+  const topaz = op('slates_upscale_image')
+  const topazInput = topaz.input.parse({ projectId: PROJECT, assetId: PROJECT, factor: 2, approvedCredits: 20, requestId: retryId })
+  const topazCtx = { desktop: () => ({ ...upscaleCtx.desktop(), get: async (path) => path.endsWith('/upscale-quote')
+    ? { credits: 21, factor: 2, width: 10, height: 10, outWidth: 20, outHeight: 20 }
+    : upscaleCtx.desktop().get(path) }) }
+  assert.equal((await topaz.run(topazInput, topazCtx)).data.approvedCredits, 21)
+  assert.equal((await topaz.run({ ...topazInput, confirm: true }, topazCtx)).data.quote_exceeded, true)
+  for (const [opId, fields] of [
+    ['slates_image_studio', { action: 'svg_layering', prompt: 'A blue circle.' }],
+    ['slates_upscale_image', { engine: 'nano-banana-3', assetId: PROJECT }],
+  ]) {
+    const operation = op(opId)
+    const args = { projectId: PROJECT, ...fields, approvedCredits: 999, confirm: true }
+    const { call } = shared.prepareOperation(operation, args)
+    assert.ok(call, `${opId} accepts the public approvedCredits argument`)
+    let list = 30
+    const sends = []
+    const ctx = {
+      cloud: () => ({ get: async path => ({ models: [{ model: new URL(path, 'http://x').searchParams.get('costKey'), cost_credits: 24, list_credits: list }] }) }),
+      desktop: () => ({ ...upscaleCtx.desktop(), post: async (_path, body) => {
+        sends.push(body)
+        if (sends.length === 1) throw new Error('socket hang up')
+        return { asset: { id: PROJECT } }
+      } }),
+    }
+    let quoted
+    const outcome = await runWithConsent({
+      opId, gate: confirmGate(shared.toolDefinition(operation).inputSchema), args: call.input, hostCanAsk: true,
+      run: async patch => {
+        const result = await call.run(ctx, patch)
+        if (!patch?.confirm) quoted = result.data
+        return result
+      },
+      ask: async () => { list = 31; return true },
+    })
+    assert.deepEqual([quoted.estimated_credits, quoted.approvedCredits], [24, 30])
+    assert.ok(quoted.requestId)
+    assert.deepEqual([outcome.data.quote_exceeded, outcome.data.approvedCredits, outcome.data.requestId, sends.length], [true, 31, quoted.requestId, 0])
+    const retry = shared.prepareOperation(operation, { ...args, approvedCredits: 31, requestId: quoted.requestId }).call
+    list = 30
+    await assert.rejects(retry.run(ctx), new RegExp(`socket hang up.*requestId=${quoted.requestId}`))
+    await retry.run(ctx)
+    assert.deepEqual(sends.map(body => [body.generationId ?? body.requestId, body.maxCredits]), [[quoted.requestId, 31], [quoted.requestId, 31]], 'the retry carries the same desktop ID and the user-approved list ceiling')
+  }
   let ranUnasked = 0
   await runWithConsent({ opId: 'x', gate: 'server-asks', args: { confirm: true }, hostCanAsk: false, run: async () => { ranUnasked++; return { text: 'ran' } }, ask: async () => assert.fail('a host that cannot ask is not asked') })
   assert.equal(ranUnasked, 1, 'on a host with no form the call stands as sent')

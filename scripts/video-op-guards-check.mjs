@@ -35,7 +35,7 @@ for (const model of ['seedance-2.5', 'happywan', 'magi-2', 'minimax-h3']) {
     await assert.rejects(createShot.run(createShot.input.parse({ projectId, prompt: 'A runner.', model: 'magi-2', params: { batch: true }, ...frame }), noTransport), /cannot use a start or end frame/)
   }
   const oldDesktop = { ...noTransport, desktop: () => ({ requireCapability: async (cap) => { throw new Error(`no ${cap}`) } }) }
-  await assert.rejects(generateVideo.run(generateVideo.input.parse({ model: 'magi-2', projectId, prompt: 'A runner.', aspectRatio: '16:9', duration: 8, batch: true }), oldDesktop), /no video-batch/)
+  await assert.rejects(generateVideo.run(generateVideo.input.parse({ model: 'magi-2', projectId, prompt: 'A runner.', aspectRatio: '16:9', duration: 8, batch: true }), oldDesktop), MODEL_CAPABILITIES['magi-2'].batchPaused ? /temporarily paused/i : /no video-batch/)
   for (const model of VIDEO_MODELS.filter((m) => m !== 'magi-2')) {
     const call = { model, prompt: 'A runner.', duration: 5, batch: true }
     await assert.rejects(generateVideo.run(generateVideo.input.parse({ ...call, projectId }), noTransport), /magi-2 only/, `${model}: batch is refused by generate`)
@@ -123,8 +123,8 @@ const estimateKey = async (input) => {
     return /^No price for (\S+):/.exec(e.message)?.[1] ?? `no key (${e.message})`
   }
 }
-for (const batch of [{ model: 'magi-2', duration: 8, batch: true }, { model: 'magi-2-1080p-8s', batch: true }, { model: 'magi-2-batch-1080p', duration: 8 }]) {
-  assert.equal(await estimateKey(batch), videoCostKey({ model: 'magi-2', duration: 8, batch: true }), `the estimate quotes the batch key for ${JSON.stringify(batch)}`)
+for (const batch of [{ model: 'magi-2', duration: 8, batch: true }, { model: 'magi-2-1080p-8s', batch: true }, { model: 'magi-2-batch-1080p', duration: 8 }, { model: 'magi-2-batch-1080p-8s', batch: false }]) {
+  await assert.rejects(estimateGenerationCost.run(estimateGenerationCost.input.parse(batch), noTransport), /temporarily paused/i, `the batch flag and pasted batch keys honor the pause before querying prices: ${JSON.stringify(batch)}`)
 }
 assert.equal(await estimateKey({ model: 'magi-2', duration: 8, batch: false }), 'magi-2-1080p-8s')
 for (const model of VIDEO_MODELS.filter((m) => MODEL_CAPABILITIES[m].referenceVideoSecondsBasis === 'billed' || m === 'happywan')) {
@@ -159,6 +159,18 @@ assert.ok(hint, 'half the shortest sound effect is refused')
 const recommended = [...hint.slice(hint.indexOf('Roughly')).matchAll(/(\d+(?:\.\d+)?)(?:-(\d+(?:\.\d+)?))?s\b/g)].flatMap(([, from, to]) => [from, to].filter(Boolean).map(Number))
 assert.ok(recommended.length >= 3, 'the refusal recommends lengths')
 for (const seconds of recommended) assert.equal(await sfx(seconds), null, `the refusal recommends ${seconds}s and the op refuses it`)
+
+const speechCtx = {
+  desktop: () => ({ requireCapability: async () => {} }),
+  cloud: () => ({ get: async () => ({ models: [{ model: 'seed-tts-3-10000c', cost_credits: 24 }] }) }),
+}
+const seedSpeech = (prompt) => generateAudio.run(generateAudio.input.parse({ projectId, model: 'seed-tts-3', voiceId: 'fixture', prompt }), speechCtx)
+for (const size of [9997, 9998]) {
+  const speech = await seedSpeech('a'.repeat(size) + '😀😀')
+  assert.deepEqual([speech.data.requires_confirm, speech.data.variant], [true, 'seed-tts-3-10000c'], 'valid speech reaches its billing bucket, even above 10,000 UTF-16 units')
+}
+await assert.rejects(seedSpeech('a'.repeat(9999) + '😀😀'), /10000.*characters/, '10,001 model characters exceed the limit')
+await assert.rejects(seedSpeech('a'.repeat(9999) + '漢'), /10000.*characters/, 'one Han character costs two')
 
 // ── Pre-flight quality interceptors + video-ref look-first gate ─────────────
 {
@@ -241,6 +253,7 @@ for (const seconds of recommended) assert.equal(await sfx(seconds), null, `the r
       { model: 'seedance-2.5-1080p-5s', cost_credits: 60 },
       { model: 'seedance-2.5-480p-5s', cost_credits: 14 },
       { model: 'happywan-vref-720p-10s', cost_credits: 22 },
+      { model: 'happywan-vref-720p-15s', cost_credits: 33 },
       { model: 'magi-2-1080p-5s', cost_credits: 25 },
     ]
     const cloud = {
@@ -250,6 +263,24 @@ for (const seconds of recommended) assert.equal(await sfx(seconds), null, `the r
       },
     }
     return { ctx: { desktop: () => desktop, cloud: () => cloud }, calls }
+  }
+
+  // The HappyWan reference key names the input + output bill, including when the registry prices it on demand.
+  {
+    const { ctx, calls } = makeMockCtx()
+    const model = 'happywan-vref-720p-15s'
+    // Some registries return this price only when queried by exact key.
+    const dynamic = { cloud: () => ({ get: path => path.includes('?') ? ctx.cloud().get(path) : { models: [] } }) }
+    assert.equal((await estimateGenerationCost.run({ model }, dynamic)).data.cost_key, model)
+    const call = { projectId, model, prompt: 'A dancer crosses the room.', aspectRatio: '16:9',
+      videoReferenceAssetIds: ['VID-V2'], videoReferenceSecondsEach: [5], confirm: true }
+    const mismatch = await generateVideo.run(generateVideo.input.parse({ ...call, duration: 5 }), ctx)
+    assert.match(mismatch.data.message, /price as happywan-vref-720p-10s/)
+    assert.equal(calls.posts.length, 0)
+    const result = await generateVideo.run(generateVideo.input.parse(call), ctx)
+    assert.equal(result.data.variant, model)
+    const [{ body }] = calls.posts
+    assert.deepEqual([body.model, body.videoResolution, body.duration], ['happywan', '720p', 10], 'five reference seconds leave ten output seconds')
   }
 
   // Interceptor 1a: bare Blender blocking clip with 0 image refs refused at 0 credits; confirmAdvisory=true allows.

@@ -2541,7 +2541,8 @@ export const estimateGenerationCost: Operation<{
     ),
   }),
   async run(input, ctx) {
-    const lengthError = promptLengthError(resolveVideoModel(input.model)?.model ?? input.model, input.prompt)
+    const video = resolveVideoModel(input.model)
+    const lengthError = promptLengthError(video?.model ?? input.model, input.prompt)
     if (lengthError) throw new Error(lengthError)
     // A retired seat is never quoted: its keys still bill older desktops, and `nano-banana-2-1k` (the
     // retired Nano Banana 2 at 1K) would otherwise answer an agent that meant Nano Banana 2.1.
@@ -2550,10 +2551,9 @@ export const estimateGenerationCost: Operation<{
       throw new Error(`${retired} was retired and ${RETIRED_MODELS[retired]} replaced it. Quote ${RETIRED_MODELS[retired]} with the same parameters.`)
     }
     if (input.seedanceDraft) {
-      const video = resolveVideoModel(input.model)
       input.videoResolution = draftResolution(video?.model, input.videoResolution ?? video?.videoResolution)
     }
-    if (input.batch) assertBatch(resolveVideoModel(input.model)?.model)
+    if (input.batch || video?.batch) assertBatch(video?.model)
     const registry = await ctx.cloud().get<ModelRegistryResponse>('/api/agent/models')
     const liveModels = registry.models.filter((m) => !retiredModelOfKey(m.model))
     const byKey = new Map(liveModels.map((m) => [m.model, creditCost(m)]))
@@ -2561,6 +2561,8 @@ export const estimateGenerationCost: Operation<{
 
     // 1) exact registry cost key
     let key: string | null = !input.seedanceDraft && !input.batch && byKey.has(input.model) ? input.model : null
+    // Reference keys encode total billed seconds, so look up the exact key even on a dynamic registry.
+    if (video?.billedSeconds !== undefined) key = input.model.trim().toLowerCase()
     // 2) image base id + resolution (+ quality for GPT Image)
     if (!key) {
       // IMAGE_MODELS, never a second hand-typed copy: this list is declared
@@ -2669,7 +2671,7 @@ export const estimateGenerationCost: Operation<{
     // 3) video base id (or cost-key spelling) → the same forgiving resolver
     //    the generate op uses, so the two can never disagree about a model.
     if (!key) {
-      const resolved = resolveVideoModel(input.model)
+      const resolved = video
       if (resolved) {
         const duration = input.duration ?? resolved.duration
         if (!duration) {
@@ -6220,6 +6222,7 @@ export function audioCostKey(input: {
 function resolveVideoModel(raw: string): {
   model: VideoModel
   duration?: number
+  billedSeconds?: number
   videoResolution?: VideoResolution
   sound?: boolean
   seedanceFace?: boolean
@@ -6228,6 +6231,10 @@ function resolveVideoModel(raw: string): {
   batch?: boolean
 } | null {
   let s = raw.trim().toLowerCase()
+  const vref = /^happywan-vref-(\d+p)-(\d+)s$/.exec(s)
+  if (vref && MODEL_CAPABILITIES.happywan.videoResolution?.options.includes(vref[1] as VideoResolution)) {
+    return { model: 'happywan', videoResolution: vref[1] as VideoResolution, billedSeconds: Number(vref[2]) }
+  }
   const out: ReturnType<typeof resolveVideoModel> = { model: 'kling-v3.0-std' }
   const dur = /-(\d+)s\b/.exec(s)
   if (dur) {
@@ -6450,6 +6457,7 @@ function draftResolution(model: string | undefined, resolution?: string): '480p'
 function assertBatch(model: string | undefined, hasFrame = false): void {
   if (model !== 'magi-2') throw new Error('Batch works on magi-2 only. Pass model magi-2, or leave batch out.')
   if (hasFrame) throw new Error('Batch cannot use a start or end frame. Remove the frame, or leave batch out.')
+  if (MODEL_CAPABILITIES[model].batchPaused) throw new Error('Batch is temporarily paused. Generate with Batch off.')
 }
 
 export const generateVideo: Operation<{
@@ -6604,6 +6612,13 @@ export const generateVideo: Operation<{
           `Registry entries like "kling-v3-standard-8s" or "seedance-2-1080p-8s" are COST keys, not model ids — ` +
           `pass the base id and set duration / videoResolution as separate params.`
       )
+    }
+    // A host can confirm by replaying the parsed input. Preserve the pasted cost key for that second quote.
+    input = { ...input }
+    const requestedRefKey = resolved.billedSeconds !== undefined ? input.model.trim().toLowerCase() : undefined
+    if (resolved.billedSeconds !== undefined && input.duration === undefined) {
+      const clips = referenceVideoClips(input)
+      if (clips.length) input.duration = resolved.billedSeconds - checkReferenceSeconds(resolved.model, 'video', clips).billed
     }
     input.model = resolved.model
     if (input.seedanceDraft || (input.model === 'seedance-2.5' && (input.videoResolution ?? resolved.videoResolution) === '4k')) {
@@ -6996,6 +7011,9 @@ export const generateVideo: Operation<{
     // prompt @mentions included, and measures each clip itself, so the caller's seconds are not needed.
     const desktop = ctx.desktop()
     const desktopQuotes = await desktop.hasCapability('video-quote')
+    if (requestedRefKey && !desktopQuotes && !input.videoReferenceAssetId && !input.videoReferenceAssetIds?.length) {
+      return ok({ requires_clarification: true, missing: ['videoReferenceAssetIds'], message: `${requestedRefKey} needs a reference video. Pass its asset ID.` })
+    }
     // An older desktop quotes H3 Max only, so this op builds the key and needs a length for EVERY
     // reference clip, in both shapes. A missing one does not fail the generation (the server probes
     // and corrects upward): it under-quotes, which is worse than asking. Wan 3.0 bills reference video
@@ -7093,6 +7111,9 @@ export const generateVideo: Operation<{
           videoReferenceSecondsEach: referenceClips,
           batch: input.batch,
         }))
+    if (requestedRefKey && costKey !== requestedRefKey) {
+      return ok({ requires_clarification: true, missing: [], message: `The requested key is ${requestedRefKey}, but this output and its references price as ${costKey}. Check the output duration, resolution and reference videos.` })
+    }
     // Hard consent gate, checked before any spend: the real-face route is
     // consent-attested by design (the desktop enforces it too).
     if (input.seedanceRealFace && !input.realFaceConsent) {
@@ -7588,7 +7609,6 @@ export const generateAudio: Operation<{
     prompt: z
       .string()
       .min(1)
-      .max(10000)
       .describe(
         `seed-audio-1.5: plain scene description (no "SFX:" prefixes; name crowd/room size), max 10000 chars. eleven-sfx: physical CAUSE ("heavy oak door slams shut in a stone hallway"), max 450 chars. seed-tts-3 / inworld-tts-2: THE WORDS TO SPEAK verbatim (max ${ttsMaxCharactersFor('seed-tts-3')} on seed-tts-3, ${ttsMaxCharactersFor('inworld-tts-2')} on inworld-tts-2) — its length is the bill.`
       ),
@@ -7981,18 +8001,19 @@ interface ToolRunAnswer {
 }
 
 /** The reply when the desktop measured a tool's media above the credits it was sent: nothing ran, and that price is the one to approve. */
-function toolPriceChanged(tool: string, held: number, exceeded: { credits: number; costKey: string; fingerprint?: string }, takesApprovedCredits = true): OperationResult {
+function toolPriceChanged(tool: string, held: number, exceeded: { credits: number; costKey?: string; fingerprint?: string }, requestId?: string): OperationResult {
   return ok({
     requires_confirm: true,
     quote_exceeded: true,
-    variant: exceeded.costKey,
+    ...(exceeded.costKey ? { variant: exceeded.costKey } : {}),
+    ...(requestId ? { requestId } : {}),
     estimated_cents: exceeded.credits,
     estimated_credits: exceeded.credits,
     approvedCredits: exceeded.credits,
     ...(exceeded.fingerprint ? { quote_fingerprint: exceeded.fingerprint } : {}),
     message:
-      `Nothing ran. Slates measured this ${tool} at ${fmtCredits(exceeded.credits)} (${exceeded.costKey}), above the ${fmtCredits(held)} it was held to. ` +
-      `Tell the user, and once they approve, re-call with confirm=true${takesApprovedCredits ? ` and approvedCredits=${exceeded.credits}` : ''}.`,
+      `Nothing ran. Slates measured this ${tool} at ${fmtCredits(exceeded.credits)}${exceeded.costKey ? ` (${exceeded.costKey})` : ''}, above the ${fmtCredits(held)} it was held to. ` +
+      `Tell the user, and once they approve, re-call with confirm=true and approvedCredits=${exceeded.credits}${requestId ? ` and requestId=${requestId}` : ''}.`,
   })
 }
 
@@ -9139,6 +9160,7 @@ const studioImageInput = z.object({
   aspectRatio: zEnum(NB3_STUDIO_ASPECT_RATIOS).optional(),
   folderId: folderIdField,
   requestId: z.string().uuid().optional().describe('Optional stable UUID; reuse on retry so one run never pays twice.'),
+  approvedCredits: z.number().int().positive().optional(),
   confirm: z.boolean().optional().describe(CONFIRM_PARAM),
 }).strict()
 
@@ -9148,7 +9170,7 @@ export const imageStudio: Operation<z.infer<typeof studioImageInput>> = {
   billable: true,
   input: studioImageInput,
   async run(input, ctx) {
-    const { action, sourceAssetId, markedImageAssetId, layers, numLayers, objects, placement, task, target, requestId, confirm, ...request } = input
+    const { action, sourceAssetId, markedImageAssetId, layers, numLayers, objects, placement, task, target } = input
     if (action !== 'svg_layering' && !sourceAssetId) throw new Error(`${action} requires sourceAssetId.`)
     if (action !== 'decompose_layers' && (layers !== undefined || numLayers !== undefined)) throw new Error('Layer inputs require decompose_layers.')
     if (action !== 'segment_cutouts' && (objects !== undefined || placement !== undefined || markedImageAssetId !== undefined)) throw new Error('Cutout inputs require segment_cutouts.')
@@ -9185,30 +9207,34 @@ export const imageStudio: Operation<z.infer<typeof studioImageInput>> = {
     const refs = await resolveAssetRefs(ctx, input.projectId, refInputs.map(({ ref }) => ref))
     const echo = describeResolvedRefs(refInputs, refs)
     const price = await studioImagePrice(ctx, costKey)
-    if (price.credits > CONFIRM_CREDITS && !confirm) {
+    const requestId = input.requestId ?? randomUUID()
+    if (price.credits > CONFIRM_CREDITS && !input.confirm) {
       return ok({
-        requires_confirm: true, variant: costKey, estimated_credits: price.credits, approvedCredits: price.list,
-        message: `Cost: ${fmtCredits(price.credits)}. ${echo ? echo + ' ' : ''}Re-call with confirm=true after the user approves.`,
+        requires_confirm: true, variant: costKey, estimated_credits: price.credits, approvedCredits: price.list, requestId,
+        message: `Cost: ${fmtCredits(price.credits)}. ${echo ? echo + ' ' : ''}After approval, re-call with confirm=true, approvedCredits=${price.list} and requestId=${requestId}. Reuse this ID on retry.`,
       })
     }
-    const approved = approvedSpend(ctx)
+    const approved = approvedSpend(ctx, input)
     if (approved.approvedCredits != null && price.list > approved.approvedCredits) {
-      return toolPriceChanged('Nano Banana 3 Studio', approved.approvedCredits, { credits: price.list, costKey }, false)
+      return toolPriceChanged('Nano Banana 3 Studio', approved.approvedCredits, { credits: price.list, costKey }, requestId)
     }
     const result = await desktop.post<Record<string, unknown>>('/agent/generation/image-studio', {
-      ...request, action, resolution, numLayers, layers, objects, placement, task, target,
-      ...(requestId ? { generationId: requestId } : {}),
+      projectId: input.projectId, prompt: input.prompt, aspectRatio: input.aspectRatio, ...folderBody(input.folderId),
+      action, resolution, numLayers, layers, objects, placement, task, target, generationId: requestId,
       ...(sourceAssetId ? { sourceAssetId: refs.id(sourceAssetId) } : {}),
       ...(markedImageAssetId ? { markedImageAssetId: refs.id(markedImageAssetId) } : {}),
       ...heldBody(approved.approvedCredits ?? price.list, approved.quoteFingerprint),
+    }).catch((error: unknown) => {
+      throw new Error(`${error instanceof Error ? error.message : String(error)} Retry with requestId=${requestId}.`, { cause: error })
     })
-    return ok(result, [JSON.stringify(result), echo].filter(Boolean).join('\n'))
+    const data = { ...result, requestId }
+    return ok(data, [JSON.stringify(data), echo].filter(Boolean).join('\n'))
   },
 }
 
 export const upscaleImage: Operation<{
   projectId: string; assetId: string; factor?: 2 | 4; engine?: 'topaz' | 'nano-banana-3';
-  resolution?: Nb3UpsampleResolution; confirm?: boolean; requestId?: string
+  resolution?: Nb3UpsampleResolution; confirm?: boolean; requestId?: string; approvedCredits?: number
 }> = {
   id: 'slates_upscale_image',
   billable: true,
@@ -9222,6 +9248,7 @@ export const upscaleImage: Operation<{
     factor: z.union([z.literal(2), z.literal(4)]).optional(),
     engine: z.enum(['topaz', 'nano-banana-3']).optional(),
     resolution: z.enum(NB3_UPSAMPLE_RESOLUTIONS).optional(),
+    approvedCredits: z.number().int().positive().optional(),
     confirm: z.boolean().optional().describe(CONFIRM_PARAM),
     requestId: z.string().uuid().optional().describe('A new UUID per intended upscale; the same one on a retry. Absent: one is made for this call.'),
   }).strict(),
@@ -9244,6 +9271,7 @@ export const upscaleImage: Operation<{
     const price = costKey ? await studioImagePrice(ctx, costKey) : null
     const credits = price?.credits ?? quote?.credits
     if (credits == null) throw new Error(quote?.refused ?? 'This picture cannot be upscaled at that size.')
+    const list = price?.list ?? credits
     const name = quote?.code ?? ref.code ?? ref.id
     const size = quote ? `${quote.factor}x (${quote.width}x${quote.height} to ${quote.outWidth}x${quote.outHeight})` : resolution.toUpperCase()
     // Minted here, before the confirm gate, and handed back with the quote: the
@@ -9252,14 +9280,14 @@ export const upscaleImage: Operation<{
     const requestId = input.requestId ?? randomUUID()
     if (credits > CONFIRM_CREDITS && !input.confirm) {
       return ok({
-        requires_confirm: true, estimated_credits: credits, estimated_cents: credits, requestId,
-        ...(quote ? { factor: quote.factor, width: quote.width, height: quote.height, outWidth: quote.outWidth, outHeight: quote.outHeight } : { resolution, variant: costKey, approvedCredits: price?.list }),
-        message: `Cost: ${fmtCredits(credits)} to upscale ${name} ${size}. Re-call with confirm=true and requestId=${requestId} after the user explicitly OKs the spend, and keep that requestId on any retry.`,
+        requires_confirm: true, estimated_credits: credits, estimated_cents: credits, approvedCredits: list, requestId,
+        ...(quote ? { factor: quote.factor, width: quote.width, height: quote.height, outWidth: quote.outWidth, outHeight: quote.outHeight } : { resolution, variant: costKey }),
+        message: `Cost: ${fmtCredits(credits)} to upscale ${name} ${size}. Re-call with confirm=true, approvedCredits=${list} and requestId=${requestId} after the user explicitly OKs the spend, and keep that requestId on any retry.`,
       })
     }
-    const approved = approvedSpend(ctx)
-    if (costKey && price && approved.approvedCredits != null && price.list > approved.approvedCredits) {
-      return toolPriceChanged('Nano Banana 3 upsample', approved.approvedCredits, { credits: price.list, costKey }, false)
+    const approved = approvedSpend(ctx, input)
+    if (approved.approvedCredits != null && list > approved.approvedCredits) {
+      return toolPriceChanged(price ? 'Nano Banana 3 upsample' : 'upscale', approved.approvedCredits, { credits: list, costKey }, requestId)
     }
     const r = await desktop.post<{ status?: string; generationId?: string; asset?: { id: string; code: string | null; filePath: string; width: number; height: number }; credits?: number; cost_credits?: number }>(
       '/agent/generation/upscale-image', {

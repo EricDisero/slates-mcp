@@ -321,12 +321,19 @@ try {
     }
     // Batch: the quote and the send carry the flag, and no call waits 24 hours.
     quote = { costKey: videoCostKey({ model: 'magi-2', duration: 5, batch: true }), credits: 13 }
-    const batch = await generateVideo.run({ ...magi, aspectRatio: '16:9', prompt: 'A runner.', batch: true, confirm: true }, ctxFor(d, cloud({ [quote.costKey]: 13 })))
-    assert.deepEqual([batch.data.variant, batch.data.cost_credits], ['magi-2-batch-1080p-5s', 13])
-    assert.match(batch.text, /up to 24 hours/)
-    assert.equal(d.sent('POST /agent/generation/video-quote').at(-1).request.batch, true)
-    const sentBatch = d.sent('POST /agent/generation/video').at(-1)
-    assert.deepEqual([sentBatch.batch, sentBatch.background, sentBatch.maxCredits], [true, true, 13])
+    const runBatch = () => generateVideo.run({ ...magi, aspectRatio: '16:9', prompt: 'A runner.', batch: true, confirm: true }, ctxFor(d, cloud({ [quote.costKey]: 13 })))
+    if (MODEL_CAPABILITIES['magi-2'].batchPaused) {
+      const before = d.requests.length
+      await assert.rejects(runBatch(), /temporarily paused/i)
+      assert.equal(d.requests.length, before, 'a paused batch reaches neither desktop quote nor submission')
+    } else {
+      const batch = await runBatch()
+      assert.deepEqual([batch.data.variant, batch.data.cost_credits], ['magi-2-batch-1080p-5s', 13])
+      assert.match(batch.text, /up to 24 hours/)
+      assert.equal(d.sent('POST /agent/generation/video-quote').at(-1).request.batch, true)
+      const sentBatch = d.sent('POST /agent/generation/video').at(-1)
+      assert.deepEqual([sentBatch.batch, sentBatch.background, sentBatch.maxCredits], [true, true, 13])
+    }
     for (const shape of [{}, { prompt: '😀'.repeat(15001) }]) {
       assert.deepEqual((await generateVideo.run({ ...magi, ...shape }, ctx)).data.missing, ['prompt'])
     }
@@ -577,15 +584,17 @@ try {
       const input = imageStudio.input.parse({ projectId, ...fields })
       const previous = d.sent(studioRoute).length
       const quote = (await imageStudio.run(input, ctx)).data
-      assert.deepEqual([quote.requires_confirm, quote.variant, quote.estimated_credits], [true, key, 24])
+      assert.deepEqual([quote.requires_confirm, quote.variant, quote.estimated_credits, quote.approvedCredits], [true, key, 24, 24])
+      assert.ok(quote.requestId)
       assert.equal(d.sent(studioRoute).length, previous, 'over-threshold calls quote before dispatch')
       const capped = { ...ctx, spend: { approved: () => true, approvedCredits: 23 } }
       assert.equal((await imageStudio.run({ ...input, confirm: true }, capped)).data.quote_exceeded, true)
       assert.equal(d.sent(studioRoute).length, previous, 'quotes that exceed the approval never send')
       await assert.rejects(imageStudio.run({ ...input, confirm: true }, { ...ctx, spend: { approved: () => false } }), /approval .* withdrawn/)
-      await imageStudio.run({ ...input, confirm: true }, { ...ctx, spend: { approved: () => true, approvedCredits: 24, quoteFingerprint: 'approved-studio' } })
+      await imageStudio.run(imageStudio.input.parse({ ...input, confirm: true, approvedCredits: 1, requestId: quote.requestId }), { ...ctx, spend: { approved: () => true, approvedCredits: 24, quoteFingerprint: 'approved-studio' } })
       const sent = d.sent(studioRoute).at(-1)
       assert.equal(sent.maxCredits, 24)
+      assert.equal(sent.generationId, quote.requestId)
       assert.equal(sent.quoteFingerprint, 'approved-studio')
       assert.equal(sent.sourceAssetId, fields.sourceAssetId ? id(1) : undefined)
       assert.equal(sent.markedImageAssetId, fields.markedImageAssetId ? id(100) : undefined)
@@ -594,7 +603,7 @@ try {
     await assert.rejects(imageStudio.run({ projectId, action: 'segment_cutouts', sourceAssetId: foreign, objects: ['boat'] }, ctx), /No asset matching/)
     const nb3 = { projectId, assetId: 'IMG-A1', engine: 'nano-banana-3', resolution: '8k' }
     const upscaleQuote = (await upscaleImage.run(nb3, ctx)).data
-    assert.equal(upscaleQuote.variant, 'nano-banana-3-upsample-8k')
+    assert.deepEqual([upscaleQuote.variant, upscaleQuote.approvedCredits], ['nano-banana-3-upsample-8k', 24])
     await upscaleImage.run({ ...nb3, confirm: true, requestId: upscaleQuote.requestId }, ctx)
     assert.deepEqual(d.sent(upscaleRoute).at(-1), { projectId, assetId: id(1), requestId: upscaleQuote.requestId, engine: 'nano-banana-3', resolution: '8k', maxCredits: 24 })
     d.requests.length = 0
