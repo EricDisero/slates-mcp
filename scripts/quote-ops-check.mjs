@@ -579,6 +579,7 @@ try {
       [{ action: 'decompose_layers', sourceAssetId: 'IMG-A1', layers: ['front', 'middle', 'back'] }, 'nano-banana-3-layers-2k-3l'],
       [{ action: 'segment_cutouts', sourceAssetId: 'IMG-A1', markedImageAssetId: 'IMG-B0', objects: ['boat', 'dock'], placement: 'centered' }, 'nano-banana-3-segment-2k-2o'],
       [{ action: 'svg_layering', prompt: 'Stacked blue circles.' }, 'nano-banana-3-svg-1k'],
+      [{ action: 'svg_layering', prompt: 'A logo in the style of reference 1 and 2.', sourceAssetId: 'IMG-A1', referenceAssetIds: ['IMG-B1', id(102)] }, 'nano-banana-3-svg-1k'],
       [{ action: 'dense_perception', sourceAssetId: 'IMG-A1', task: 'metric_depth', resolution: '8k' }, 'nano-banana-3-perception-8k'],
     ]) {
       const input = imageStudio.input.parse({ projectId, ...fields })
@@ -598,7 +599,18 @@ try {
       assert.equal(sent.quoteFingerprint, 'approved-studio')
       assert.equal(sent.sourceAssetId, fields.sourceAssetId ? id(1) : undefined)
       assert.equal(sent.markedImageAssetId, fields.markedImageAssetId ? id(100) : undefined)
+      assert.deepEqual(sent.referenceAssetIds, fields.referenceAssetIds ? [id(101), id(102)] : undefined, 'SVG references resolve badge codes and UUIDs')
     }
+    // The SVG reads the source and its references as one list, capped by the Nano Banana 3 row: refused, never trimmed.
+    const svgCap = MODEL_CAPABILITIES['nano-banana-3'].maxRefImages
+    const svgSent = d.sent(studioRoute).length
+    const overSvg = await imageStudio.run(imageStudio.input.parse({ projectId, action: 'svg_layering', prompt: 'Icons.', sourceAssetId: 'IMG-A1',
+      referenceAssetIds: Array.from({ length: svgCap }, (_, i) => `IMG-B${i}`), confirm: true }), ctx)
+    assert.deepEqual([overSvg.data.requires_clarification, overSvg.data.missing], [true, ['referenceAssetIds']], 'source plus a full set of references is over the cap')
+    assert.equal(d.sent(studioRoute).length, svgSent, 'an SVG over the reference cap never sends')
+    assert.throws(() => imageStudio.input.parse({ projectId, action: 'svg_layering', prompt: 'Icons.', referenceAssetIds: Array.from({ length: svgCap + 1 }, (_, i) => `IMG-B${i}`) }), 'the schema caps referenceAssetIds at the row')
+    await assert.rejects(imageStudio.run({ projectId, action: 'dense_perception', sourceAssetId: 'IMG-A1', task: 'metric_depth', referenceAssetIds: ['IMG-B1'] }, ctx), /requires svg_layering/)
+    await assert.rejects(imageStudio.run({ projectId, action: 'svg_layering', prompt: 'Icons.', referenceAssetIds: ['IMG-Z9'] }, ctx), /No asset matching/)
     await assert.rejects(imageStudio.run({ projectId, action: 'decompose_layers', sourceAssetId: 'IMG-A1', numLayers: 4, layers: ['a', 'b', 'c'] }, ctx), /must match/)
     await assert.rejects(imageStudio.run({ projectId, action: 'segment_cutouts', sourceAssetId: foreign, objects: ['boat'] }, ctx), /No asset matching/)
     const nb3 = { projectId, assetId: 'IMG-A1', engine: 'nano-banana-3', resolution: '8k' }

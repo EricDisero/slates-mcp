@@ -9144,10 +9144,14 @@ async function studioImagePrice(ctx: OperationContext, costKey: string) {
   return { credits: creditCost(entry), list: listCredits(entry) }
 }
 
+/** The image model Studio runs; its capability row caps the SVG's reference images. */
+const NB3_STUDIO_MODEL = 'nano-banana-3'
+
 const studioImageInput = z.object({
   projectId: z.string().uuid(),
   action: z.enum(['decompose_layers', 'segment_cutouts', 'svg_layering', 'dense_perception']),
   sourceAssetId: z.string().min(1).optional(),
+  referenceAssetIds: z.array(z.string().min(1)).min(1).max(imageReferenceCap(NB3_STUDIO_MODEL)).optional().describe(`svg_layering only: project images that guide the SVG, UUIDs or badge codes ("IMG-A8"), resolved at call time. With sourceAssetId, at most ${imageReferenceCap(NB3_STUDIO_MODEL)} images in all; over that is refused, never trimmed. Label each reference's role in the prompt.`),
   prompt: z.string().min(1).max(50_000).optional(),
   resolution: z.enum(NB3_RESOLUTIONS).optional(),
   numLayers: z.number().int().min(NB3_LAYER_MIN).max(NB3_LAYER_MAX).optional(),
@@ -9166,12 +9170,13 @@ const studioImageInput = z.object({
 
 export const imageStudio: Operation<z.infer<typeof studioImageInput>> = {
   id: 'slates_image_studio',
-  description: 'Nano Banana 3 Studio decomposes an image into layers, cuts out named objects, makes a layered SVG, or builds an instance, depth or normals map. Pass a source image for every action except SVG, which requires a prompt. Segment requires objects and perception requires task. Reuse requestId on retry so one run never pays twice. ' + CONFIRM_GATE_SENTENCE,
+  description: 'Nano Banana 3 Studio decomposes an image into layers, cuts out named objects, makes a layered SVG, or builds an instance, depth or normals map. Pass a source image for every action except SVG, which requires a prompt and takes optional referenceAssetIds. Segment requires objects and perception requires task. Reuse requestId on retry so one run never pays twice. ' + CONFIRM_GATE_SENTENCE,
   billable: true,
   input: studioImageInput,
   async run(input, ctx) {
-    const { action, sourceAssetId, markedImageAssetId, layers, numLayers, objects, placement, task, target } = input
+    const { action, sourceAssetId, markedImageAssetId, referenceAssetIds, layers, numLayers, objects, placement, task, target } = input
     if (action !== 'svg_layering' && !sourceAssetId) throw new Error(`${action} requires sourceAssetId.`)
+    if (action !== 'svg_layering' && referenceAssetIds !== undefined) throw new Error('referenceAssetIds requires svg_layering.')
     if (action !== 'decompose_layers' && (layers !== undefined || numLayers !== undefined)) throw new Error('Layer inputs require decompose_layers.')
     if (action !== 'segment_cutouts' && (objects !== undefined || placement !== undefined || markedImageAssetId !== undefined)) throw new Error('Cutout inputs require segment_cutouts.')
     if (action !== 'dense_perception' && (task !== undefined || target !== undefined)) throw new Error('Perception inputs require dense_perception.')
@@ -9199,12 +9204,18 @@ export const imageStudio: Operation<z.infer<typeof studioImageInput>> = {
     const desktop = ctx.desktop()
     await desktop.requireCapability('nb3-studio-v1', 'Nano Banana 3 Studio')
     if (input.folderId !== undefined) await desktop.requireCapability('media-folder', 'choosing the folder a result lands in')
-    requireGuideRead(ctx, 'nano-banana-3')
+    requireGuideRead(ctx, NB3_STUDIO_MODEL)
     const refInputs = [
       ...(sourceAssetId ? [{ ref: sourceAssetId, role: 'source image' }] : []),
       ...(markedImageAssetId ? [{ ref: markedImageAssetId, role: 'marked image' }] : []),
+      ...(referenceAssetIds ?? []).map((ref, i) => ({ ref, role: `reference image ${i + 1}` })),
     ]
     const refs = await resolveAssetRefs(ctx, input.projectId, refInputs.map(({ ref }) => ref))
+    // The SVG reads the source and its references as one list; past the cap the desktop refuses, so it is refused
+    // here first, before any quote, never trimmed.
+    const svgImages = new Set([sourceAssetId, ...(referenceAssetIds ?? [])].filter((ref): ref is string => !!ref).map((ref) => refs.id(ref)))
+    const overCap = referenceCapRefusal(NB3_STUDIO_MODEL, svgImages.size, imageReferenceCap(NB3_STUDIO_MODEL), 'referenceAssetIds')
+    if (overCap) return ok(overCap)
     const echo = describeResolvedRefs(refInputs, refs)
     const price = await studioImagePrice(ctx, costKey)
     const requestId = input.requestId ?? randomUUID()
@@ -9223,6 +9234,7 @@ export const imageStudio: Operation<z.infer<typeof studioImageInput>> = {
       action, resolution, numLayers, layers, objects, placement, task, target, generationId: requestId,
       ...(sourceAssetId ? { sourceAssetId: refs.id(sourceAssetId) } : {}),
       ...(markedImageAssetId ? { markedImageAssetId: refs.id(markedImageAssetId) } : {}),
+      ...(referenceAssetIds ? { referenceAssetIds: referenceAssetIds.map((ref) => refs.id(ref)) } : {}),
       ...heldBody(approved.approvedCredits ?? price.list, approved.quoteFingerprint),
     }).catch((error: unknown) => {
       throw new Error(`${error instanceof Error ? error.message : String(error)} Retry with requestId=${requestId}.`, { cause: error })
