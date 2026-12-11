@@ -137,6 +137,8 @@ export const ANALYTICS_EVENTS: readonly AnalyticsEvent[] = [
   { name: 'user_logged_in', senders: APP, kind: 'product', what: 'A desktop sign-in, from the app' },
   { name: 'user_logged_out', senders: APP, kind: 'product', what: 'A desktop sign-out, from the app' },
   { name: 'generation_started', senders: APP, kind: 'product', what: 'Generate pressed in the app' },
+  { name: 'director_pack_activated', senders: APP, kind: 'product', what: 'A different Director Pack became active on a project' },
+  { name: 'timeline_video_exported', senders: APP, kind: 'product', what: 'A completed timeline MP4 was added to Review' },
   { name: 'desktop_signed_in', senders: API, kind: 'product', what: 'A desktop sign-in, from the server (first=true on the first)' },
   { name: 'generation_charged', senders: API, kind: 'product', what: "A generation's credits debited, from the server" },
   { name: 'agent_brain_turn', senders: API, kind: 'product', what: 'One Studio Agent turn on the server brain' },
