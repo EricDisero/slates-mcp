@@ -9934,6 +9934,30 @@ async function requireSoundPrecision(desktop: ReturnType<OperationContext['deskt
   await desktop.requireCapability('sound-precision', 'sound edges to the sample, millisecond crossfades and the sound bitrate')
 }
 
+// Attack alignment (SFX starter pack plan): a sound lands by its attack (steepest rise into its hit), its start or
+// its peak; the desktop measures it. Shared by add-clip, move and the Stock SFX ops below.
+type AttackAlign = 'attack' | 'start' | 'peak'
+const ATTACK_ALIGN_MODES = ['attack', 'start', 'peak'] as const
+const SFX_CATEGORY_IDS = ['impacts', 'whooshes', 'suckbacks-risers', 'downers-falls', 'clicks-ui', 'foley-subtle', 'stings'] as const
+const attackAlignInput = {
+  align: z.enum(ATTACK_ALIGN_MODES).optional().describe("A sound: which moment lands on targetSec. attack (its hit: use for impacts, whooshes, suckbacks), start (the file's first sample) or peak (its loudest). Default start."),
+  targetSec: z.number().min(0).optional().describe('A sound: the timeline second its align moment lands on (a cut, beat or landing).'),
+}
+type AlignedAnswer = { timelineStartSec?: number; alignedTargetSec?: number; attackSec?: number | null; alignMode?: string; trimmed?: boolean }
+const alignedLine = (r: AlignedAnswer): string =>
+  `Its ${r.alignMode ?? 'start'} lands at ${r.alignedTargetSec ?? '?'}s (clip starts ${r.timelineStartSec ?? '?'}s${r.attackSec != null ? `, attack ${r.attackSec}s into the file` : ''}${r.trimmed ? ', in-point trimmed' : ''}).`
+
+/** `align` and `targetSec` as the desktop reads them, after its capability check; targetSec alone aligns by start. */
+async function attackAlignOf(
+  desktop: ReturnType<OperationContext['desktop']>,
+  input: { align?: AttackAlign; targetSec?: number },
+): Promise<{ align: AttackAlign; targetSec: number } | null> {
+  if (input.align === undefined && input.targetSec === undefined) return null
+  if (input.targetSec === undefined) throw new Error('align needs targetSec: the timeline second the sound lands on.')
+  await desktop.requireCapability('stock-sfx', 'placing a sound by its attack')
+  return { align: input.align ?? 'start', targetSec: input.targetSec }
+}
+
 export const addClipToTimeline: Operation<{
   projectId: string; timelineId?: string
   assetId: string
@@ -9941,10 +9965,12 @@ export const addClipToTimeline: Operation<{
   startFrame?: number
   sourceInFrame?: number
   sourceOutFrame?: number
+  align?: AttackAlign
+  targetSec?: number
 } & SoundEdges> = {
   id: 'slates_add_clip_to_timeline',
   description:
-    "Append a video or audio asset from the project to the project's timeline (or place it at an explicit startFrame). Defaults match the desktop UI: video clips go to the end of the first video track; audio clips (music, voiceover, AI audio) go after the last clip on the first AUDIO track and are mixed under the video on export. An empty timeline auto-adopts the first video clip's resolution and frame rate; later higher-resolution clips raise the canvas. Overlapping video clips resolve top-track-wins. Optionally trim with sourceInFrame/sourceOutFrame (frames at the SOURCE fps). An audio asset may instead take startSec, sourceInSec and sourceOutSec (or sourceInSample/sourceOutSample) to the sample, for a music edit between frames; with no startSec it starts where the lane's last sound ends, so clips appended in turn butt exactly. Use slates_get_timeline first to see current clips and pick positions. To lay a board's chosen clips in board order, use slates_edit_cut (build) instead.",
+    "Append a video or audio asset from the project to the project's timeline (or place it at an explicit startFrame). Defaults match the desktop UI: video clips go to the end of the first video track; audio clips (music, voiceover, AI audio) go after the last clip on the first AUDIO track and are mixed under the video on export. An empty timeline auto-adopts the first video clip's resolution and frame rate; later higher-resolution clips raise the canvas. Overlapping video clips resolve top-track-wins. Optionally trim with sourceInFrame/sourceOutFrame (frames at the SOURCE fps). An audio asset may instead take startSec, sourceInSec and sourceOutSec (or sourceInSample/sourceOutSample) to the sample, for a music edit between frames; with no startSec it starts where the lane's last sound ends, so clips appended in turn butt exactly. A sound effect lands on a cut or beat by its hit: align attack (or peak) with targetSec puts that moment of the sound at targetSec, trimming its in-point if the lead-in would start before 0; the answer gives timelineStartSec, alignedTargetSec, attackSec and trimmed. align needs no frame fields; targetSec alone aligns by start. Use slates_get_timeline first to see current clips and pick positions. To lay a board's chosen clips in board order, use slates_edit_cut (build) instead.",
   input: z.object({
     projectId: z.string().uuid(), timelineId: z.string().uuid().optional(),
     assetId: z.string().uuid().describe('Video or audio asset already in the project.'),
@@ -9953,11 +9979,16 @@ export const addClipToTimeline: Operation<{
     sourceInFrame: z.number().int().min(0).optional(),
     sourceOutFrame: z.number().int().min(1).optional(),
     ...soundEdgesInput,
+    ...attackAlignInput,
   }),
   async run(input, ctx) {
     const desktop = ctx.desktop()
     await desktop.requireCapability('timeline', 'timeline editing')
     await requireNamedCut(desktop, input.timelineId)
+    const align = await attackAlignOf(desktop, input)
+    if (align && (input.startFrame !== undefined || input.sourceInFrame !== undefined || input.sourceOutFrame !== undefined)) {
+      throw new Error('With align, send targetSec (and sourceOutSec to trim its end), not frames.')
+    }
     const precise = asksSoundEdges(input)
     if (precise && (input.startFrame !== undefined || input.sourceInFrame !== undefined || input.sourceOutFrame !== undefined)) {
       throw new Error("Send the clip's edges in frames or in seconds and samples, not both.")
@@ -9984,6 +10015,7 @@ export const addClipToTimeline: Operation<{
       sourceInFrame: input.sourceInFrame,
       sourceOutFrame: input.sourceOutFrame,
       ...Object.fromEntries(SOUND_EDGE_FIELDS.map((field) => [field, input[field]])),
+      ...align,
     })
     const clip = r.clip ?? {}
     // Code + label for the chat reference: prefer fields on the clip, fall
@@ -9997,7 +10029,84 @@ export const addClipToTimeline: Operation<{
     const frames =
       clip.durationFrames ??
       (clip.endFrame != null && clip.startFrame != null ? clip.endFrame - clip.startFrame : '?')
-    return ok(r, `Added ${ref} to timeline at frame ${clip.startFrame ?? '?'} (${frames} frames long).`)
+    const aligned = align ? ` ${alignedLine(r as AlignedAnswer)}` : ''
+    return ok(r, `Added ${ref} to timeline at frame ${clip.startFrame ?? '?'} (${frames} frames long).${aligned}`)
+  },
+}
+
+// ── Stock SFX and My SFX (SFX starter pack plan) ──
+// The bundled pack and the person's saved sounds are on disk: listing, placing and saving spend nothing.
+
+export const listStockSfx: Operation<{ category?: typeof SFX_CATEGORY_IDS[number]; tag?: string; q?: string; maxDurationSec?: number; includeMine?: boolean }> = {
+  id: 'slates_list_stock_sfx',
+  description:
+    "List the sound effects that come with Slates (the curated Stock SFX pack: impacts, whooshes, risers and suckbacks, downers, clicks, quiet foley, stings) and the user's saved My SFX. Free: 0 credits, on this machine, instant. Each sound gives id, name, category, tags, durationSec, attackSec, peakSec and its source. Check here before generating a sound effect: offer the user these first, and a paid generated one only for a sound the pack lacks. Filter by category, tag, words (q) or longest length; includeMine false leaves out My SFX. Place one with slates_add_stock_sfx. Requires stock-sfx; update Slates on capability refusal.",
+  input: z
+    .object({
+      category: z.enum(SFX_CATEGORY_IDS).optional(),
+      tag: z.string().min(1).optional().describe('One tag, such as dark or transition.'),
+      q: z.string().min(1).optional().describe('Words to match in the name, description, tags or mood.'),
+      maxDurationSec: z.number().positive().optional().describe('Only sounds this long or shorter.'),
+      includeMine: z.boolean().optional().describe('Include My SFX. Default true.'),
+    })
+    .strict(),
+  async run(input, ctx) {
+    const desktop = ctx.desktop()
+    await desktop.requireCapability('stock-sfx', 'Stock SFX')
+    const r = await desktop.get<{ sounds: unknown[]; count: number }>('/agent/sfx/stock', {
+      category: input.category, tag: input.tag, q: input.q, maxDurationSec: input.maxDurationSec,
+      includeMine: input.includeMine === false ? false : undefined,
+    })
+    return ok(r, `${r.count} sound${r.count === 1 ? '' : 's'}, 0 credits each. ${JSON.stringify(r)}`)
+  },
+}
+
+export const addStockSfx: Operation<{
+  projectId: string; timelineId?: string; stockSfxId: string; targetSec: number; trackId?: string; align?: AttackAlign; volumeDb?: number
+}> = {
+  id: 'slates_add_stock_sfx',
+  description:
+    "Put a Stock SFX or My SFX sound (an id from slates_list_stock_sfx) on the timeline so its hit lands on targetSec: a cut, a beat or a motion landing. align attack (the default for a hit; a bed defaults to start), start or peak. It goes on the first free audio lane, or trackId, and joins the project as an audio card the first time, reused after. Free: 0 credits. Answers clipId, assetId, assetCode, trackId, timelineStartSec, alignedTargetSec, attackSec, alignMode and trimmed (the in-point moved because the lead-in would start before 0). Move it later with slates_edit_timeline_clips (move, align, targetSec). Requires stock-sfx; update Slates on capability refusal.",
+  input: z
+    .object({
+      projectId: z.string().uuid(),
+      timelineId: z.string().uuid().optional().describe("A named cut; omit for the project's timeline."),
+      stockSfxId: z.string().min(1).describe('A sound id from slates_list_stock_sfx.'),
+      targetSec: z.number().min(0).describe('The timeline second the sound lands on.'),
+      trackId: z.string().uuid().optional().describe('An audio lane. Default: the first free one, or a new one.'),
+      align: z.enum(ATTACK_ALIGN_MODES).optional().describe("Which moment lands on targetSec. Default: attack for a hit, start for a bed."),
+      volumeDb: z.number().min(-60).max(12).optional().describe('Clip gain in dB.'),
+    })
+    .strict(),
+  async run(input, ctx) {
+    const desktop = ctx.desktop()
+    await desktop.requireCapability('stock-sfx', 'adding a Stock SFX sound')
+    await requireNamedCut(desktop, input.timelineId)
+    const r = await desktop.post<AlignedAnswer & { clipId?: string; assetCode?: string | null }>('/agent/sfx/add', input)
+    return ok(r, `Added ${r.assetCode ?? input.stockSfxId} (clip ${r.clipId ?? '?'}), 0 credits. ${alignedLine(r)}`)
+  },
+}
+
+export const saveMySfx: Operation<{ projectId: string; assetId: string; name?: string; category?: typeof SFX_CATEGORY_IDS[number]; tags?: string[] }> = {
+  id: 'slates_save_my_sfx',
+  description:
+    "Save a project's audio asset into My SFX, as Save to my SFX on its card does: kept for every project on this computer with its attack and tags, listed by slates_list_stock_sfx and placed by slates_add_stock_sfx at 0 credits. Bank a generated sound effect that came out well, so it is paid for once. Saving the same sound again updates its row. Free. Requires stock-sfx; update Slates on capability refusal.",
+  input: z
+    .object({
+      projectId: z.string().uuid(),
+      assetId: z.string().min(1).describe('An audio asset: its code (AUD-S1) or id.'),
+      name: z.string().min(1).max(80).optional(),
+      category: z.enum(SFX_CATEGORY_IDS).optional().describe('Default: guessed from its shape.'),
+      tags: z.array(z.string().min(1)).max(12).optional().describe('Words to find it by.'),
+    })
+    .strict(),
+  async run(input, ctx) {
+    const desktop = ctx.desktop()
+    await desktop.requireCapability('stock-sfx', 'saving to My SFX')
+    const asset = (await resolveAssetRefs(ctx, input.projectId, [input.assetId])).row(input.assetId)
+    const r = await desktop.post<{ sound?: { id?: string; name?: string } }>('/agent/sfx/save-mine', { ...input, assetId: asset.id })
+    const ref = asset.code ? (asset.label ? `${asset.code} — ${asset.label}` : asset.code) : asset.id
+    return ok(r, `Saved ${ref} to My SFX as ${r.sound?.name ?? '?'} (id ${r.sound?.id ?? '?'}).`)
   },
 }
 
@@ -10121,10 +10230,11 @@ export const editTimelineClips: Operation<{
   edge?: 'start' | 'end'; frame?: number; sec?: number; deltaFrames?: number; deltaSourceFrames?: number
   startFrame?: number; trackId?: string; timelineId?: string
   mode?: 'overwrite' | 'ripple' | 'roll' | 'insert'
+  align?: AttackAlign; targetSec?: number
 }> = {
   id: 'slates_edit_timeline_clips',
   description:
-    "Trim, roll, ripple, slip, move or split clips on the timeline, as the timeline's tools do; the source files are untouched (to cut a new file, use slates_trim_video). trim moves one edge (edge, then frame or deltaFrames): mode overwrite (default) covers a neighbour it grows into, ripple moves the lane's later clips by the change, roll moves the cut shared with the clip that meets this edge. A trim cuts media and never changes speed. slip changes which part of the media a clip shows without moving it (deltaFrames in timeline frames, or deltaSourceFrames in the file's). move takes clipId or clipIds, keeps their spacing, to startFrame or by deltaFrames, optionally onto trackId (a lane of the same type); mode overwrite cuts what they land on, insert pushes the lane's later clips right (a landing inside a clip moves to its nearer edge). split cuts at frame (or sec) every clip under it on the timeline, or only clipIds. layout makes compartments from picture clips on different lanes: clipIds in panel order, the leading clip (the speaker) first, and layout grid (four equal), one-plus-three (one large, three small), one-plus-four (one large, four small, a bento) or side-by-side (two); from frame (default the latest start among them) the leading clip shrinks from where it is into the first panel and the others rise into theirs one after another, with rounded corners and a soft shadow, inside the frame's safe area on 16:9 and 9:16. It writes ordinary keys (position, scale, crop, opacity, radius, shadow), so slates_set_clip_keyframes can retime them, and answers each clip's panel and the frames it arrives over. Returns the clips it wrote as they now stand, the ids it deleted, the cut's durationFrames and any staleTransitions (whose clips no longer meet); a refused edit says why.",
+    "Trim, roll, ripple, slip, move or split clips on the timeline, as the timeline's tools do; the source files are untouched (to cut a new file, use slates_trim_video). trim moves one edge (edge, then frame or deltaFrames): mode overwrite (default) covers a neighbour it grows into, ripple moves the lane's later clips by the change, roll moves the cut shared with the clip that meets this edge. A trim cuts media and never changes speed. slip changes which part of the media a clip shows without moving it (deltaFrames in timeline frames, or deltaSourceFrames in the file's). move takes clipId or clipIds, keeps their spacing, to startFrame or by deltaFrames, optionally onto trackId (a lane of the same type); mode overwrite cuts what they land on, insert pushes the lane's later clips right (a landing inside a clip moves to its nearer edge); one sound clip with align (attack, start or peak) and targetSec moves so that moment lands on targetSec, answering timelineStartSec, alignedTargetSec and attackSec. split cuts at frame (or sec) every clip under it on the timeline, or only clipIds. layout makes compartments from picture clips on different lanes: clipIds in panel order, the leading clip (the speaker) first, and layout grid (four equal), one-plus-three (one large, three small), one-plus-four (one large, four small, a bento) or side-by-side (two); from frame (default the latest start among them) the leading clip shrinks from where it is into the first panel and the others rise into theirs one after another, with rounded corners and a soft shadow, inside the frame's safe area on 16:9 and 9:16. It writes ordinary keys (position, scale, crop, opacity, radius, shadow), so slates_set_clip_keyframes can retime them, and answers each clip's panel and the frames it arrives over. Returns the clips it wrote as they now stand, the ids it deleted, the cut's durationFrames and any staleTransitions (whose clips no longer meet); a refused edit says why.",
   input: z.object({
     projectId: z.string().uuid(),
     action: z.enum(['trim', 'slip', 'move', 'split', 'layout']),
@@ -10144,11 +10254,16 @@ export const editTimelineClips: Operation<{
     margin: z.number().min(0).max(0.3).optional().describe("layout: space round the edge, past the safe area, in fractions of the frame's shorter side. Default 0.04."),
     seconds: z.number().min(0).max(10).optional().describe('layout: how long each panel takes to arrive. Default 0.6.'),
     staggerSeconds: z.number().min(0).max(5).optional().describe('layout: how far apart the panels arrive. Default 0.12.'),
+    ...attackAlignInput,
   }),
   async run(input, ctx) {
     const desktop = ctx.desktop()
     await desktop.requireCapability('timeline-editing', 'editing clips on the timeline')
-    const { action, ...body } = input
+    const { action, align: _align, targetSec: _targetSec, ...rest } = input
+    if (action !== 'move' && (input.align !== undefined || input.targetSec !== undefined)) throw new Error('align and targetSec go with action move.')
+    const aligned = action === 'move' ? await attackAlignOf(desktop, input) : null
+    if (aligned && (input.startFrame !== undefined || input.deltaFrames !== undefined)) throw new Error('With align, send targetSec, not startFrame or deltaFrames.')
+    const body = { ...rest, ...aligned }
     if ((action === 'trim' || action === 'slip') && !input.clipId) throw new Error(`${action} needs a clipId.`)
     if (action === 'trim' && !input.edge) throw new Error("trim needs an edge: 'start' or 'end'.")
     if (action === 'move' && !input.clipId && !input.clipIds) throw new Error('move needs clipId or clipIds.')
@@ -15965,6 +16080,9 @@ export const ALL_OPERATIONS: ReadonlyArray<Operation<unknown>> = [
   getTimeline as unknown as Operation<unknown>,
   getTimelineLoudness as unknown as Operation<unknown>,
   addClipToTimeline as unknown as Operation<unknown>,
+  listStockSfx as unknown as Operation<unknown>,
+  addStockSfx as unknown as Operation<unknown>,
+  saveMySfx as unknown as Operation<unknown>,
   reorderClips as unknown as Operation<unknown>,
   removeClip as unknown as Operation<unknown>,
   editTimelineClips as unknown as Operation<unknown>,

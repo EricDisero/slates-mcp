@@ -177,6 +177,7 @@ const REQUIRED_CAPABILITIES: Array<[token: string, what: string, fallback?: stri
   ['frame-repair', 'scanning for and repairing dropped or frozen frames'],
   ['previs-3d', 'built-in 3D previs scenes and their baked blocking clips'],
   ['editor-superpowers', 'WYSIWYG frame capture, audio event analysis, timeline checkpoints, editing parity and post-export verification'],
+  ['stock-sfx', 'Stock SFX, My SFX and placing a sound by its attack'],
 ]
 
 export async function runDoctor(): Promise<void> {

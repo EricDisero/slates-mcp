@@ -228,6 +228,9 @@ export const OPERATION_GROUPS: Record<OperationGroup, readonly string[]> = {
     'slates_get_timeline',
     'slates_get_timeline_loudness',
     'slates_add_clip_to_timeline',
+    'slates_list_stock_sfx',
+    'slates_add_stock_sfx',
+    'slates_save_my_sfx',
     'slates_reorder_clips',
     'slates_remove_clip',
     'slates_edit_timeline_clips',
@@ -393,7 +396,7 @@ export function tierFor(id: string): OperationTier {
 export const GROUP_SUMMARY: Record<OperationGroup, string> = {
   library: 'folders, favorites, pins, the Library (user-named categories of saved references: characters, locations, products, looks) and styles, templates (list, export, import), exporting original asset files, moving and copying assets and Library items between projects, moving a project into the current projects folder, revealing files on disk',
   script: 'rich script documents, anchored sections and their saved versions, reusable passages, variations and take input history',
-  timeline: 'named cuts and exporting several at once, what made an exported ad (its recipe ID); the timeline (tracks, clips, markers, settings), text, picture and HTML motion layers, captions, video export and FCP7 XML export for DaVinci Resolve or Premiere, clip trimming',
+  timeline: 'named cuts and exporting several at once, what made an exported ad (its recipe ID); the timeline (tracks, clips, markers, settings), free Stock SFX and My SFX placed by their attack, text, picture and HTML motion layers, captions, video export and FCP7 XML export for DaVinci Resolve or Premiere, clip trimming',
   ads: 'ad accounts, Google Ads Editor CSV export, split tests and winning ads',
   admin: 'rename / delete / reorder for projects, characters, locations, looks, boards, scenes and frames; shot duplicate, split and merge; spend limits',
   previs: 'built-in 3D previs: blocking scenes with colour-coded proxies and camera setups, surgical edits, the baked reference clip',
