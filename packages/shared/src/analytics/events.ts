@@ -171,6 +171,7 @@ export const ANALYTICS_EVENTS: readonly AnalyticsEvent[] = [
   { name: 'session_ended_after_error', senders: APP, kind: 'ops', what: 'The app quit within a minute of one of the failures above' },
   { name: 'payment_checkout_input', senders: API, kind: 'ops', what: 'An expected checkout step such as incomplete card details, 3DS or a saved-card fallback' },
   { name: 'payment_report_unverified', senders: API, kind: 'ops', what: 'A browser reported an error without a verified recent unpaid intent' },
+  { name: 'access_step', senders: API, kind: 'ops', what: 'Welcome, sign-in and first account check by opaque attempt reference and outcome. No link, address or session data' },
   { name: 'payment_failed', senders: API, kind: 'ops', what: 'A payment failed at any step (create, confirm, upsell, webhook, grant), on an anonymous distinct id: step, error_code, amount in minor units, currency, payment_intent_id; never card data or the email' },
 ];
 
