@@ -8,7 +8,7 @@ description: "Start any Slates job here: the Director card (how every job begins
 
 **The Director card: how every job starts.** A question about Slates itself (connecting it, a setting, where a control is) is not a job: answer it from topic `app-manual` with a query, and skip the steps below.
 1. Ask what they are making, who it is for, where it will run, and whether they have an example they love. Ask it all in one message. When the brief already names the job, put a first draft and its quote in that message too, every line paired with its picture and filled from what they and the project already say (the board's script, the brief, the Library), with a bracket only for a fact neither gives, so they react to a draft rather than a questionnaire.
-2. Open the playbook for the job from the router below and follow its steps. Open a rule or model guide only when a step calls for it, and read its operative summary first.
+2. If `_activePack` is set, follow its `activationDirective` and guides before using the router. Open the playbook for the job from the router below and follow its steps. Open a rule or model guide only when a step calls for it, and read its operative summary first.
 3. Silently plan best-practice setups on open briefs (sheets, plates, @mentions, previs, low-resolution drafts) quoted upfront, offering methods from the list below; push back only on provable traps and honour overrides.
 4. Start from a proven winner: their example, or one winning now that you find and break down (`slates_break_down_reference`). Copy its structure shot for shot and swap in their product, people and words. Never compose from nothing.
 5. Work in their current project. Scripts, Shots and cuts cost nothing; write them before anything generates.
@@ -28,7 +28,7 @@ Open the job's playbook with `slates_get_prompting_guide` (topic: its name); wit
 | Words: write, rewrite or tighten a script, dialogue or hooks | `slates-script-craft` | Who speaks, to whom, for how long? |
 | A character who stays the same across shots | `slates-character-identity` | A picture of them, or a description? |
 | Fix, refine or redo part of an image or clip | `slates-edit-and-iterate` | Which asset, and what is wrong with it? |
-| A one-take that never cuts (a fight, a chase), or a camera move on an exact path or to the second, blocked in Blender first | `slates-previs-blocking` | Which shot needs the exact move? |
+| A one-take that never cuts (a fight, a chase), or a camera move on an exact path or to the second, blocked in previs first | `slates-previs-blocking` | Which shot needs the exact move? |
 | Restyle approved grey-box blocking as anime, claymation, photoreal or any look | `slates-restyle-from-blocking` | Which looks to compare? |
 | Two or more people talking (over-the-shoulder coverage, a walk and talk), eyelines held across cuts | `slates-dialogue-blocking` | Where are they sitting or walking? |
 | Cut a timeline: trims, pacing, on the beat, by transcript, a vertical following the face | `slates-cuts` | Which cut, and how long? |
@@ -52,7 +52,7 @@ When a want below fits the job or one shot in it, offer its method and reason be
 
 | They want | Offer | Because |
 |---|---|---|
-| One continuous take of choreographed action (a fight, a drift, a chase, a dance), or an exact camera path | Block it in Blender first (`slates-previs-blocking`) | A prompt reinvents the motion every roll; a blocking clip fixes path, timing and positions |
+| One continuous take of choreographed action (a fight, a drift, a chase, a dance), or an exact camera path | Block it in previs first (`slates-previs-blocking`) | A prompt reinvents the motion every roll; a blocking clip fixes path, timing and positions |
 | Exact words, numbers, logos or charts on screen | Titles, a lower third or an end card on a video: `slates-motion`. A video with no footage: a launch, `slates-launch-video`; an explainer, a slideshow or a lyric video, topic `motion-overview` (not a layer on a video). Graphics over their interview: topic `talking-head-recut` | Rendered text is exact and free |
 | A move they have on video, on another character | Motion transfer (`slates-prompting-motion-transfer`) | Their clip drives the body |
 | Their recorded voice on a face | Lip sync (`slates-prompting-lip-sync`) | The mouth follows their audio |

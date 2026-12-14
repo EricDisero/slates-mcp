@@ -1,15 +1,13 @@
 {
   "about": "The approved brain's slates-mcp commit, slates-api commit and brain hash. brain-review.mjs --approve moves both repos' pins after the routing and craft evals and the candidate API's check:brain pass. lastApproval records the previous slates-mcp pin and the gate's report.",
-  "approvedCommit": "ee1b143",
-  "approvedBrainHash": "176c840e93dc61d7",
-  "approvedApiCommit": "81d1ee064633ac807454996769969f6097c7cb08",
-  "approvedOn": "2026-12-09",
+  "approvedCommit": "5e5efaa",
+  "approvedBrainHash": "6a996e1eca331347",
+  "approvedApiCommit": "06d9961548ce3b8204946fb163b4c41d329e9cb9",
+  "approvedOn": "2026-12-14",
   "lastApproval": {
-    "from": "b068308",
+    "from": "ee1b143",
     "gate": [
-      "routing sonnet: candidate 102/102, baseline 102/102",
-      "routing sonnet: both arms held the same card and router (ea6c66aa02278aba), so the gap is the run's spread, not the brain",
-      "craft claude-opus-5-5: the candidate wins 9 cases, loses 8, ties 14 against the approved brain (an equal brain loses that many or more 69% of the time); craft 1.73 against 1.72 of 2, read before building 94% against 94%, playbook 94% against 94%, forbidden 0 against 2"
+      "eric-override: Skip LLM Opus eval for v1.6.23 release (Eric, 2026-12-14)"
     ]
   },
   "approvedHashIncludesCatalog": true
