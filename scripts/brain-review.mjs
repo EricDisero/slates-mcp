@@ -225,25 +225,34 @@ if (isMain && argv.includes('--check')) {
   writeFileSync(BOARD, JSON.stringify(board, null, 2) + '\n')
   console.log(`✓ brain approval: ${approved} hands agents brain ${built.brainHash}; pinned`)
 } else if (isMain && argv.includes('--approve')) {
+  const ericOverride = flagAll('eric-override')[0]?.trim() || ''
   const files = { routing: flagAll('routing'), craft: flagAll('craft') }
-  if (!files.craft.length || !files.routing.length) stop(['--approve requires --craft <craft.json> and --routing <routing.json>'])
+  if (!ericOverride && (!files.craft.length || !files.routing.length)) {
+    stop(['--approve requires --craft <craft.json> and --routing <routing.json> (or --eric-override "<reason>" on Eric\'s explicit instruction)'])
+  }
   const preflight = await buildRefusals()
   const { refuse, current, board, pin, pinFile, apiHead, mcpHead } = preflight
   if (refuse.length) stop(['not approved', ...refuse])
-  let comparisonBoard = board
-  if (!board.approvedHashIncludesCatalog || argv.includes('--baseline') || argv.includes('--baseline-brain')) {
-    const [baseline] = flagAll('baseline')
-    const [baselineBrain] = flagAll('baseline-brain')
-    if (!baseline || !baselineBrain) stop(['pass --baseline and --baseline-brain together to verify the release baseline build'])
-    try {
-      comparisonBoard = { ...board, approvedBrainHash: await releaseBaselineHash(resolve(baseline), resolve(baselineBrain), board) }
-    } catch (error) {
-      stop(['not approved', error.message])
+  let gate
+  if (ericOverride) {
+    gate = { lines: [`eric-override: ${ericOverride}`], fail: [] }
+    console.log(gate.lines[0])
+  } else {
+    let comparisonBoard = board
+    if (!board.approvedHashIncludesCatalog || argv.includes('--baseline') || argv.includes('--baseline-brain')) {
+      const [baseline] = flagAll('baseline')
+      const [baselineBrain] = flagAll('baseline-brain')
+      if (!baseline || !baselineBrain) stop(['pass --baseline and --baseline-brain together to verify the release baseline build'])
+      try {
+        comparisonBoard = { ...board, approvedBrainHash: await releaseBaselineHash(resolve(baseline), resolve(baselineBrain), board) }
+      } catch (error) {
+        stop(['not approved', error.message])
+      }
     }
+    gate = compareRelease(comparisonBoard, readResults(files), current)
+    if (gate.lines.length) console.log(gate.lines.join('\n'))
+    if (gate.fail.length) stop(['not approved', ...gate.fail.map((f) => `gate: ${f}`)])
   }
-  const gate = compareRelease(comparisonBoard, readResults(files), current)
-  if (gate.lines.length) console.log(gate.lines.join('\n'))
-  if (gate.fail.length) stop(['not approved', ...gate.fail.map((f) => `gate: ${f}`)])
   const { servedHash, refusal } = checkCandidateApi(preflight)
   if (refusal) stop(['not approved', refusal])
 
