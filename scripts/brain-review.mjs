@@ -124,6 +124,9 @@ export function checkCandidateApi({ api, apiHead, current }) {
     // while the lint still imports the canonical MCP checks and their dependencies.
     const lint = pathToFileURL(join(ROOT, 'scripts', 'served-guide-lint.mjs')).href
     writeFileSync(join(candidateMcp, 'scripts', 'served-guide-lint.mjs'), `export * from ${JSON.stringify(lint)}\n`)
+    const syncPartials = pathToFileURL(join(ROOT, 'packages', 'shared', 'scripts', 'sync-partials.mjs')).href
+    mkdirSync(join(candidateMcp, 'packages', 'shared', 'scripts'), { recursive: true })
+    writeFileSync(join(candidateMcp, 'packages', 'shared', 'scripts', 'sync-partials.mjs'), `import ${JSON.stringify(syncPartials)}\n`)
     execFileSync(process.execPath, ['scripts/brain-snapshot.mjs'], opts)
     action = 'npm run check:brain'
     npm('run', 'check:brain')
