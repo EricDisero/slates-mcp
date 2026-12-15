@@ -99,6 +99,15 @@ export const ANALYTICS_EVENTS: readonly AnalyticsEvent[] = [
   { name: 'checkout_pay_mode', senders: WEB, kind: 'funnel', what: 'The checkout settled its pay area: wallet first or the card form (late when the wallet answered after the 6 s wait); carries wallet and currency' },
   { name: 'checkout_pay_with_card', senders: WEB, kind: 'funnel', what: "The buyer tapped Pay with card under the wallet button; carries wallet and currency" },
   { name: 'checkout_use_wallet', senders: WEB, kind: 'funnel', what: 'The buyer went back from the card form to the wallet button; carries wallet and currency' },
+  { name: 'wallet_clicked', senders: WEB, kind: 'funnel', what: 'The buyer tapped an Express Checkout wallet button (apple_pay, google_pay, link)' },
+  { name: 'wallet_canceled', senders: WEB, kind: 'funnel', what: 'The buyer closed the Express Checkout wallet sheet without confirming' },
+  { name: 'wallet_confirmed', senders: WEB, kind: 'funnel', what: 'Express Checkout wallet confirmation returned a settled or processing PaymentIntent' },
+  { name: 'wallet_failed', senders: WEB, kind: 'ops', what: 'Express Checkout wallet confirmation failed at submit, missing email, attach, or confirm' },
+  { name: 'upsell_attempted', senders: WEB, kind: 'funnel', what: 'The buyer clicked a one-click upsell button; carries initial_wallet and product_type' },
+  { name: 'upsell_requires_action', senders: WEB, kind: 'funnel', what: 'A one-click upsell triggered browser 3DS verification; carries initial_wallet and product_type' },
+  { name: 'upsell_fallback_shown', senders: WEB, kind: 'funnel', what: 'An upsell opened its inline authorization form (freshAuth, card, declined, verifyFailed)' },
+  { name: 'upsell_fallback_paid', senders: WEB, kind: 'funnel', what: 'An upsell succeeded through inline authorization or 3DS redirect recovery' },
+  { name: 'upsell_paid', senders: WEB, kind: 'funnel', what: 'An upsell succeeded in one click on the saved method; carries initial_wallet' },
   { name: 'decoy_coupon_removed', senders: WEB, kind: 'funnel', what: 'The decoy coupon removed' },
   { name: 'decoy_coupon_reapplied', senders: WEB, kind: 'funnel', what: 'The decoy coupon put back' },
   { name: 'pro_upgrade_accepted', senders: WEB, kind: 'funnel', what: 'The success-page Pro offer accepted' },
@@ -127,6 +136,7 @@ export const ANALYTICS_EVENTS: readonly AnalyticsEvent[] = [
   { name: 'web_login_completed', senders: WEB, kind: 'account', what: 'A web sign-in finished' },
   { name: 'charge_upsell_initial_pi_rejected', senders: API, kind: 'ops', what: 'An upsell refused: its base payment did not qualify' },
   { name: 'charge_upsell_no_initial_pi', senders: API, kind: 'ops', what: 'An upsell refused: no base payment named' },
+  { name: 'upsell_charge_processing', senders: API, kind: 'ops', what: 'A one-click upsell returned processing or requires_capture and held the buyer instead of retrying' },
 
   // ── Offers and leads ──
   { name: 'lead_captured', senders: [...API, ...WEB], kind: 'offer', what: 'An email kept before payment: typed at checkout, left on a phone to send Slates to a computer, or left on a paused sales-page video to finish it later (source finish_video)' },
