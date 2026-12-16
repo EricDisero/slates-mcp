@@ -176,6 +176,7 @@ const REQUIRED_CAPABILITIES: Array<[token: string, what: string, fallback?: stri
   ['retiming-and-headless', 'smooth slow motion, and exports that leave the window alone'],
   ['frame-repair', 'scanning for and repairing dropped or frozen frames'],
   ['previs-3d', 'built-in 3D previs scenes and their baked blocking clips'],
+  ['previs-program', 'programmable 3D scenes and camera animation'],
   ['editor-superpowers', 'WYSIWYG frame capture, audio event analysis, timeline checkpoints, editing parity and post-export verification'],
   ['stock-sfx', 'Stock SFX, My SFX and placing a sound by its attack'],
 ]

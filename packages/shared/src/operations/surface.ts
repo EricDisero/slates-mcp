@@ -399,7 +399,7 @@ export const GROUP_SUMMARY: Record<OperationGroup, string> = {
   timeline: 'named cuts and exporting several at once, what made an exported ad (its recipe ID); the timeline (tracks, clips, markers, settings), free Stock SFX and My SFX placed by their attack, text, picture and HTML motion layers, captions, video export and FCP7 XML export for DaVinci Resolve or Premiere, clip trimming',
   ads: 'ad accounts, Google Ads Editor CSV export, split tests and winning ads',
   admin: 'rename / delete / reorder for projects, characters, locations, looks, boards, scenes and frames; shot duplicate, split and merge; spend limits',
-  previs: 'built-in 3D previs: blocking scenes with colour-coded proxies and camera setups, surgical edits, the baked reference clip',
+  previs: 'built-in 3D previs: programmable scenes, custom geometry, animation and camera paths, colour-coded stand-ins, editable controls and reference clips',
   blender: 'the Blender previs bridge — scene inspection, bpy execution, API docs, grey-box render',
 }
 

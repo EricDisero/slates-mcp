@@ -1203,6 +1203,61 @@ function zodDescriptions(op) {
 // scene the app takes, or sending one it rejects (an id with `.` or `:` breaks every human path, `actor:<id>.pos`).
 {
   const CHECK = '16 previs-mirror'
+  // An older app silently ignores unknown fields. Prove that only a program asks for
+  // the new capability and that a refusal stops the write on both paths.
+  const program = { source: 'ground(false)', params: { rate: 2 } }
+  for (const action of ['create', 'patch']) {
+    const op = ALL_OPERATIONS.find((o) => o.id === 'slates_previs_' + action)
+    const create = action === 'create'
+    const ref = create ? {} : { code: 'PRV-1' }
+    const posts = []
+    let modern = false
+    const ctx = { desktop: () => ({
+      requireCapability(cap) {
+        if (!modern && cap !== 'previs-3d') throw new Error(cap)
+      },
+      post(path, body) {
+        posts.push({ path, body })
+        return { scene: { program: body.program } }
+      },
+    }) }
+    const run = (fields) => op.run(op.input.parse({ ...ref, ...fields }), ctx)
+    const scene = { version: 1, format: { durationSec: 3, aspect: '16:9' }, set: { ground: 'checker', blocks: [] }, actors: [], shots: [] }
+    const nested = create ? { scene: { ...scene, program } } : { ...ref, patch: { program } }
+    if (op.input.safeParse(nested).success) fail(CHECK, action + ' silently dropped a nested program')
+    if (create && op.input.safeParse({ scene, program: { ...program, format: { fps: 30 } } }).success) fail(CHECK, 'accepted conflicting formats')
+    await run({ name: 'Blocking' })
+    if (posts.length !== 1) fail(CHECK, action + ' requires an update even for ordinary scenes')
+    for (const value of create ? [program] : [program, null]) {
+      try {
+        await run({ program: value })
+        fail(CHECK, action + ' accepted a program change on an older desktop')
+      } catch (error) {
+        if (error.message !== 'previs-program') fail(CHECK, action + ' refused for the wrong reason: ' + error.message)
+      }
+    }
+    if (posts.length !== 1) fail(CHECK, action + ' wrote to an older desktop before checking capability')
+    modern = true
+    const sent = create ? { ...program, format: { durationSec: 3 } } : { params: { rate: 0 } }
+    const result = await run({ program: sent })
+    if (posts[1]?.path !== '/agent/previs/' + action ||
+        JSON.stringify(result.data.scene.program) !== JSON.stringify(sent)) fail(CHECK, action + ' dropped program data')
+    if (create) {
+      if (op.input.safeParse({ program: null }).success) fail(CHECK, 'create accepted program removal')
+    } else {
+      const overrideHuman = ['program.params.rate', 'actor:prg-Wheel.pos']
+      await run({ program: null, overrideHuman })
+      if (posts[2]?.body.program !== null || posts[2].body.overrideHuman?.join() !== overrideHuman.join()) {
+        fail(CHECK, 'patch lost removal or its explicit human edit overrides')
+      }
+    }
+    for (const bad of [{ source: '  ' }, { source: 'x'.repeat(64001) }, { ...program, params: { rate: '2' } },
+      { ...program, params: { 'a.b': 3 } }, { ...program, params: Object.fromEntries(Array.from({ length: 49 }, (_, i) => ['x' + i, 0])) },
+      { ...program, compiled: {} },
+      create ? { params: { rate: 1 } } : { ...program, format: { durationSec: 3 } }]) {
+      if (op.input.safeParse({ ...ref, program: bad }).success) fail(CHECK, action + ' accepted ' + JSON.stringify(bad).slice(0, 96))
+    }
+  }
   const file = join(desktopRoot, 'src', 'shared', 'previs.ts')
   if (!existsSync(file)) {
     warn(`${CHECK}: slate not on disk beside slates-mcp; skipped`)

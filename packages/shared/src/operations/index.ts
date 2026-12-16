@@ -12275,8 +12275,7 @@ export const repairDroppedFrames: Operation<{ projectId?: string; assetId: strin
 }
 
 // ── Built-in 3D previs (slate routes-previs.ts) ─
-// A previs scene is a PRV- gallery row backed by a structured scene: grey set, colour-coded proxies, and one
-// camera setup per shot. The bake is an ordinary VID- asset for slates_generate_video's videoReferenceAssetIds.
+// Structured blocking and scripted geometry share one editable PRV- scene and the same VID- bake.
 
 const PREVIS_3D = 'built-in 3D previs'
 // slate's `src/shared/previs.ts` lists and bounds, mirrored (lockstep check 16): a schema that drifts refuses a
@@ -12347,6 +12346,25 @@ const previsScene = z.object({
   actors: z.array(previsActor),
   shots: z.array(previsShot),
 })
+const previsSource = z.string().min(1).max(64000).refine((s) => !!s.trim(), 'Provide JavaScript source.').describe(
+  'Synchronous JavaScript body. Use THREE, scene, camera, useCamera(), frame((t,i)=>{}), params, format and ground(false). ' +
+  'Add named top-level meshes or groups to scene, one editable actor per root. Build fixed geometry with one solid material per mesh. ' +
+  'Animate transforms and visibility in frame (seconds, frame index). Call useCamera() for a custom path and lens. ' +
+  'No imports, network, DOM, shaders or extra lights. Example in slates-previs-blocking.'
+)
+const previsParams = z.record(z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,47}$/), z.number().finite())
+  .refine((p) => Object.keys(p).length <= 48, 'Use up to 48 numeric controls.')
+  .describe('Up to 48 numeric controls for the Inspector. Start names with a letter, then use letters, digits or underscores (48 characters total).')
+const previsProgram = z.object({
+  source: previsSource,
+  params: previsParams.optional(),
+  format: previsScene.shape.format.partial().strict().optional()
+    .describe('Only without scene. Defaults to 6 seconds at 24 fps, 16:9.'),
+}).strict()
+const previsProgramChange = previsProgram.omit({ format: true }).partial().refine(
+  (p) => p.source !== undefined || Object.keys(p.params ?? {}).length > 0,
+  'Provide program.source or at least one program.params value.'
+)
 const previsTarget = {
   projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
   previsId: z.string().min(1).optional().describe('The scene id, its PRV- code or its gallery asset id.'),
@@ -12383,18 +12401,20 @@ function previsRef(input: { previsId?: string; code?: string }): string {
   return ref
 }
 
-export const previsCreate: Operation<{ projectId?: string; name?: string; scene?: unknown }> = {
+export const previsCreate: Operation<{ projectId?: string; name?: string; scene?: unknown; program?: z.infer<typeof previsProgram> }> = {
   id: 'slates_previs_create',
   billable: false,
   description:
-    'Create a 3D previs scene (a PRV- gallery item): a neutral grey set, colour-coded proxy actors with facing markers, and one camera setup per shot, for blocking camera paths, reveals, entrances and multi-cut timing before generating. Omit scene for a starter scene to edit. Returns id, assetId, code, name, revision, cutSeconds, colorLegend and scene. Then slates_previs_patch to adjust and slates_previs_bake for the reference clip. Free and local. Requires previs-3d.',
+    'Create an editable 3D previs scene (PRV-) for free on this computer. Use program for custom geometry, animated groups, curved camera moves, roll or continuous zoom. Use scene for colour-coded stand-ins, sets and timed shots. Combine both or omit both for a starter. Returns id, assetId, code, name, revision, cutSeconds, colorLegend and scene. Adjust with slates_previs_patch and bake a reference clip with slates_previs_bake. Requires previs-3d and, for programs, previs-program.',
   input: z.object({
     projectId: previsTarget.projectId,
     name: z.string().min(1).optional().describe('Default "Untitled Previs".'),
-    scene: previsScene.optional(),
-  }).strict(),
+    scene: previsScene.strict('Pass program alongside scene. Use only the documented scene fields.').optional(),
+    program: previsProgram.optional(),
+  }).strict().refine((d) => !(d.scene && d.program?.format), { message: 'When passing scene, set the format in scene.format only.' }),
   async run(input, ctx) {
     await ctx.desktop().requireCapability('previs-3d', PREVIS_3D)
+    if (input.program) await ctx.desktop().requireCapability('previs-program', 'programmable 3D previs')
     const r = await ctx.desktop().post<Record<string, unknown>>('/agent/previs/create', input)
     const { id, assetId, code, name, revision, cutSeconds, colorLegend, scene } = r
     return ok({ id, assetId, code, name, revision, cutSeconds, colorLegend, scene })
@@ -12415,19 +12435,23 @@ export const previsGet: Operation<{ projectId?: string; previsId?: string; code?
   },
 }
 
-export const previsPatch: Operation<{ projectId?: string; previsId?: string; code?: string; name?: string; patch?: unknown; overrideHuman?: string[] }> = {
+export const previsPatch: Operation<{ projectId?: string; previsId?: string; code?: string; name?: string; patch?: unknown; program?: z.infer<typeof previsProgramChange> | null; overrideHuman?: string[] }> = {
   id: 'slates_previs_patch',
   billable: false,
   description:
-    "Change a 3D previs scene surgically: shots, actors and their keys, set blocks or format, naming only what changes (never a whole scene), or rename it with name alone. Paths the person edited by hand (humanPaths, e.g. shot:push.lensMm, actor:hero.pos) stay as they left them and come back in kept; name one in overrideHuman only when they asked you to change it. Returns the scene, kept, changedShotIds, cutSeconds and colorLegend. Rebake afterwards. Free. Requires previs-3d.",
+    'Read slates_previs_get first. Change selected shots, actors, keys, set blocks or format in patch, or rename with name. Pass program.params alone to merge controls. Pass program.source alone to keep existing controls or with params to replace the whole control set. Preserve root names and hand edits. Only name a humanPaths entry in overrideHuman when the person asked to change it. Returns scene, kept, changedShotIds, cutSeconds and colorLegend. Rebake afterwards. Free. Requires previs-3d and, for programs, previs-program.',
   input: z.object({
     ...previsTarget,
     name: z.string().min(1).optional(),
-    patch: previsPatchInput.optional(),
-    overrideHuman: z.array(z.string()).optional().describe('Human-edited paths (or a whole object, shot:<id>) this patch may change.'),
-  }).strict().refine((d) => d.patch !== undefined || d.name !== undefined, { message: 'Pass patch, name or both' }),
+    patch: previsPatchInput.strict('Pass program alongside patch. Use only the documented patch fields.').optional(),
+    program: previsProgramChange.nullable().optional().describe(
+      'Only when asked to remove a program, pass null. This removes scripted actors and camera motion, detaches their follow targets, and keeps regular actors and shots. An ordinary scene is unchanged. Hand-edited controls and scripted actors require explicit overrideHuman paths.'
+    ),
+    overrideHuman: z.array(z.string()).optional().describe('Human-edited paths this patch may change, e.g. program.params.radius, shot:push.lensMm or a whole shot:<id>.'),
+  }).strict().refine((d) => d.patch !== undefined || d.name !== undefined || d.program !== undefined, { message: 'Pass patch, program or name.' }),
   async run(input, ctx) {
     await ctx.desktop().requireCapability('previs-3d', PREVIS_3D)
+    if (input.program !== undefined) await ctx.desktop().requireCapability('previs-program', 'programmable 3D previs')
     const r = await ctx.desktop().post<Record<string, unknown>>('/agent/previs/patch', { ...input, previsId: previsRef(input), code: undefined })
     const { id, code, revision, scene, kept, changedShotIds, cutSeconds, colorLegend, humanEdits } = r
     return ok({ id, code, revision, scene, kept, changedShotIds, cutSeconds, colorLegend, humanEdits })
