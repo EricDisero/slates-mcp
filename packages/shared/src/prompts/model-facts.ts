@@ -454,7 +454,7 @@ export const MODEL_FACTS: ModelFact[] = [
     label: 'Muse Video 2',
     kind: 'video',
     ...caps('muse-video-2'),
-    notes: 'Sound always on. Route here for cloned-voice dialogue, lip sync to a supplied track, character-sheet casts and motion copied from a clip. Seedance 2.5 stays the default and takes previs. VIDEO-ONLY.',
+    notes: 'Sound always on. Route here for character-sheet casts and motion copied from a clip; HappyWan holds a cloned voice better. Seedance 2.5 stays the default and takes previs. VIDEO-ONLY.',
   },
   {
     id: 'muse-video-2-edit',
