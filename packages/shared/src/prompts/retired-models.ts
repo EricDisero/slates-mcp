@@ -54,10 +54,11 @@ export const RETIRED_SEATS: Readonly<Record<string, RetiredSeat>> = {
   'gpt-image-2': { replacement: 'gpt-image-2-6-sunburst', label: 'GPT Image 2', retiredOn: '2026-09-09', keysBilledUntil: 'update-floor', terms: [] },
   'gpt-image-2-5-flare': { replacement: 'gpt-image-2-6-flare', label: 'GPT Image 2.5 Flare', retiredOn: '2026-11-10', keysBilledUntil: 'update-floor', oldGuide: 'slates-prompting-gpt-image-2-5', terms: [] },
   'gpt-image-2-5-sunburst': { replacement: 'gpt-image-2-6-sunburst', label: 'GPT Image 2.5 Sunburst', retiredOn: '2026-11-10', keysBilledUntil: 'update-floor', oldGuide: 'slates-prompting-gpt-image-2-5', terms: [] },
-  // 2026-10-02 (Eric): Seedance 2.5 is the default video seat and takes every Veo
-  // duration (4-8s inside its 4-30s) and both of Veo's ratios on the credits route.
-  'veo-3.1-fast': { replacement: 'seedance-2.5', label: 'Veo 3.1 Fast', retiredOn: '2026-10-02', keysBilledUntil: 'update-floor', terms: VEO_TERMS, serverFiles: ['slates-api/src/lib/veo-keys.ts'] },
-  'veo-3.1-standard': { replacement: 'seedance-2.5', label: 'Veo 3.1 Standard', retiredOn: '2026-10-02', keysBilledUntil: 'update-floor', terms: VEO_TERMS, serverFiles: ['slates-api/src/lib/veo-keys.ts'] },
+  // 2026-10-02 (Eric): Seedance 2.5 is the default video seat and takes every duration
+  // (4-8s inside its 4-30s) and both ratios the retired Google video seats had on the
+  // credits route. Their label never names them (Eric, 2026-12-17: never show the name).
+  'veo-3.1-fast': { replacement: 'seedance-2.5', label: 'Retired video model', retiredOn: '2026-10-02', keysBilledUntil: 'update-floor', terms: VEO_TERMS, serverFiles: ['slates-api/src/lib/veo-keys.ts'] },
+  'veo-3.1-standard': { replacement: 'seedance-2.5', label: 'Retired video model (quality)', retiredOn: '2026-10-02', keysBilledUntil: 'update-floor', terms: VEO_TERMS, serverFiles: ['slates-api/src/lib/veo-keys.ts'] },
   // 2026-10-23 (Eric): Nano Banana 2.1 replaced every Nano Banana row, FLUX 3 Image replaced FLUX.2 Max.
   'nano-banana-2-1': { replacement: 'nano-banana-3', label: 'Nano Banana 2.1', retiredOn: '2026-12-08', keysBilledUntil: 'update-floor', oldGuide: 'slates-prompting-nano-banana-2-1', terms: [] },
   'nano-banana-2': { replacement: 'nano-banana-3', label: 'Nano Banana 2', retiredOn: '2026-10-23', keysBilledUntil: 'update-floor', terms: [] },

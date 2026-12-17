@@ -34,7 +34,7 @@ const BASELINE = resolve(root, 'scripts', 'retired-model-baseline.json')
 const LIST_FILE = 'packages/shared/src/prompts/retired-models.ts'
 const { RETIRED_SEATS } = await import(pathToFileURL(resolve(root, 'packages/shared/dist/prompts/retired-models.js')).href)
 
-// One family per distinct set of terms, named by its first id: Veo's two seats share theirs.
+// One family per distinct set of terms, named by its first id: the retired Google video seats share theirs.
 const families = new Map()
 for (const [id, seat] of Object.entries(RETIRED_SEATS)) {
   if (!seat.terms.length) continue
