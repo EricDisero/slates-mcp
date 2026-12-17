@@ -92,6 +92,25 @@ assert.match(composeReferences('@Maya cooks.', refs).prompt, /Render in the visu
 assert.deepEqual(composeReferences(literal, refs).orderedImagePaths, ['face.png', 'look.png'])
 assert.equal(cleanPrompt('Keep  spacing\n\n#fff @unresolved.'), 'Keep  spacing\n\n#fff @unresolved.')
 
+// Tag notation (Muse Video 2): the same numbers and lines, cited @Image1 / @Video1 / @Audio1.
+{
+  const tags = { notation: 'tags' }
+  assert.equal(composeReferences('@Maya cooks, lit and graded like #look.', refs, tags).prompt, 'Maya from @Image1 cooks, lit and graded like @Image2.')
+  assert.equal(composeReferences('A kitchen.', refs, tags).prompt, '@Image1 is Maya.\n\nA kitchen.\n\nRender in the visual style of @Image2.')
+  const voiced = [{ token: '@Maya', name: 'Maya', kind: 'character', media: [{ path: 'face.png', mediaKind: 'image' }, { path: 'maya.wav', mediaKind: 'audio' }] }]
+  assert.equal(composeReferences('@Maya says, "Welcome back."', voiced, tags).prompt, 'Maya from @Image1 speaks with the voice of @Audio1.\n\nMaya says, "Welcome back."')
+  assert.equal(composeReferences('@Maya says hi.', voiced).prompt, 'Maya (image 1, voice timbre from audio 1) says hi.', 'words notation is unchanged')
+  // Frames riding as reference images open the prompt with their role lines, numbered ahead of the groups.
+  const framed = composeReferences('@Maya pours tea.', refs, {
+    notation: 'tags', startImageNumber: 2, leadImageLines: ['The clip opens directly on {image}.', 'The clip ends on {image}.'],
+  })
+  assert.equal(framed.prompt, 'The clip opens directly on @Image1. The clip ends on @Image2.\n\nMaya from @Image3 pours tea.\n\nRender in the visual style of @Image4.')
+  assert.match(composeReferences('The clip opens on @Image1.', [], { notation: 'tags', startImageNumber: 1, leadImageLines: ['The clip opens directly on {image}.'] }).prompt, /^The clip opens on @Image1\.$/, 'a frame the prompt cites gets no second line')
+  const clip = [{ token: null, name: 'clip', kind: 'video-ref', media: [{ path: 'a.mp4', mediaKind: 'video' }] }, { token: null, name: 'take', kind: 'audio-ref', media: [{ path: 'a.wav', mediaKind: 'audio' }], spokenText: 'Hello.' }]
+  assert.equal(composeReferences('Copy the camera move of @Video1.', clip, tags).prompt, '@Video1 is a provided reference. @Audio1 is a provided reference. The words spoken in @Audio1 are exactly: “Hello.”\n\nCopy the camera move of @Video1.')
+  assert.deepEqual(composeReferences('Copy the camera move of @Video1.', clip, tags).unresolvedTokens, [], 'a typed tag is a citation, not an unknown mention')
+}
+
 const guide = await call('get_prompting_guide', { topic: 'cinematic' })
 assert.equal(guide.text, guide.data.guide)
 assert.ok(guide.data.bytes < 4000, `default cinematic guide is ${guide.data.bytes} bytes`)

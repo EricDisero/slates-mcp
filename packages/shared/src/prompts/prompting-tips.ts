@@ -62,6 +62,7 @@ export type PromptingTipsKey =
   | 'omni-flash-edit'
   | 'minimax-h3'
   | 'happywan'
+  | 'muse-video-2'
   | 'magi-2'
   | 'nano-banana'
   | 'gpt-image-2-6'
@@ -869,6 +870,66 @@ const HAPPYWAN: PromptingTipsEntry = {
   ],
 }
 
+// Every card is taken from the provider's own prompting guide (agent-scratch
+// 2026-12-17-muse-video-2/rips/meta-skills-muse-video-2-guide.md, §§ 1-5 and 8).
+const MUSE_VIDEO_2: PromptingTipsEntry = {
+  label: 'Muse Video 2',
+  intro: [
+    'Muse Video 2 makes 720p video with sound in every take: dialogue, effects and music. It reads text alone, a first or last frame, reference images, reference videos and voice or music clips, and has two more seats: Edit (change an existing clip) and Continue (pick up where a clip ends). About 10 seconds is the sweet spot for quality and prompt-following.',
+  ],
+  columns: [
+    [
+      {
+        heading: 'Tag every input and say what it is for',
+        example: 'Maya from @Image1 pours tea while the camera follows the move of @Video1.',
+        note: 'Tags count from 1 per media type, in the order you attach them, and are case-sensitive: @Image1, @Video1, @Audio1. Only tag media you attached. Name a subject at first mention ("Maya from @Image1"), then use the name.',
+        critical: true,
+      },
+      {
+        heading: 'Bind each voice to its speaker and line',
+        example: 'Maya from @Image1 speaks with the voice of @Audio1 and says, "Welcome back."',
+        note: 'Without scripted words the model may repeat the voice sample\'s words. Skip voice adjectives like "deep baritone": the model follows them instead of the reference. Voice clips of about 10-12 seconds match best.',
+      },
+      {
+        heading: 'Ask for silence in words',
+        example: 'No speech. No music.',
+        note: 'Characters may speak even when the prompt has no dialogue. "No music" is sometimes ignored, so replace the track in post when silence matters. Only add these when you want them.',
+      },
+      {
+        heading: 'Write the exact on-screen words',
+        example: 'The sign reads exactly "TODAY\'S SPECIAL: TOMATO SOUP $8".',
+        note: 'Quote every word, say which surface it is on, and check the result: exact wording is a strong start, not a guarantee.',
+      },
+    ],
+    [
+      {
+        heading: 'Give each keyframe a role',
+        example: 'Open on @Image1 with the vessel empty ... ending on @Image3 with the vessel full.',
+        note: 'Say the clip opens directly on a first frame, name the last frame and how the action reaches it, and describe the motion between. Use multi-angle character sheets rather than single photos.',
+      },
+      {
+        heading: 'Edit: say the change plainly',
+        example: 'Make the jacket red. · Restyle @Video1, do not continue it.',
+        note: 'Avoid stacked preservation demands like "preserve 100%, ONLY change X": they can return an unchanged copy. To keep the soundtrack, end with "Keep @Video1\'s original audio unchanged."',
+      },
+      {
+        heading: 'Continue: only what happens next',
+        example: 'Hard cut to the rooftop at night. · Continue seamlessly as she opens the door.',
+        note: 'Call the clip you extend "the previous video", never a tag. Pass character sheets on every continuation, keep the aspect ratio fixed, and prefer fewer, longer extensions. The result is the new footage only.',
+        critical: true,
+      },
+      {
+        heading: 'Long clips can add a cut',
+        example: 'One continuous shot, no cuts.',
+        note: 'Around 20 seconds or more a take can add a jump cut and follow a detailed script less closely. Split scenes with many beats into clips of about 10 seconds.',
+      },
+    ],
+  ],
+  footer: [
+    'Results vary between takes, so judge a prompt on more than one, and keep the user\'s own wording rather than heavily rewriting it.',
+  ],
+}
+
 const MAGI_2: PromptingTipsEntry = {
   label: 'MAGI-2',
   intro: [
@@ -927,6 +988,7 @@ export const PROMPTING_TIPS: Record<PromptingTipsKey, PromptingTipsEntry> = {
   'omni-flash-edit': OMNI_FLASH_EDIT,
   'minimax-h3': MINIMAX_H3,
   happywan: HAPPYWAN,
+  'muse-video-2': MUSE_VIDEO_2,
   'magi-2': MAGI_2,
   'nano-banana': NANO_BANANA,
   'gpt-image-2-6': GPT_IMAGE_26,

@@ -96,6 +96,7 @@ const REQUIRED_CAPABILITIES: Array<[token: string, what: string, fallback?: stri
   ['seedance-drafts', 'finishing draft takes and cuts'],
   ['video-batch', 'Batch video'],
   ['happywan', 'HappyWan video generation'],
+  ['muse-video-2', 'Muse Video 2 generation, edits and continuations'],
   ['recipe-lookup', 'what made an exported ad'],
   ['sheet-tool-seats', 'sheet tools on the default image seat'],
   ['image-variations', 'more than 4 images per call'],

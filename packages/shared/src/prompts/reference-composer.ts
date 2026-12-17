@@ -134,10 +134,28 @@ function isFreeRefImageKind(kind: ReferenceKind): boolean {
   return kind === 'character' || kind === 'environment' || kind === 'style' || kind === 'pinned'
 }
 
+/**
+ * How references are cited. 'words' is "image 1" (the default, every row but
+ * the tag readers). 'tags' is `@Image1` / `@Video1` / `@Audio1`, per-modality
+ * counters from 1, case-sensitive, no space: Muse Video 2's notation (fal's
+ * prompt field: "Refer to inputs as @Image1, @Image2, ..."). Same numbers, same
+ * lines, different citation.
+ */
+export type CitationNotation = 'words' | 'tags'
+
+const TAG_NOUN = { image: 'Image', video: 'Video', audio: 'Audio' } as const
+type CitedMedia = keyof typeof TAG_NOUN
+
+/** "image 5" / "Images 5 and 6" in words; "@Image5 and @Image6" in tags. `lead` capitalises the words form. */
+function cite(kind: CitedMedia, nums: number[], notation: CitationNotation, lead = false): string {
+  if (notation === 'tags') return joinList(nums.map((n) => `@${TAG_NOUN[kind]}${n}`))
+  const noun = nums.length === 1 ? kind : `${kind}s`
+  return `${lead ? noun[0].toUpperCase() + noun.slice(1) : noun} ${joinNums(nums)}`
+}
+
 /** "image 5" / "images 5 and 6" / "images 5, 6 and 7" (lowercase, for inline use). */
-function citeImages(nums: number[]): string {
-  const noun = nums.length === 1 ? 'image' : 'images'
-  return `${noun} ${joinNums(nums)}`
+function citeImages(nums: number[], notation: CitationNotation = 'words'): string {
+  return cite('image', nums, notation)
 }
 
 /**
@@ -159,10 +177,22 @@ function citeVoice(nums: number[]): string {
 }
 
 function joinNums(nums: number[]): string {
-  if (nums.length === 1) return String(nums[0])
-  if (nums.length === 2) return `${nums[0]} and ${nums[1]}`
-  return `${nums.slice(0, -1).join(', ')} and ${nums[nums.length - 1]}`
+  return joinList(nums.map(String))
 }
+
+function joinList(items: string[]): string {
+  if (items.length === 1) return items[0]
+  if (items.length === 2) return `${items[0]} and ${items[1]}`
+  return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`
+}
+
+/** "Image 1 is" / "Images 1 and 2 are" in words; "@Image1 is" / "@Image1 and @Image2 are" in tags. */
+function keyLead(kind: CitedMedia, nums: number[], notation: CitationNotation): string {
+  return `${cite(kind, nums, notation, true)} ${nums.length === 1 ? 'is' : 'are'}`
+}
+
+/** A tag the composer itself emits (`@Image3`), as typed by the user: a citation, not a mention. */
+const MEDIA_TAG_RE = /^(?:Image|Video|Audio)\d+$/
 
 /**
  * 🚨 A SIGIL IS A MENTION ONLY IF IT RESOLVES. Everything else is prose, and
@@ -252,6 +282,13 @@ export interface ComposeOptions {
    *  line when something is numbered after them and the prompt does not cite them itself
    *  (the desktop's `firstFrameReferenceRole`: Omni Flash's first frame rides as reference image 1). */
   leadImageRole?: string
+  /** One sentence per image numbered ahead of the groups, `{image}` standing for its citation
+   *  ("The clip opens directly on {image}."): the row's `frameReferenceLines` for the frames
+   *  that ride as references (`frameReferenceSlots`). Said first, whatever follows, except for
+   *  an image the prompt cites itself. Replaces `leadImageRole`. */
+  leadImageLines?: string[]
+  /** The row's `citationNotation`. Default 'words'. */
+  notation?: CitationNotation
 }
 
 export function composeReferences(
@@ -335,10 +372,14 @@ export function composeReferences(
   // ComposedReferences.unresolvedTokens.
   const unresolvedTokens: string[] = []
   const unresolvedSeen = new Set<string>()
+  const notation = opts.notation ?? 'words'
+  const tags = notation === 'tags'
   const noteUnresolved = (sigil: string, tok: string): void => {
     // A hex colour that binds to no style is a colour, not a mistyped tag.
     // See isHexColorToken — the text is unchanged either way; this is the note.
     if (isHexColorToken(sigil, tok)) return
+    // In tag notation `@Image2` is the user citing a reference, not a mention.
+    if (tags && sigil === '@' && MEDIA_TAG_RE.test(tok)) return
     const key = normToken(`${sigil}${tok}`)
     if (unresolvedSeen.has(key)) return
     unresolvedSeen.add(key)
@@ -354,9 +395,13 @@ export function composeReferences(
       return _full
     }
     matchedInPrompt.add(key)
-    if (g.kind === 'style') return g.imageNums.length ? citeImages(g.imageNums) : g.name
+    if (g.kind === 'style') return g.imageNums.length ? citeImages(g.imageNums, notation) : g.name
     if (!seenFirst.has(key)) {
       seenFirst.add(key)
+      // Tags: "Maya from @Image1" (Muse Video 2 guide § 3, "Naming subjects"). A voice binds in
+      // its own key line ("Maya from @Image1 speaks with the voice of @Audio1."), so the inline
+      // mention stays the name and the sentence around it keeps its grammar.
+      if (tags) return g.imageNums.length > 0 && g.audioNums.length === 0 ? `${g.name} from ${citeImages(g.imageNums, notation)}` : g.name
       // 🚨 ONE BINDING SITE PER ENTITY, CARRYING EVERY MEDIUM SHE OWNS
       // (2026-09-09). The mention attaches her face AND her voice, so both are
       // cited where her name appears rather than one inline and the other in a
@@ -389,6 +434,7 @@ export function composeReferences(
   for (const match of body.matchAll(/\bimages?\s+(\d+(?:\s*(?:,\s*(?:(?:and|&)\s*)?|(?:and|&)\s*)\d+)*)\b/gi)) {
     for (const n of match[1].match(/\d+/g) ?? []) citedImages.add(Number(n))
   }
+  if (tags) for (const match of body.matchAll(/@Image(\d+)\b/g)) citedImages.add(Number(match[1]))
 
   // ── 3. Build the key lines for token-less / unmatched-token groups ──
   // Video sources, pinned/base canvases, and picked subjects that have no token
@@ -404,17 +450,20 @@ export function composeReferences(
   // numbered after it: alone, a first frame rides its own field. Not when the prompt already
   // cites those images itself, the same rule the subject lines below follow.
   const leadCount = opts.startImageNumber ?? 0
-  if (opts.leadImageRole && leadCount > 0 && orderedImagePaths.length + orderedVideoPaths.length > 0) {
+  if (opts.leadImageLines) {
+    // One line per riding frame (Muse Video 2 guide § 3 Keyframes: "Say that the clip opens directly on it").
+    opts.leadImageLines.forEach((line, i) => {
+      if (i < leadCount && !citedImages.has(i + 1)) topKeys.push(line.replace('{image}', cite('image', [i + 1], notation)))
+    })
+  } else if (opts.leadImageRole && leadCount > 0 && orderedImagePaths.length + orderedVideoPaths.length > 0) {
     const lead = Array.from({ length: leadCount }, (_, i) => i + 1).filter((n) => !citedImages.has(n))
-    if (lead.length > 0) topKeys.push(`${lead.length === 1 ? 'Image' : 'Images'} ${joinNums(lead)} ${lead.length === 1 ? 'is' : 'are'} ${opts.leadImageRole}.`)
+    if (lead.length > 0) topKeys.push(`${keyLead('image', lead, notation)} ${opts.leadImageRole}.`)
   }
 
   // Video sources ("Video 1 is the motion source.").
   for (const g of numbered) {
     if (g.kind === 'video' && g.videoNums.length > 0) {
-      const noun = g.videoNums.length === 1 ? 'Video' : 'Videos'
-      const verb = g.videoNums.length === 1 ? 'is' : 'are'
-      topKeys.push(`${noun} ${joinNums(g.videoNums)} ${verb} the motion source.`)
+      topKeys.push(`${keyLead('video', g.videoNums, notation)} the motion source.`)
     }
   }
 
@@ -425,9 +474,8 @@ export function composeReferences(
   // IMAGE line had no such contrast partner and was deleted (see step 3).
   for (const g of numbered) {
     if (g.kind === 'video-ref' && g.videoNums.length > 0) {
-      const noun = g.videoNums.length === 1 ? 'Video' : 'Videos'
-      const tail = g.videoNums.length === 1 ? 'is a provided reference.' : 'are provided references.'
-      topKeys.push(`${noun} ${joinNums(g.videoNums)} ${tail}`)
+      const tail = g.videoNums.length === 1 ? 'a provided reference.' : 'provided references.'
+      topKeys.push(`${keyLead('video', g.videoNums, notation)} ${tail}`)
     }
   }
 
@@ -463,10 +511,10 @@ export function composeReferences(
     if ((g.kind === 'character' || g.kind === 'environment') && g.imageNums.length > 0) {
       const tokenWasMatched = g.token && matchedInPrompt.has(normToken(g.token))
       const unmentioned = g.imageNums.filter((n) => !citedImages.has(n))
-      if (!tokenWasMatched && unmentioned.length) {
-        const noun = unmentioned.length === 1 ? 'Image' : 'Images'
-        const verb = unmentioned.length === 1 ? 'is' : 'are'
-        topKeys.push(`${noun} ${joinNums(unmentioned)} ${verb} ${g.name}.`)
+      // In tags a character's voice line names her image too (the audio pass below).
+      const voiceLineBinds = tags && g.audioNums.length > 0
+      if (!tokenWasMatched && unmentioned.length && !voiceLineBinds) {
+        topKeys.push(`${keyLead('image', unmentioned, notation)} ${g.name}.`)
       }
     }
   }
@@ -497,7 +545,12 @@ export function composeReferences(
   // because the numbers were assigned by the same walk.
   for (const g of numbered) {
     if (g.audioNums.length === 0) continue
-    const noun = g.audioNums.length === 1 ? 'Audio' : 'Audios'
+    if (g.kind === 'character' && tags) {
+      // Muse Video 2 guide § 4: "Maya from @Image1 speaks with the voice of @Audio1".
+      const from = g.imageNums.length > 0 ? ` from ${citeImages(g.imageNums, notation)}` : ''
+      topKeys.push(`${g.name}${from} speaks with the voice of ${cite('audio', g.audioNums, notation)}.`)
+      continue
+    }
     if (g.kind === 'character') {
       // A CHARACTER'S VOICE. When her token appears in the prompt the binding
       // rides INLINE on her name (step 2) and there is nothing to say up here.
@@ -518,16 +571,15 @@ export function composeReferences(
     // line, plus THE WORDS when the user has typed them — see
     // ReferenceGroup.spokenText for why the words have to travel as text as
     // well as audio.
-    const tail = g.audioNums.length === 1 ? 'is a provided reference.' : 'are provided references.'
-    topKeys.push(`${noun} ${joinNums(g.audioNums)} ${tail}`)
+    const tail = g.audioNums.length === 1 ? 'a provided reference.' : 'provided references.'
+    topKeys.push(`${keyLead('audio', g.audioNums, notation)} ${tail}`)
     // Trimmed, never rewritten: the words between the quotes are the user's
     // exactly as typed. The delimiters are CURLY on purpose — a straight
     // quote inside the user's own line then sits beside them without
     // colliding, so nothing has to be escaped and nothing is edited.
     const spoken = (g.spokenText ?? '').trim()
     if (spoken) {
-      const lower = g.audioNums.length === 1 ? 'audio' : 'audios'
-      topKeys.push(`The words spoken in ${lower} ${joinNums(g.audioNums)} are exactly: “${spoken}”`)
+      topKeys.push(`The words spoken in ${cite('audio', g.audioNums, notation)} are exactly: “${spoken}”`)
     }
   }
 
@@ -577,7 +629,7 @@ export function composeReferences(
   }
   const styleClauses: string[] = []
   if (styleNums.length > 0) {
-    styleClauses.push(`Render in the visual style of ${citeImages(styleNums)}.`)
+    styleClauses.push(`Render in the visual style of ${citeImages(styleNums, notation)}.`)
   }
 
   // ── 5. Assemble: [top key line] · [body] · [style clause], blank-line separated ──

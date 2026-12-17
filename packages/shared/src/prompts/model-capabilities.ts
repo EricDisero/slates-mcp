@@ -115,6 +115,14 @@ const HAPPYWAN_ASPECT_RATIOS: AspectRatio[] = ['21:9', '16:9', '4:3', '1:1', '3:
  */
 const MAGI_2_ASPECT_RATIOS: AspectRatio[] = ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16']
 
+/**
+ * Muse Video 2 (Meta): six, every endpoint (fal `meta/muse-video-2/*` OpenAPI,
+ * `aspect_ratio` enum; Meta API page: "`16:9` (the default), `9:16`, `4:3`,
+ * `3:4`, `1:1` or `21:9`"). Image-, video-to-video and continue accept null
+ * ("the supported ratio closest to the input").
+ */
+const MUSE_VIDEO_2_ASPECT_RATIOS: AspectRatio[] = ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9']
+
 /** Seedance (both seats, and the edit row): six — notably NO `4:5`. */
 const SEEDANCE_ASPECT_RATIOS: AspectRatio[] = ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16']
 
@@ -148,6 +156,8 @@ export interface DurationCapability {
   resolutionOverrides?: Record<string, Pick<DurationCapability, 'min' | 'max' | 'mode' | 'values'>>
   /** Prompt-mode narrowing: a mode, such as reference-to-video, that allows fewer durations. No row sets one today. */
   modeOverrides?: Record<string, Pick<DurationCapability, 'min' | 'max' | 'mode' | 'values'>>
+  /** The provider's default length, when it documents one. Absent = the caller picks. */
+  default?: number
 }
 
 /** Video resolution constraints. */
@@ -515,6 +525,9 @@ export interface ModelCapability {
   maxReferenceAudio?: number
   /** Ceiling on TOTAL reference files across ALL modalities. */
   maxReferenceFilesTotal?: number
+  /** Bytes per uploaded video (reference or edit source) where the provider caps it below
+   *  VIDEO_REFERENCE_UPLOAD_BYTES; the desktop re-encodes to fit and the server refuses above it. */
+  maxReferenceVideoBytes?: number
   /** Combined seconds across every reference video. */
   maxReferenceVideoSeconds?: number
   /** Combined seconds across every reference audio clip. */
@@ -548,6 +561,28 @@ export interface ModelCapability {
   /** With references, a start frame is sent as reference image 1 and uses one
    *  image slot. Absent = frames and reference media never travel together. */
   firstFrameRidesAsReference?: boolean
+  /** A last frame is always sent as a reference image (after the first frame
+   *  when that rides too) and uses one slot; it has no frame field. With it, a
+   *  first frame rides as well (`frameReferenceSlots`). */
+  lastFrameRidesAsReference?: boolean
+  /** The sentence naming each frame that rides as a reference image, `{image}`
+   *  standing for its citation. Composed as `ComposeOptions.leadImageLines`. */
+  frameReferenceLines?: { first: string; last: string }
+  /** How the composer cites references: 'words' ("image 1", the default) or
+   *  'tags' (`@Image1`, `@Video1`, `@Audio1`). */
+  citationNotation?: 'words' | 'tags'
+  /** How a reference-video key bills the clips' seconds: 'per-clip' (default,
+   *  `billedReferenceSeconds`) or 'total', the measured sum rounded up once. */
+  referenceVideoRounding?: 'per-clip' | 'total'
+  /** Edit and continue rows whose output length is CHOSEN inside `duration`:
+   *  the source clip's window (`max` absent = any length) and `tailSeconds`,
+   *  the most of its end that is sent and billed. `outputDefaultsToSource`
+   *  defaults the output to the source length; else `duration.default`.
+   *  Absent = the output follows the source and `duration` is the source window. */
+  sourceClip?: { min: number; max?: number; tailSeconds?: number; outputDefaultsToSource?: boolean }
+  /** The provider fails a request whose prompt copies a soundtrack exactly
+   *  (`audioCopyLineError`). */
+  refusesAudioCopyLine?: boolean
 
   // ── Text-to-speech ──
   /**
@@ -874,6 +909,106 @@ export const MODEL_CAPABILITIES: Record<string, ModelCapability> = {
     referenceSecondsTolerance: 0,
     previsSupport: 'poor',
     previsUnsupportedReason: 'HappyWan has not been verified on grey-box Blender previs blocking paths; route previs clips to seedance-2.5.',
+  },
+
+  // ── Muse Video 2 (Meta, on fal — added 2026-12-17) ────────────────────────
+  //
+  // Every value READ OFF fal's OpenAPI for meta/muse-video-2/{text-to-video,
+  // image-to-video,reference-to-video,video-to-video,continue-video} and Meta's
+  // API page and guide, ripped 2026-12-17 (agent-scratch
+  // 2026-12-17-muse-video-2/rips: openapi-*.json, meta-muse-video.md,
+  // meta-skills-muse-video-2-guide.md). One generate seat routes by inputs:
+  // nothing → t2v, a first frame alone → i2v, reference images or audio or a
+  // last frame → r2v, a reference video → v2v. Resolution is `const: 720p` on
+  // all five; sound is always generated (no toggle); no seed, no negative prompt.
+
+  'muse-video-2': {
+    // image-to-video `prompt.maxLength` 9964 (the other four take 10000).
+    maxPromptLength: 9964,
+    aspectRatios: MUSE_VIDEO_2_ASPECT_RATIOS,
+    videoResolution: { options: ['720p'], fixed: '720p' },
+    // `duration` integer 4-30 on all five. Meta: "Default 10", "About 10
+    // seconds is the sweet spot" (fal's schema default is 5).
+    duration: { min: 4, max: 30, mode: 'continuous', default: 10 },
+    // reference_image_urls maxItems 20, reference_audio_urls maxItems 5 (r2v,
+    // v2v); video_urls maxItems 5, "Each must be at least 4 seconds and all
+    // together at most 30 seconds" (v2v). Audio: "only the first 30 seconds of
+    // each are used", refused past 30s rather than truncated; no floor is
+    // published, so 1s. No combined file cap is published.
+    maxIngredientImages: 20,
+    maxReferenceVideos: 5,
+    maxReferenceAudio: 5,
+    referenceVideoDuration: { min: 4, max: 30 },
+    referenceAudioDuration: { min: 1, max: 30 },
+    // Meta: videos "up to 192 MiB" each; fal publishes no byte limit of its own.
+    maxReferenceVideoBytes: 192 * 1024 * 1024,
+    maxReferenceVideoSeconds: 30,
+    // No published totals: derived as count x per-clip max (5 x 30s audio) and
+    // the sum of the per-modality caps (20 + 5 + 5).
+    maxReferenceAudioSeconds: 150,
+    maxReferenceFilesTotal: 30,
+    referenceSecondsTolerance: 0,
+    // fal v2v: "$0.08 per second of input video processed (summed across inputs)".
+    referenceVideoRounding: 'total',
+    // image-to-video `aspect_ratio` is optional ("closest to the input image");
+    // reference-to-video takes it with a default of 16:9.
+    aspectRatioWithFirstFrame: 'with-references',
+    // reference-to-video has no frame fields; reference_image_urls carries
+    // "characters, products, places, first frames". Meta guide § 3 Keyframes:
+    // "Say that the clip opens directly on it", "identify the last frame".
+    standaloneLastFrame: true,
+    firstFrameRidesAsReference: true,
+    lastFrameRidesAsReference: true,
+    frameReferenceLines: { first: 'The clip opens directly on {image}.', last: 'The clip ends on {image}.' },
+    // prompt: "Refer to inputs as @Image1, @Image2, ... @Video1, ... @Audio1".
+    citationNotation: 'tags',
+    previsSupport: 'poor',
+    // Meta's guide § 7 documents 3D previs to video; Slates has not tested it.
+    previsUnsupportedReason: 'Muse Video 2 is documented for previs-to-video, but Slates has not verified it; route previs clips to seedance-2.5.',
+  },
+
+  // video-to-video with the source as `@Video1`.
+  'muse-video-2-edit': {
+    maxPromptLength: 10000,
+    aspectRatios: MUSE_VIDEO_2_ASPECT_RATIOS,
+    videoResolution: { options: ['720p'], fixed: '720p' },
+    // Output `duration` 4-30. Meta: "For a same-length edit, set them to match the clip".
+    duration: { min: 4, max: 30, mode: 'continuous', default: 10 },
+    // video_urls: "Each must be at least 4 seconds and all together at most 30 seconds".
+    sourceClip: { min: 4, max: 30, outputDefaultsToSource: true },
+    referenceSecondsTolerance: 0,
+    maxIngredientImages: 20,
+    maxReferenceAudio: 5,
+    referenceAudioDuration: { min: 1, max: 30 },
+    // Meta: videos "up to 192 MiB" each; fal publishes no byte limit of its own.
+    maxReferenceVideoBytes: 192 * 1024 * 1024,
+    // 20 images + 5 audio + the source clip, which composition counts as a reference video; 5 x 30s of audio.
+    maxReferenceAudioSeconds: 150,
+    maxReferenceFilesTotal: 26,
+    citationNotation: 'tags',
+  },
+
+  // continue-video: `video_url` "at least 4 seconds long. Only its last 30
+  // seconds are sent. The output contains only the new clip."
+  'muse-video-2-continue': {
+    maxPromptLength: 10000,
+    aspectRatios: MUSE_VIDEO_2_ASPECT_RATIOS,
+    videoResolution: { options: ['720p'], fixed: '720p' },
+    duration: { min: 4, max: 30, mode: 'continuous', default: 10 },
+    sourceClip: { min: 4, tailSeconds: 30 },
+    referenceSecondsTolerance: 0,
+    maxIngredientImages: 20,
+    maxReferenceAudio: 5,
+    referenceAudioDuration: { min: 1, max: 30 },
+    // Meta: videos "up to 192 MiB" each; fal publishes no byte limit of its own.
+    maxReferenceVideoBytes: 192 * 1024 * 1024,
+    // 20 images + 5 audio + the source clip, which composition counts as a reference video; 5 x 30s of audio.
+    maxReferenceAudioSeconds: 150,
+    maxReferenceFilesTotal: 26,
+    citationNotation: 'tags',
+    // Meta API page: "naming a soundtrack to copy in a request with
+    // `previous_video` fails the job with `invalid_request`".
+    refusesAudioCopyLine: true,
   },
 
   // ── MAGI-2 (added 2026-11-26) ─────────────────────────────────────────────
@@ -1342,7 +1477,7 @@ export function checkFramesWithReferenceMedia(
   if (!cap || (opts.referenceVideos ?? 0) + (opts.referenceAudio ?? 0) === 0) return null
   const name = opts.label ?? model
   if (cap.firstFrameRidesAsReference) {
-    return opts.lastFrame ? `${name} takes a last frame only without references. Remove the last frame or the references.` : null
+    return opts.lastFrame && !cap.lastFrameRidesAsReference ? `${name} takes a last frame only without references. Remove the last frame or the references.` : null
   }
   return opts.firstFrame || opts.lastFrame
     ? `${name} takes first and last frames or reference video and audio, not both: its reference endpoint has no frame slots. Remove one side.`
@@ -1388,6 +1523,115 @@ export function billedEditSeconds(model: string, seconds: number): number {
   const window = MODEL_CAPABILITIES[model]?.duration
   if (!window) throw new Error(`billedEditSeconds: no duration capability for "${model}"`)
   return Math.min(window.max, Math.max(window.min, probedWholeSeconds(seconds)))
+}
+
+/** The source-clip window an edit row accepts: `sourceClip`, else `duration`
+ *  (the output follows the source). `max` undefined = any length. */
+export function editSourceBounds(model: string): { min: number; max?: number } {
+  const cap = MODEL_CAPABILITIES[model]
+  const window = cap?.sourceClip ?? cap?.duration
+  if (!window) throw new Error(`editSourceBounds: no source window for "${model}"`)
+  return { min: window.min, max: window.max }
+}
+
+/** The whole input seconds a `sourceClip` row bills for a measured source: its
+ *  last `tailSeconds` at most, rounded once (`probedWholeSeconds`). */
+export function editSourceBilledSeconds(model: string, seconds: number): number {
+  const tail = MODEL_CAPABILITIES[model]?.sourceClip?.tailSeconds
+  return probedWholeSeconds(tail != null ? Math.min(seconds, tail) : seconds)
+}
+
+/** The output seconds an edit runs: the chosen length on a `sourceClip` row
+ *  (else the source length or `duration.default`), and `billedEditSeconds`
+ *  wherever the output follows the source. */
+export function editOutputSeconds(model: string, sourceSeconds: number, chosen?: number): number {
+  const cap = MODEL_CAPABILITIES[model]
+  if (!cap?.sourceClip) return billedEditSeconds(model, sourceSeconds)
+  if (chosen != null) return chosen
+  const fallback = cap.duration?.default
+  if (cap.sourceClip.outputDefaultsToSource || fallback == null) return billedEditSeconds(model, sourceSeconds)
+  return fallback
+}
+
+/** Frames a request sends as reference images, in send order: a last frame on a
+ *  `lastFrameRidesAsReference` row, and a first frame on a
+ *  `firstFrameRidesAsReference` row when any reference or a riding last frame
+ *  travels with it. Each uses one image slot, numbered ahead of the references. */
+export function frameReferenceSlots(
+  model: string,
+  opts: { firstFrame?: boolean; lastFrame?: boolean; referenceImages?: number; referenceVideos?: number; referenceAudio?: number }
+): Array<'first' | 'last'> {
+  const cap = MODEL_CAPABILITIES[model]
+  const last = !!opts.lastFrame && !!cap?.lastFrameRidesAsReference
+  const media = (opts.referenceImages ?? 0) + (opts.referenceVideos ?? 0) + (opts.referenceAudio ?? 0)
+  const first = !!opts.firstFrame && !!cap?.firstFrameRidesAsReference && (media > 0 || last)
+  return [...(first ? ['first' as const] : []), ...(last ? ['last' as const] : [])]
+}
+
+/** The composed line for each riding frame (`frameReferenceLines`), `{image}`
+ *  left for the composer. Empty on a row that names no lines. */
+export function frameReferenceLinesFor(model: string, slots: ReadonlyArray<'first' | 'last'>): string[] {
+  const lines = MODEL_CAPABILITIES[model]?.frameReferenceLines
+  return lines ? slots.map((s) => lines[s]) : []
+}
+
+/** Meta's audio-copy templates (Muse Video 2 guide § 4), with an `@AudioN` or `@VideoN` source, or
+ *  "the previous video", which is how a continue prompt names its source clip. */
+const COPY_SOURCE = String.raw`(?:@(?:Audio|Video)\d+\b|the previous video)`
+const AUDIO_COPY_LINE = new RegExp(
+  String.raw`(?:(?:copy|keep|preserve) the audio (?:from|of) ${COPY_SOURCE}|(?:keep|preserve) ${COPY_SOURCE}['’]s original audio\b|use ${COPY_SOURCE} as the (?:unaltered|unchanged) soundtrack\b)`,
+  'i',
+)
+
+/** The refusal for a soundtrack-copy line on a `refusesAudioCopyLine` row, or null. */
+export function audioCopyLineError(model: string, prompt: string | undefined, label: string = model): string | null {
+  if (!MODEL_CAPABILITIES[model]?.refusesAudioCopyLine || !prompt || !AUDIO_COPY_LINE.test(prompt)) return null
+  return `${label} cannot copy a soundtrack exactly: the request fails with that line. Remove it, or copy the audio on a new clip or an edit instead.`
+}
+
+/** Media sent under each tag family, counted the way the provider numbers them. */
+export interface TaggedMediaCounts { image: number; video: number; audio: number }
+
+/**
+ * The refusal for a prompt tag (`@Image3`) naming media the request does not send, on a row whose
+ * `citationNotation` is 'tags', or null. Meta: "A tag for media the request doesn't include, such as
+ * `@Image3` with two images, returns `400`". A first frame sent as `image_url` is not a tagged image,
+ * and a continued clip is "the previous video", never a `@Video` tag.
+ */
+export function mediaTagError(model: string, prompt: string | undefined, counts: TaggedMediaCounts, label: string = model): string | null {
+  if (MODEL_CAPABILITIES[model]?.citationNotation !== 'tags' || !prompt) return null
+  for (const [, kind, n] of prompt.matchAll(/@(Image|Video|Audio)(\d+)\b/g)) {
+    const sent = counts[kind.toLowerCase() as keyof TaggedMediaCounts]
+    if (Number(n) < 1 || Number(n) > sent) {
+      return `${label}: the prompt cites @${kind}${n}, but the request sends ${sent} tagged ${kind.toLowerCase()} file${sent === 1 ? '' : 's'}. Attach it or remove the tag.`
+    }
+  }
+  return null
+}
+
+/**
+ * Coherence of the fields that only mean something together. Run at load over
+ * MODEL_CAPABILITIES; exported so the video-op guards check can feed it broken
+ * rows as a self-test.
+ */
+export function capabilityRowErrors(rows: Record<string, ModelCapability>): string[] {
+  const errors: string[] = []
+  for (const [id, cap] of Object.entries(rows)) {
+    if (cap.lastFrameRidesAsReference && !cap.firstFrameRidesAsReference) errors.push(`${id}: lastFrameRidesAsReference needs firstFrameRidesAsReference`)
+    if (cap.frameReferenceLines && !cap.firstFrameRidesAsReference) errors.push(`${id}: frameReferenceLines with no frame riding as a reference`)
+    for (const line of Object.values(cap.frameReferenceLines ?? {})) {
+      if (!line.includes('{image}')) errors.push(`${id}: frame line "${line}" has no {image}`)
+    }
+    if (cap.sourceClip && !cap.duration) errors.push(`${id}: sourceClip needs a duration window for the output`)
+    if (cap.sourceClip && !cap.sourceClip.outputDefaultsToSource && cap.duration?.default == null) errors.push(`${id}: sourceClip output needs duration.default or outputDefaultsToSource`)
+    if (cap.refusesAudioCopyLine && !cap.sourceClip) errors.push(`${id}: refusesAudioCopyLine is only enforced on an edit row`)
+    if (cap.duration?.default != null && (cap.duration.default < cap.duration.min || cap.duration.default > cap.duration.max)) errors.push(`${id}: duration.default outside its window`)
+  }
+  return errors
+}
+{
+  const errors = capabilityRowErrors(MODEL_CAPABILITIES)
+  if (errors.length) throw new Error(`MODEL_CAPABILITIES: ${errors.join('; ')}`)
 }
 
 /** Lip-sync and motion transfer bill in whole blocks of this many seconds. */
@@ -1437,7 +1681,7 @@ export function referenceClipInBounds(model: string, kind: 'video' | 'audio', se
 export interface ReferenceSecondsVerdict {
   /** Measured seconds, summed. */
   actual: number
-  /** `billedReferenceSeconds` of the same clips. */
+  /** The whole seconds the row's reference-video key bills (`referenceVideoRounding`). */
   billed: number
   /** A plain message naming the limit, or null when the clips fit. */
   error: string | null
@@ -1460,7 +1704,9 @@ export function checkReferenceSeconds(
   const name = opts.label ?? model
   const known = clips.filter((sec) => Number.isFinite(sec) && sec > 0)
   const actual = known.reduce((n, sec) => n + sec, 0)
-  const billed = billedReferenceSeconds(known)
+  const billed = kind === 'video' && MODEL_CAPABILITIES[model]?.referenceVideoRounding === 'total'
+    ? (known.length ? Math.max(1, probedWholeSeconds(actual)) : 0)
+    : billedReferenceSeconds(known)
   const verdict = (error: string | null): ReferenceSecondsVerdict => ({ actual, billed, error })
   if (opts.measured && known.length < clips.length) {
     return verdict(`A reference ${kind} clip could not be measured. Attach it again.`)
@@ -1527,13 +1773,17 @@ export function videoPromptError(model: string, prompt: unknown, firstFrame: boo
 
 /** Whether the aspect ratio shapes this request. With a start frame the frame
  *  decides, unless the row's frame request carries a ratio
- *  (`aspectRatioWithFirstFrame`). */
-export function aspectRatioApplies(model: string, opts: { firstFrame?: boolean; lastFrame?: boolean; referenceImages?: number } = {}): boolean {
+ *  (`aspectRatioWithFirstFrame`), or a frame rides as a reference
+ *  (`frameReferenceSlots`) on a 'with-references' row. */
+export function aspectRatioApplies(
+  model: string,
+  opts: { firstFrame?: boolean; lastFrame?: boolean; referenceImages?: number; referenceVideos?: number; referenceAudio?: number } = {}
+): boolean {
   const cap = MODEL_CAPABILITIES[model]
   const hasFrame = !!opts.firstFrame || (!!opts.lastFrame && !!cap?.standaloneLastFrame)
   if (!hasFrame) return true
   const rule = cap?.aspectRatioWithFirstFrame
-  return rule === 'always' || (rule === 'with-references' && (opts.referenceImages ?? 0) > 0)
+  return rule === 'always' || (rule === 'with-references' && ((opts.referenceImages ?? 0) > 0 || frameReferenceSlots(model, opts).length > 0))
 }
 
 /** Every legal whole-second duration. Mirrors `getAvailableDurations`. */

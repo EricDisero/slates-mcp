@@ -50,9 +50,10 @@ const everyGuide = Object.keys(SKILLS).length + HYPERFRAMES_SKILL_NAMES.length
 // once slates-ad-variants joined), 14,382 on 2026-10-26, 14,543 once slates-launch-video joined and 15,212 once the
 // four layered and matte playbooks joined (2026-11-01), and 16,077 once the pack's two ad playbooks moved into the
 // brain (2026-11-17), and 16,704 once slates-layer-particles, slates-signature-points-of-light and
-// slates-prompting-happywan joined (2026-12-07); the ceiling, 17,000, sits a little above it. Raise it only by re-measuring:
+// slates-prompting-happywan joined (2026-12-07), and 17,255 once slates-prompting-muse-video-2 joined (2026-12-17);
+// the ceiling, 17,500, sits a little above it. Raise it only by re-measuring:
 // a HyperFrames guide's line is the first sentence of its upstream description, capped at 160 characters.
-const CATALOG_CEILING = 17_000
+const CATALOG_CEILING = 17_500
 // The engine's name as prose, or the company behind it in any form (the engine's code forms, `npx hyperframes`, stay).
 const VENDOR_NAMES = /\bHyper[Ff]rames\b|[Hh][Ee][Yy][Gg][Ee][Nn]/
 let catalogChars = 0
@@ -100,6 +101,11 @@ assert(!names(diner).includes('slates-prompting-seedance-2-5'), 'a clip duration
 assert(!unfamiliar.text.includes('ask the user'))
 assert.equal(resolveGuideTopic('constructor'), null)
 assert.equal(resolveGuideTopic('seedance-2.5'), 'slates-prompting-seedance-2-5')
+// Every Muse Video 2 seat, alias and cost key reaches its one guide; `museum` and `music` do not.
+for (const topic of ['muse', 'muse-video-2', 'muse-video-2-edit', 'muse-video-2-continue', 'muse-video-2-v2v-20s', 'meta-muse-video-2', 'muse video 2']) {
+  assert.equal(resolveGuideTopic(topic), 'slates-prompting-muse-video-2', topic)
+}
+for (const topic of ['museum', 'music']) assert.notEqual(resolveGuideTopic(topic), 'slates-prompting-muse-video-2', topic)
 assert.equal(resolveGuideTopic('video-edit'), 'slates-prompting-seedance-2-5')
 assert.equal(resolveGuideTopic('subtitles'), 'slates-captions')
 assert.equal(resolveGuideTopic('lower third'), 'slates-motion')

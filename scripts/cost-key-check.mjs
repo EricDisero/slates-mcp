@@ -27,6 +27,13 @@ assert.match(h3, /-ref2$/, `base H3 keeps its two paid references: ${h3}`)
 const h3MaxSix = await quotedKey({ model: 'minimax-h3-max', duration: 10, videoResolution: '768p', referenceImages: 6 })
 assert.equal(h3Max, h3MaxSix, 'a pasted H3 Max key with two paid references prices four free plus two')
 
+// Muse Video 2: output seconds, a reference video adds its total once, and the edit and continue keys quote as pasted.
+assert.equal(await quotedKey({ model: 'muse-video-2', duration: 10 }), 'muse-video-2-10s')
+assert.equal(await quotedKey({ model: 'muse', duration: 10 }), 'muse-video-2-10s')
+assert.equal(await quotedKey({ model: 'muse-video-2', duration: 10, videoReferenceSecondsEach: [6.2, 5.1] }), 'muse-video-2-v2v-22s')
+assert.equal(await quotedKey({ model: 'muse-video-2-v2v-20s' }), 'muse-video-2-v2v-20s')
+assert.equal(await quotedKey({ model: 'muse-video-2-continue-40s' }), 'muse-video-2-continue-40s')
+
 console.log(`cost-key: Kling quotes omitted sound with audio; MiniMax paid references follow each row's free allowance (${h3}, ${h3Max})`)
 
 // Retired seats (2026-10-23 swap, GPT Image 2, and GPT Image 2.5 and Omni Flash 1.1 on 2026-11-10). The server keeps their keys so older desktops bill;

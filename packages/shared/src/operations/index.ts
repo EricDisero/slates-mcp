@@ -5,7 +5,7 @@ import { STYLE_LIBRARY, DEFAULT_STYLE_ID } from '../prompts/style-library.js'
 import { discoverGuides, guideCatalog, type GuideCatalogEntry } from '../prompts/guide-discovery.js'
 import { retrieveGuide, servedDepth, type GuideDepth } from '../prompts/guide-retrieval.js'
 import { BRAIN_ROUTER, MY_BRAIN_TOPIC, ROUTER_ALIASES } from '../prompts/brain.js'
-import { MINIMAX_MAX_REFERENCE, minimaxMaxReferenceTokens, MODEL_CAPABILITIES, RETIRED_MODELS, retiredModelOfKey, checkReferenceShape, checkReferenceSeconds, checkFramesWithReferenceMedia, checkVideoParams, billedEditSeconds, EDIT_SECONDS_TOLERANCE, TOOL_BLOCK_SECONDS, toolBlockKey, toolBlocks, GPT_QUALITY_TIERS, DEFAULT_GPT_QUALITY, GPT_BACKGROUNDS, seedream55CostKey, type GptQuality, type GptBackground } from '../prompts/model-capabilities.js'
+import { MINIMAX_MAX_REFERENCE, minimaxMaxReferenceTokens, MODEL_CAPABILITIES, RETIRED_MODELS, retiredModelOfKey, checkReferenceShape, checkReferenceSeconds, checkFramesWithReferenceMedia, checkVideoParams, checkDuration, EDIT_SECONDS_TOLERANCE, TOOL_BLOCK_SECONDS, toolBlockKey, toolBlocks, GPT_QUALITY_TIERS, DEFAULT_GPT_QUALITY, GPT_BACKGROUNDS, seedream55CostKey, type GptQuality, type GptBackground } from '../prompts/model-capabilities.js'
 // Operations layer — the ONE place every Slates agent tool is defined.
 // Both the MCP server and the CLI register these as their tool / command
 // surface. Every operation:
@@ -41,6 +41,7 @@ import {
   defaultModelFor,
   // The seat a built-in tool renders on, READ from TOOL_SEAT (generation-policy.ts).
   toolModelFor,
+  getModelFact,
   CHATGPT_FRAMING_RATIOS,
 } from '../prompts/model-facts.js'
 // 🚨 MODEL CAPABILITY SSOT. Aspect ratios, video resolutions and durations are
@@ -57,7 +58,7 @@ import {
   AGENT_ROUTE_PROVIDER, IMAGE_RESOLUTIONS, defaultImageResolutionFor,
   aspectRatioUnion, videoResolutionUnion, durationBounds,
   aspectRatioApplies, promptLengthError, promptLengthFor, videoPromptError, aspectRatiosFor, videoResolutionsFor, getModelCapability, defaultVideoResolutionFor,
-  maxIngredientImagesFor, maxReferenceVideosFor,
+  maxIngredientImagesFor, maxReferenceVideosFor, frameReferenceSlots, audioCopyLineError, editSourceBounds, editSourceBilledSeconds, editOutputSeconds,
   previsModelIssue, supportsDraftResolution,
   checkAspectRatio, checkVideoResolution,
   describeAspectRatios, describeVideoResolutions, describeDurations,
@@ -2324,6 +2325,10 @@ export const VIDEO_MODELS = [
   // sound on or off, first/last frame OR references (50 images, 10 videos, 10
   // audio clips). Reference video seconds bill on top of output seconds (`-vref-`).
   'happywan',
+  // Muse Video 2 (added 2026-12-17): one seat that routes t2v / i2v / r2v / v2v
+  // by its inputs, sound always on, references cited as @Image1 / @Video1 /
+  // @Audio1. Reference video seconds bill on top of output seconds (`-v2v-`).
+  'muse-video-2',
   // MAGI-2 (added 2026-11-26): 4-30s at 1080p only, sound on or off, start and
   // end frames OR references (10 images, 5 videos, 5 audio clips). One price per
   // output second: references and sound do not move it.
@@ -2440,6 +2445,10 @@ export const EDIT_VIDEO_MODELS = [
   'kling-v3.0-omni-pro-edit',
   'omni-flash-1-2-edit',
   'seedance-2.5-edit',
+  // Muse Video 2 Edit and Continue: the output length is chosen (`sourceClip`),
+  // and both bill input seconds plus output seconds.
+  'muse-video-2-edit',
+  'muse-video-2-continue',
 ] as const
 
 type EditVideoModel = (typeof EDIT_VIDEO_MODELS)[number]
@@ -2449,6 +2458,16 @@ const EDIT_VIDEO_DEFAULT: EditVideoModel = 'seedance-2.5-edit'
 const EDIT_VIDEO_ELEMENT_MODELS: readonly EditVideoModel[] = EDIT_VIDEO_MODELS.filter((m) => (getModelCapability(m)?.maxIngredientImages ?? 0) > 0)
 const EDIT_VIDEO_ELEMENT_CAP = Math.max(...EDIT_VIDEO_ELEMENT_MODELS.map((m) => getModelCapability(m)?.maxIngredientImages ?? 0))
 const EDIT_VIDEO_ELEMENTS_ONLY = `Only ${EDIT_VIDEO_ELEMENT_MODELS.join(', ')} take them; the other engines refuse them.`
+/** Edit engines whose output length is chosen (`sourceClip`), and those that take reference audio. */
+const EDIT_VIDEO_CHOSEN_LENGTH: readonly EditVideoModel[] = EDIT_VIDEO_MODELS.filter((m) => getModelCapability(m)?.sourceClip)
+const EDIT_VIDEO_AUDIO_MODELS: readonly EditVideoModel[] = EDIT_VIDEO_MODELS.filter((m) => (getModelCapability(m)?.maxReferenceAudio ?? 0) > 0)
+/** Source-clip windows, generated: the output follows the source on most engines, and is chosen on the `sourceClip` ones. */
+const EDIT_VIDEO_SOURCE_WINDOWS =
+  `${describeDurations(EDIT_VIDEO_MODELS.filter((m) => !EDIT_VIDEO_CHOSEN_LENGTH.includes(m)))}; ` +
+  EDIT_VIDEO_CHOSEN_LENGTH.map((m) => {
+    const clip = getModelCapability(m)!.sourceClip!
+    return `${m}: ${clip.max != null ? `${clip.min}-${clip.max}s` : `${clip.min}s or longer${clip.tailSeconds ? `, its last ${clip.tailSeconds}s sent and billed` : ''}`}`
+  }).join('; ')
 
 /**
  * Source-clip length an edit engine accepts, read from the SSOT.
@@ -2562,7 +2581,7 @@ export const estimateGenerationCost: Operation<{
     // 1) exact registry cost key
     let key: string | null = !input.seedanceDraft && !input.batch && byKey.has(input.model) ? input.model : null
     // Reference keys encode total billed seconds, so look up the exact key even on a dynamic registry.
-    if (video?.billedSeconds !== undefined) key = input.model.trim().toLowerCase()
+    if (video?.billedSeconds !== undefined || parseMuseVideo2CostKey(input.model)?.family === 'continue') key = input.model.trim().toLowerCase()
     // 2) image base id + resolution (+ quality for GPT Image)
     if (!key) {
       // IMAGE_MODELS, never a second hand-typed copy: this list is declared
@@ -4577,6 +4596,9 @@ function omniFlashSubstitution(asked: string, sent: string): string {
   return sent === asked ? '' : `${sent} ran in place of ${asked}, at the same price: this Slates desktop predates Gemini Omni Flash 1.2. Update Slates to run 1.2.`
 }
 
+/** The Muse Video 2 seats, all gated on the one desktop token `muse-video-2`. */
+const MUSE_VIDEO_2_SEATS = new Set<string>(['muse-video-2', 'muse-video-2-edit', 'muse-video-2-continue'])
+
 /**
  * A model id an op hands the desktop by name (a generation's, a Shot's or a draft's model), as this desktop knows
  * it: a GPT Image 2.6 seat goes through `gptImageSeatFor`, an Omni Flash 1.2 seat through `omniFlashSeatFor`
@@ -4592,6 +4614,10 @@ async function desktopModelId<M extends string | null | undefined>(
 ): Promise<{ model: M; note: string }> {
   if (model === 'happywan') {
     await desktop.requireCapability('happywan', feature)
+    return { model, note: '' }
+  }
+  if (model && MUSE_VIDEO_2_SEATS.has(model)) {
+    await desktop.requireCapability('muse-video-2', feature)
     return { model, note: '' }
   }
   if (model && isOmniFlash12Model(model)) {
@@ -6063,6 +6089,15 @@ export function videoCostKey(input: {
     }
     return `happywan-${res}-${input.duration}s`
   }
+  if (input.model === 'muse-video-2') {
+    // Mirrors the desktop's Muse Video 2 credit key. One rate per second at its
+    // one resolution: output seconds, or with reference video the measured input
+    // total rounded once plus the output (`-v2v-`, fal: "per second of input
+    // video processed (summed across inputs)"). Never clamped.
+    return refVideo.billed > 0
+      ? museVideo2CostKey('v2v', refVideo.billed + input.duration)
+      : museVideo2CostKey('output', input.duration)
+  }
   if (input.model === 'magi-2') {
     // Mirrors magiCreditKey() in slate/src/shared/pricing.ts. One resolution
     // and one rate per output second on every endpoint: references, sound and
@@ -6091,6 +6126,48 @@ export function klingEditCostKey(
 export function omniFlashEditCostKey(duration: number, videoResolution?: VideoResolution): string {
   const res = videoResolution ?? defaultVideoResolutionFor('omni-flash-1-2-edit')
   return `omni-flash-1-2-edit-${res}-${duration}s`
+}
+
+/**
+ * Muse Video 2's three key families, one per fal billing shape (billing family
+ * `muse-video-2`): `muse-video-2-{N}s` output seconds (t2v, i2v, r2v),
+ * `muse-video-2-v2v-{N}s` input plus output seconds (a reference video, and the
+ * edit seat), `muse-video-2-continue-{N}s` the sent tail of the source plus
+ * output seconds. The regexes are disjoint: `\d+` never matches `v2v`.
+ */
+export type MuseVideo2KeyFamily = 'output' | 'v2v' | 'continue'
+const MUSE_VIDEO_2_KEY_RE: Record<MuseVideo2KeyFamily, RegExp> = {
+  output: /^muse-video-2-(\d+)s$/,
+  v2v: /^muse-video-2-v2v-(\d+)s$/,
+  continue: /^muse-video-2-continue-(\d+)s$/,
+}
+
+export function museVideo2CostKey(family: MuseVideo2KeyFamily, seconds: number): string {
+  return family === 'output' ? `muse-video-2-${seconds}s` : `muse-video-2-${family}-${seconds}s`
+}
+
+/** The family and billed seconds a Muse Video 2 key names, or null for any
+ *  other key or a length outside the family's window (output 4-30, input plus
+ *  output 8-60, read from the rows). */
+export function parseMuseVideo2CostKey(key: string): { family: MuseVideo2KeyFamily; seconds: number } | null {
+  const out = MODEL_CAPABILITIES['muse-video-2'].duration!
+  for (const family of Object.keys(MUSE_VIDEO_2_KEY_RE) as MuseVideo2KeyFamily[]) {
+    const m = MUSE_VIDEO_2_KEY_RE[family].exec(key.trim().toLowerCase())
+    if (!m) continue
+    const seconds = Number(m[1])
+    const tail = MODEL_CAPABILITIES['muse-video-2-continue'].sourceClip!
+    const input = family === 'output' ? { min: 0, max: 0 }
+      : family === 'continue' ? { min: tail.min, max: tail.tailSeconds! }
+      : { min: MODEL_CAPABILITIES['muse-video-2'].referenceVideoDuration!.min, max: MODEL_CAPABILITIES['muse-video-2'].maxReferenceVideoSeconds! }
+    return seconds >= out.min + input.min && seconds <= out.max + input.max ? { family, seconds } : null
+  }
+  return null
+}
+
+/** The key a Muse Video 2 edit or continue bills: the source's billed input
+ *  seconds (`editSourceBilledSeconds`) plus the output seconds. */
+export function museVideo2EditCostKey(model: 'muse-video-2-edit' | 'muse-video-2-continue', inputSeconds: number, outputSeconds: number): string {
+  return museVideo2CostKey(model === 'muse-video-2-continue' ? 'continue' : 'v2v', inputSeconds + outputSeconds)
 }
 
 /** Seedance 2.5 source-clip bounds for the edit task type — READ from the
@@ -6235,6 +6312,8 @@ function resolveVideoModel(raw: string): {
   if (vref && MODEL_CAPABILITIES.happywan.videoResolution?.options.includes(vref[1] as VideoResolution)) {
     return { model: 'happywan', videoResolution: vref[1] as VideoResolution, billedSeconds: Number(vref[2]) }
   }
+  const muse = parseMuseVideo2CostKey(s)
+  if (muse?.family === 'v2v') return { model: 'muse-video-2', billedSeconds: muse.seconds }
   const out: ReturnType<typeof resolveVideoModel> = { model: 'kling-v3.0-std' }
   const dur = /-(\d+)s\b/.exec(s)
   if (dur) {
@@ -6328,6 +6407,14 @@ function resolveVideoModel(raw: string): {
     'wan-4': 'happywan',
     'wan-4.0': 'happywan',
     wan: 'happywan',
+    muse: 'muse-video-2',
+    'muse-2': 'muse-video-2',
+    'muse-video': 'muse-video-2',
+    'muse-video-2.0': 'muse-video-2',
+    musevideo2: 'muse-video-2',
+    'meta-muse': 'muse-video-2',
+    'meta-muse-video': 'muse-video-2',
+    'meta-muse-video-2': 'muse-video-2',
     // Kling 4.0 spellings. The bare `kling` and `kling-v3` keep meaning 3.0,
     // the default Kling.
     'kling-v4': 'kling-v4.0',
@@ -6566,7 +6653,7 @@ export const generateVideo: Operation<{
     // multimodalRefSummary) rather than hand-typed, so a cap change in one
     // place cannot leave a stale number in a description an LLM reads.
     videoReferenceAssetIds: z.array(z.string()).optional().describe(
-      `Reference VIDEOS, cited in the prompt as "video 1", "video 2"… in the order given. ${multimodalRefModels().join(' / ')} only; per-model caps are on audioReferenceAssetIds. On Seedance and HappyWan, billing switches to the vref key (input+output seconds); Omni Flash caps each clip at ${omniFlashRefClipMax}s. Pass videoReferenceSecondsEach. Over the cap is REFUSED, never trimmed.`
+      `Reference VIDEOS, cited in the prompt as "video 1", "video 2"… in the order given. ${multimodalRefModels().join(' / ')} only; per-model caps are on audioReferenceAssetIds. On Seedance, HappyWan and Muse Video 2, billing switches to the reference-video key (input+output seconds); Omni Flash caps each clip at ${omniFlashRefClipMax}s. Pass videoReferenceSecondsEach. Over the cap is REFUSED, never trimmed.`
     ),
     videoReferenceSecondsEach: z.array(z.number()).optional().describe(
       "Each clip's duration in seconds (slates_list_assets shows it), same order and length as videoReferenceAssetIds. The desktop measures every clip for the quote; a desktop before that needs these."
@@ -6658,6 +6745,8 @@ export const generateVideo: Operation<{
       lastFrame: !!input.lastFrameAssetId,
       referenceImages: [input.ingredientAssetIds, input.characterAssetIds, input.environmentAssetIds, input.styleAssetIds]
         .reduce((n, ids) => n + (ids?.length ?? 0), 0),
+      referenceVideos: (input.videoReferenceAssetIds?.length ?? 0) + (input.videoReferenceAssetId ? 1 : 0),
+      referenceAudio: (input.audioReferenceAssetIds?.length ?? 0) + (input.audioReferenceAssetId ? 1 : 0),
     })
     const promptWarning = bannedTokenWarning(input.prompt, 'video', promptingSkillFor(resolved.model))
     if (!input.projectId) {
@@ -6921,11 +7010,14 @@ export const generateVideo: Operation<{
         (input.environmentAssetIds?.length ?? 0) + (input.styleAssetIds?.length ?? 0)
       const videos = (input.videoReferenceAssetIds?.length ?? 0) + (input.videoReferenceAssetId ? 1 : 0)
       const audio = (input.audioReferenceAssetIds?.length ?? 0) + (input.audioReferenceAssetId ? 1 : 0)
-      // Beside references a start frame rides as reference image 1 on some rows and uses a slot.
-      const frameSlot = input.firstFrameAssetId && images + videos > 0 && cap?.firstFrameRidesAsReference ? 1 : 0
+      // Frames that ride as reference images (`frameReferenceSlots`) use image slots.
+      const frameSlot = frameReferenceSlots(input.model, {
+        firstFrame: !!input.firstFrameAssetId, lastFrame: !!input.lastFrameAssetId,
+        referenceImages: images, referenceVideos: videos, referenceAudio: audio,
+      }).length
       const overCap =
         referenceCapRefusal(input.model, images, Math.max(0, maxIngredientImagesFor(input.model, input.videoResolution) - frameSlot), 'ingredientAssetIds',
-          frameSlot ? 'reference images beside a start frame, which uses one slot' : 'reference images') ??
+          frameSlot ? `reference images beside ${frameSlot === 1 ? 'a frame, which uses one slot' : 'two frames, which use two slots'}` : 'reference images') ??
         referenceCapRefusal(input.model, videos, maxReferenceVideosFor(input.model, input.duration), 'videoReferenceAssetIds', 'reference videos on a clip this long') ??
         referenceCapRefusal(input.model, audio, cap?.maxReferenceAudio ?? 0, 'audioReferenceAssetIds', 'reference audio clips') ??
         (cap?.maxReferenceFilesTotal
@@ -6934,10 +7026,13 @@ export const generateVideo: Operation<{
       if (overCap) return ok(overCap)
     }
 
-    // Require the happywan desktop capability after all offline param/shape guards
-    // and before any desktop transport call.
+    // Seats a desktop runs only from their own release, checked after all offline
+    // param/shape guards and before any desktop transport call.
     if (input.model === 'happywan') {
       await ctx.desktop().requireCapability('happywan', 'HappyWan video generation')
+    }
+    if (input.model === 'muse-video-2') {
+      await ctx.desktop().requireCapability('muse-video-2', 'Muse Video 2 video generation')
     }
 
     // Resolve every asset reference (UUID or badge code) against the
@@ -7019,13 +7114,13 @@ export const generateVideo: Operation<{
     // and corrects upward): it under-quotes, which is worse than asking. Wan 3.0 bills reference video
     // seconds on top of output seconds too, and Omni Flash's per-clip cap needs every length to check.
     const isSeedance = input.model.startsWith('seedance')
-    const needsRefSeconds = !desktopQuotes && (isSeedance || input.model === 'happywan' || input.model === 'omni-flash-1-2')
+    const needsRefSeconds = !desktopQuotes && (isSeedance || input.model === 'happywan' || input.model === 'muse-video-2' || input.model === 'omni-flash-1-2')
     if (input.videoReferenceAssetId && needsRefSeconds && !input.videoReferenceSeconds) {
       return ok({
         requires_clarification: true,
         missing: ['videoReferenceSeconds'],
         message:
-          `A Seedance or HappyWan video reference bills on combined input+output seconds (on a Seedance 2.5 Face row, max(input, output) + output), and Omni Flash caps each clip at ${omniFlashRefClipMax}s. Pass videoReferenceSeconds (the reference clip's duration, shown in slates_list_assets) so the pre-flight quote matches the bill.`,
+          `A Seedance, HappyWan or Muse Video 2 video reference bills on combined input+output seconds (on a Seedance 2.5 Face row, max(input, output) + output), and Omni Flash caps each clip at ${omniFlashRefClipMax}s. Pass videoReferenceSeconds (the reference clip's duration, shown in slates_list_assets) so the pre-flight quote matches the bill.`,
       })
     }
     const pluralRefCount = input.videoReferenceAssetIds?.length ?? 0
@@ -7037,7 +7132,7 @@ export const generateVideo: Operation<{
         requires_clarification: true,
         missing: ['videoReferenceSecondsEach'],
         message:
-          `A Seedance or HappyWan video reference bills on combined input+output seconds (on a Seedance 2.5 Face row, max(input, output) + output), and Omni Flash caps each clip at ${omniFlashRefClipMax}s. Pass videoReferenceSecondsEach with exactly ${pluralRefCount} duration${pluralRefCount === 1 ? '' : 's'}, in the same order as videoReferenceAssetIds (durations are shown in slates_list_assets), so the pre-flight quote matches the bill.`,
+          `A Seedance, HappyWan or Muse Video 2 video reference bills on combined input+output seconds (on a Seedance 2.5 Face row, max(input, output) + output), and Omni Flash caps each clip at ${omniFlashRefClipMax}s. Pass videoReferenceSecondsEach with exactly ${pluralRefCount} duration${pluralRefCount === 1 ? '' : 's'}, in the same order as videoReferenceAssetIds (durations are shown in slates_list_assets), so the pre-flight quote matches the bill.`,
       })
     }
     // A desktop without Omni Flash 1.2 gets the 1.1 seat at the same price (`desktopModelId`), resolved before the
@@ -8347,6 +8442,8 @@ export const editVideo: Operation<{
   model?: EditVideoModel
   characterAssetIds?: string[]
   styleAssetIds?: string[]
+  audioReferenceAssetIds?: string[]
+  duration?: number
   keepAudio?: boolean
   // Widened to the full VideoResolution union because the Zod enum is GENERATED
   // from MODEL_CAPABILITIES and TypeScript can only see its element type, not
@@ -8368,7 +8465,7 @@ export const editVideo: Operation<{
     // point to in a tool result) and go stale on the next rate change; the
     // windows are owned by MODEL_CAPABILITIES and are generated below into the
     // params that enforce them.
-    'Edit an EXISTING video clip with one instruction — character swap, environment change, style transfer — in one pass, no masking. Original motion, camera, and audio are preserved; only what the prompt names changes. Use when a clip is ~90% right (fix it, don\'t re-roll it) or to AI-edit the user\'s own footage. Engine routing, clip-length and resolution windows are on the `model` param (subject and style refs: ' + EDIT_VIDEO_ELEMENT_MODELS.join(', ') + ' only); seedanceFace:true for AI-character faces on seedance-2.5-edit. Cost is per second: output seconds on Kling and Omni Flash, input + output on Seedance; quote it with slates_estimate_generation_cost. Subjects to swap IN go as characterAssetIds; style refs as styleAssetIds (up to the model\'s reference cap combined). The edited clip saves as a NEW asset linked to its parent (chain edits freely). Routing: the `model` param and slates-model-selection. Prompting: slates-prompting-seedance-2-5 / slates-prompting-kling-v3 §Edit / slates-prompting-omni-flash. ' +
+    'Edit an EXISTING video clip with one instruction — character swap, environment change, style transfer — in one pass, no masking. Original motion, camera, and audio are preserved; only what the prompt names changes. Use when a clip is ~90% right (fix it, don\'t re-roll it) or to AI-edit the user\'s own footage. Engine routing, clip-length and resolution windows are on the `model` param (subject and style refs: ' + EDIT_VIDEO_ELEMENT_MODELS.join(', ') + ' only); seedanceFace:true for AI-character faces on seedance-2.5-edit. Cost is per second: output seconds on Kling and Omni Flash, input + output on Seedance and Muse Video 2; quote it with slates_estimate_generation_cost. muse-video-2-continue CONTINUES the clip instead: the prompt says only what happens next, and the result is the new footage alone. Subjects to swap IN go as characterAssetIds; style refs as styleAssetIds (up to the model\'s reference cap combined). The edited clip saves as a NEW asset linked to its parent (chain edits freely). Routing: the `model` param and slates-model-selection. Prompting: slates-prompting-seedance-2-5 / slates-prompting-kling-v3 §Edit / slates-prompting-omni-flash. ' +
     confirmGateSentence('any character or style reference'),
   input: z.object({
     projectId: z.string().uuid().describe('Project the source clip lives in.'),
@@ -8381,11 +8478,13 @@ export const editVideo: Operation<{
       // agent's own REAL NUMBERS ONLY rule forbids it repeating.
       `Default ${EDIT_VIDEO_DEFAULT}. Character and style references: ${EDIT_VIDEO_ELEMENTS_ONLY}\n` +
         `${describeRouting('video', 'edit')}\n` +
-        `Source-clip length per engine: ${describeDurations(EDIT_VIDEO_MODELS)}. Output resolution: ${describeVideoResolutions(EDIT_VIDEO_MODELS)}`
+        `Source-clip length per engine: ${EDIT_VIDEO_SOURCE_WINDOWS}. Output resolution: ${describeVideoResolutions(EDIT_VIDEO_MODELS)}`
     ),
     characterAssetIds: z.array(z.string()).max(EDIT_VIDEO_ELEMENT_CAP).optional().describe('Subject/element image assets to swap IN (UUIDs or badge codes). Each becomes an element (@ElementN). ' + EDIT_VIDEO_ELEMENTS_ONLY),
     styleAssetIds: z.array(z.string()).max(EDIT_VIDEO_ELEMENT_CAP).optional().describe(`Style/appearance reference images (@ImageN). Max ${EDIT_VIDEO_ELEMENT_CAP} combined with characterAssetIds. ` + EDIT_VIDEO_ELEMENTS_ONLY),
-    keepAudio: z.boolean().optional().describe('Preserve the original audio track (default true; Kling models only — omni-flash-1-2-edit and seedance-2.5-edit output carry their own audio).'),
+    audioReferenceAssetIds: z.array(z.string()).max(Math.max(...EDIT_VIDEO_AUDIO_MODELS.map((m) => getModelCapability(m)?.maxReferenceAudio ?? 0))).optional().describe(`Voice or music clips, cited @Audio1, @Audio2… in the order given. ${EDIT_VIDEO_AUDIO_MODELS.join(', ')} only. A clip past the engine's cap or length window is refused, never trimmed.`),
+    duration: z.number().int().optional().describe(`Output seconds on ${EDIT_VIDEO_CHOSEN_LENGTH.join(', ')}: ${describeDurations(EDIT_VIDEO_CHOSEN_LENGTH)}. Default: ${EDIT_VIDEO_CHOSEN_LENGTH.map((m) => `${m} ${getModelCapability(m)?.sourceClip?.outputDefaultsToSource ? 'the source length' : `${getModelCapability(m)?.duration?.default}s`}`).join(', ')}. Every other engine follows the source and refuses it.`),
+    keepAudio: z.boolean().optional().describe('Preserve the original audio track (default true; Kling models only: the other engines\' output carries its own audio).'),
     videoResolution: zEnum(EDIT_VIDEO_RESOLUTIONS).optional().describe(
       `seedance-2.5-edit (default ${defaultVideoResolutionFor('seedance-2.5-edit')}) and omni-flash-1-2-edit (default ${defaultVideoResolutionFor('omni-flash-1-2-edit')}; its 1080p and 4K are upscales). Ignored by the Kling engines, whose output follows the source clip.`
     ),
@@ -8408,12 +8507,35 @@ export const editVideo: Operation<{
     requireGuideRead(ctx, model)
     const isOmniFlashEdit = model === 'omni-flash-1-2-edit'
     const isSeedanceEdit = model === 'seedance-2.5-edit'
+    const isContinue = model === 'muse-video-2-continue'
+    const isMuseEdit = model === 'muse-video-2-edit' || isContinue
+    // A continuation holds only the new footage (fal continue-video: "The output contains only the new clip").
+    const continueNote = isContinue ? 'It holds only the new footage: place it after the source clip on the timeline.' : ''
+    const cap = getModelCapability(model)
     // Source-clip window, read from the capability SSOT per engine — never a
-    // model-id ternary. (Kling 3–15s, Omni Flash 1.2 3–15s, Seedance 2.5 4–30s.)
-    const { min: minClipSeconds, max: maxClipSeconds } = editClipBounds(model)
+    // model-id ternary. `max` undefined = any length (a continue sends its tail).
+    const { min: minClipSeconds, max: maxClipSeconds } = editSourceBounds(model)
     // The enum is the union of the engines' rows, so each engine's own row decides; Kling's output follows the source clip.
-    const resErr = isSeedanceEdit || isOmniFlashEdit ? checkVideoResolution(model, input.videoResolution) : null
+    const resErr = !model.startsWith('kling-') ? checkVideoResolution(model, input.videoResolution) : null
     if (resErr) return ok({ requires_clarification: true, missing: ['videoResolution'], message: resErr })
+    const label = getModelFact(model)?.label ?? model
+    // An output length is a choice only where the row says so; elsewhere it follows the source.
+    if (input.duration != null) {
+      const durErr = cap?.sourceClip
+        ? checkDuration(model, input.duration, { label })
+        : `${model} follows the source clip's length and takes no duration. Drop duration, or pick ${EDIT_VIDEO_CHOSEN_LENGTH.join(' or ')}.`
+      if (durErr) return ok({ requires_clarification: true, missing: ['duration'], message: durErr })
+    }
+    const copyErr = audioCopyLineError(model, input.prompt, label)
+    if (copyErr) return ok({ requires_clarification: true, missing: ['prompt'], message: copyErr })
+    const audioRefCount = input.audioReferenceAssetIds?.length ?? 0
+    if (audioRefCount > (cap?.maxReferenceAudio ?? 0)) {
+      throw new Error(
+        (cap?.maxReferenceAudio ?? 0) === 0
+          ? `${model} takes no reference audio. Drop audioReferenceAssetIds, or switch to ${EDIT_VIDEO_AUDIO_MODELS.join(' or ')}.`
+          : `${model} takes at most ${cap?.maxReferenceAudio} reference audio clips (you passed ${audioRefCount}).`
+      )
+    }
 
     if (!EDIT_VIDEO_ELEMENT_MODELS.includes(model) && ((input.characterAssetIds?.length ?? 0) > 0 || (input.styleAssetIds?.length ?? 0) > 0)) {
       throw new Error(
@@ -8426,12 +8548,14 @@ export const editVideo: Operation<{
       { ref: input.sourceVideoAssetId, role: 'source clip' },
       ...(input.characterAssetIds ?? []).map((ref) => ({ ref, role: 'subject element' })),
       ...(input.styleAssetIds ?? []).map((ref) => ({ ref, role: 'style' })),
+      ...(input.audioReferenceAssetIds ?? []).map((ref) => ({ ref, role: 'audio reference' })),
     ]
     const resolved = await resolveAssetRefs(ctx, input.projectId, refInputs.map((r) => r.ref))
     const rid = (ref: string): string => resolved.get(ref)?.id ?? ref
     const sourceId = rid(input.sourceVideoAssetId)
     const characterAssetIds = (input.characterAssetIds ?? []).map(rid)
     const styleAssetIds = (input.styleAssetIds ?? []).map(rid)
+    const audioReferenceAssetIds = (input.audioReferenceAssetIds ?? []).map(rid)
     const refEcho = describeResolvedRefs(refInputs, resolved)
 
     const modelElementCap = getModelCapability(model)?.maxIngredientImages ?? 0
@@ -8452,10 +8576,16 @@ export const editVideo: Operation<{
     if (!Number.isFinite(clipSeconds) || clipSeconds <= 0) {
       throw new Error('Source clip has no recorded duration — cannot quote the edit. Re-import the clip or pick another.')
     }
-    if (clipSeconds > maxClipSeconds + EDIT_SECONDS_TOLERANCE || clipSeconds < minClipSeconds - EDIT_SECONDS_TOLERANCE) {
+    // A row with a hard provider limit sets its own slack (`referenceSecondsTolerance`), else the probe slack.
+    const slack = cap?.referenceSecondsTolerance ?? EDIT_SECONDS_TOLERANCE
+    if (clipSeconds < minClipSeconds - slack) {
+      throw new Error(`Source clip is ${clipSeconds.toFixed(1)}s, and ${model} needs at least ${minClipSeconds}s. Pick a longer clip.`)
+    }
+    if (maxClipSeconds != null && clipSeconds > maxClipSeconds + slack) {
       throw new Error(
         `Source clip is ${clipSeconds.toFixed(1)}s — ${model} accepts ${minClipSeconds}–${maxClipSeconds}s. ` +
-          `Trim it first with slates_trim_video (e.g. inSec 0, outSec ${maxClipSeconds}), then edit the trimmed clip` +
+          // With no slack a trim to exactly the cap can measure a few hundredths over it again.
+          `Trim it first with slates_trim_video (e.g. inSec 0, outSec ${slack === 0 ? maxClipSeconds - 0.1 : maxClipSeconds}), then edit the trimmed clip` +
           (maxClipSeconds < SEEDANCE_25_EDIT_MAX_SECONDS ? ', or switch to seedance-2.5-edit which accepts up to 30s' : '') +
           '.'
       )
@@ -8463,10 +8593,14 @@ export const editVideo: Operation<{
     // A desktop without Omni Flash 1.2 gets the 1.1 edit seat at the same price, on a clip 1.1 takes
     // (`desktopModelId`), resolved before the quote so a job it cannot run is refused before the agent confirms it.
     const seat = await desktopModelId(desktop, model as string, `${model} editing`, clipSeconds)
-    const billedSeconds = billedEditSeconds(model, clipSeconds)
-    // Three engines, three key shapes — only Seedance's carries a resolution and
-    // a face route, because only its price moves with them.
-    const costKey = isSeedanceEdit
+    const billedSeconds = editOutputSeconds(model, clipSeconds, input.duration)
+    // Muse Video 2 bills the source's sent seconds on top of the output.
+    const inputSeconds = isMuseEdit ? editSourceBilledSeconds(model, clipSeconds) : 0
+    // Four key shapes — only Seedance's carries a resolution and a face route,
+    // because only its price moves with them.
+    const costKey = isMuseEdit
+      ? museVideo2EditCostKey(model as 'muse-video-2-edit' | 'muse-video-2-continue', inputSeconds, billedSeconds)
+      : isSeedanceEdit
       ? seedanceEditCostKey({
           duration: billedSeconds,
           // Cast to the full union, never to the row's current two-or-three
@@ -8496,7 +8630,7 @@ export const editVideo: Operation<{
       ])
       return {
         text:
-          `Cost: ${fmtCredits(totalCents)} to edit a ${billedSeconds}s clip with ${model} (${costKey}). ` +
+          `Cost: ${fmtCredits(totalCents)} to ${model === 'muse-video-2-continue' ? `continue a ${clipSeconds.toFixed(1)}s clip with ${billedSeconds}s of new footage` : `edit a ${billedSeconds}s clip`} with ${model} (${costKey}). ` +
           `${refEcho} Re-call with confirm=true after the user explicitly OKs the spend.`,
         images: previews.flatMap((p) => p.images),
         data: {
@@ -8504,6 +8638,7 @@ export const editVideo: Operation<{
           model,
           variant: costKey,
           billed_seconds: billedSeconds,
+          ...(inputSeconds ? { billed_input_seconds: inputSeconds } : {}),
           clip_seconds: clipSeconds,
           estimated_cents: totalCents,
           estimated_credits: totalCents,
@@ -8526,6 +8661,9 @@ export const editVideo: Operation<{
       sourceVideoAssetId: sourceId,
       characterAssetIds,
       styleAssetIds,
+      ...(audioReferenceAssetIds.length ? { audioReferenceAssetIds } : {}),
+      // The output length on a `sourceClip` engine, resolved here so the desktop bills the quoted key.
+      ...(cap?.sourceClip ? { duration: billedSeconds } : {}),
       keepAudio: input.keepAudio !== false,
       videoResolution: input.videoResolution,
       seedanceFace: input.seedanceFace,
@@ -8535,7 +8673,7 @@ export const editVideo: Operation<{
     if (!result.success) throw new Error(result.error ?? 'Video edit failed')
     if (result.background) {
       const ids = result.generationId ? [result.generationId] : []
-      return backgroundSubmitted(`${billedSeconds}s video edit (${model})`, ids, {
+      return backgroundSubmitted(`${billedSeconds}s video ${isContinue ? 'continuation' : 'edit'} (${model})`, ids, {
         model,
         ...(seat.note ? { ranOn: seat.model } : {}),
         variant: costKey,
@@ -8543,16 +8681,17 @@ export const editVideo: Operation<{
         sourceVideoAssetId: sourceId,
         cost_cents: totalCents,
         cost_credits: totalCents,
-      }, [refEcho, seat.note].filter(Boolean).join(' '))
+      }, [refEcho, seat.note, continueNote].filter(Boolean).join(' '))
     }
 
     return {
       text:
-        `Edited ${billedSeconds}s clip saved as a new asset in project ${input.projectId} ` +
+        `${isContinue ? `${billedSeconds}s of new footage continuing the clip` : `Edited ${billedSeconds}s clip`} saved as a new asset in project ${input.projectId} ` +
         `for ${fmtCredits(totalCents)} via ${model}. ` +
         `Edit: "${input.prompt.slice(0, 60)}${input.prompt.length > 60 ? '...' : ''}"` +
         (refEcho ? ` ${refEcho}` : '') +
-        (seat.note ? ` ${seat.note}` : ''),
+        (seat.note ? ` ${seat.note}` : '') +
+        (continueNote ? ` ${continueNote}` : ''),
       data: {
         model,
         ...(seat.note ? { ranOn: seat.model } : {}),
@@ -15378,6 +15517,8 @@ export function resolveGuideTopic(topic: string): string | null {
   if (t.startsWith('omni-flash') || t.startsWith('gemini-omni') || t === 'omni flash') return 'slates-prompting-omni-flash'
   if (t.startsWith('happywan') || t.startsWith('happy-wan') || t === 'alibaba-happy-wan' || t === 'black-falcon' || t.startsWith('wan') || t === 'alibaba-wan-3.0') return 'slates-prompting-happywan'
   if (t.startsWith('magi')) return 'slates-prompting-magi-2'
+  // Every Muse Video 2 seat and cost key (`muse-video-2-edit`, `muse-video-2-v2v-20s`); not `museum`.
+  if (t === 'muse' || t.startsWith('muse-') || t.startsWith('muse video') || t.startsWith('meta-muse') || t === 'meta muse') return 'slates-prompting-muse-video-2'
   // MiniMax H3 — both seats share one skill. Placed BEFORE the seed/seedance
   // block for the same reason seed-audio is: no prefix collision exists today,
   // but a `minimax-*` id must never fall through to a Seedance guide.

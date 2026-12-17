@@ -4,7 +4,9 @@ import assert from 'node:assert/strict'
 import { generateVideo, generateFromShots, editVideo, createShot, generateAudio, estimateGenerationCost, videoCostKey, VIDEO_MODELS, ELEVEN_SFX_MIN_SECONDS, hasRawAnchoredImageMention, isStandaloneHexColorTag } from '../packages/shared/dist/operations/index.js'
 import {
   MODEL_CAPABILITIES, billedReferenceSeconds, checkReferenceSeconds, checkVideoParams, maxReferenceVideosFor, previsModelIssue, referenceSecondsBounds,
+  aspectRatioApplies, audioCopyLineError, capabilityRowErrors, mediaTagError, checkFramesWithReferenceMedia, frameReferenceSlots,
 } from '../packages/shared/dist/prompts/model-capabilities.js'
+import { parseMuseVideo2CostKey } from '../packages/shared/dist/operations/index.js'
 
 const projectId = '11111111-1111-4111-8111-111111111111'
 const noTransport = { desktop: () => { throw new Error('no desktop call expected') }, cloud: () => { throw new Error('no cloud call expected') } }
@@ -42,6 +44,116 @@ for (const model of ['seedance-2.5', 'happywan', 'magi-2', 'minimax-h3']) {
     await assert.rejects(estimateGenerationCost.run(estimateGenerationCost.input.parse(call), noTransport), /magi-2 only/, `${model}: batch is refused by the estimate`)
     await assert.rejects(createShot.run(createShot.input.parse({ projectId, prompt: 'A runner.', model, params: { batch: true } }), noTransport), /magi-2 only/, `${model}: batch is refused on a Shot`)
   }
+}
+
+// ── Muse Video 2: one generate seat routed by inputs, an edit seat and a continue seat ──
+{
+  // The fields that only mean something together are checked at load; this proves the check bites.
+  assert.deepEqual(capabilityRowErrors(MODEL_CAPABILITIES), [], 'every live row is coherent')
+  const broken = capabilityRowErrors({
+    a: { aspectRatios: ['16:9'], lastFrameRidesAsReference: true },
+    b: { aspectRatios: ['16:9'], firstFrameRidesAsReference: true, frameReferenceLines: { first: 'Opens here.', last: 'Ends on {image}.' } },
+    c: { aspectRatios: ['16:9'], sourceClip: { min: 4 } },
+    d: { aspectRatios: ['16:9'], refusesAudioCopyLine: true },
+    e: { aspectRatios: ['16:9'], duration: { min: 4, max: 30, mode: 'continuous', default: 40 } },
+  })
+  for (const id of ['a', 'b', 'c', 'd', 'e']) assert.ok(broken.some((e) => e.startsWith(`${id}:`)), `capabilityRowErrors flags row ${id}: ${broken.join(' | ')}`)
+
+  // Frames ride as reference images: a first frame only beside something else, a last frame always.
+  assert.deepEqual(frameReferenceSlots('muse-video-2', { firstFrame: true }), [], 'a first frame alone is image-to-video')
+  assert.deepEqual(frameReferenceSlots('muse-video-2', { lastFrame: true }), ['last'])
+  assert.deepEqual(frameReferenceSlots('muse-video-2', { firstFrame: true, lastFrame: true }), ['first', 'last'])
+  assert.deepEqual(frameReferenceSlots('muse-video-2', { firstFrame: true, referenceAudio: 1 }), ['first'])
+  assert.deepEqual(frameReferenceSlots('omni-flash-1-2', { firstFrame: true, lastFrame: true }), [], 'Omni Flash keeps both frames in its own slots')
+  assert.equal(checkFramesWithReferenceMedia('muse-video-2', { lastFrame: true, referenceAudio: 1 }), null)
+  assert.match(checkFramesWithReferenceMedia('omni-flash-1-2', { lastFrame: true, referenceVideos: 1 }) ?? '', /last frame only without references/)
+  assert.equal(aspectRatioApplies('muse-video-2', { firstFrame: true }), false, 'image-to-video takes the frame\'s shape')
+  assert.equal(aspectRatioApplies('muse-video-2', { lastFrame: true }), true, 'a last frame rides reference-to-video, which takes a ratio')
+  assert.equal(aspectRatioApplies('muse-video-2', { firstFrame: true, referenceAudio: 1 }), true)
+
+  // Keys: output seconds; with reference video, the measured total rounded once plus the output.
+  assert.equal(videoCostKey({ model: 'muse-video-2', duration: 10 }), 'muse-video-2-10s')
+  assert.equal(videoCostKey({ model: 'muse-video-2', duration: 10, videoReferenceSecondsEach: [4.3, 4.3] }), 'muse-video-2-v2v-19s', '8.6s of input rounds once to 9')
+  assert.equal(checkReferenceSeconds('happywan', 'video', [4.3, 4.3]).billed, 10, 'per-clip rows still round each clip')
+  for (const [key, parsed] of [
+    ['muse-video-2-4s', { family: 'output', seconds: 4 }], ['muse-video-2-30s', { family: 'output', seconds: 30 }],
+    ['muse-video-2-3s', null], ['muse-video-2-31s', null],
+    ['muse-video-2-v2v-8s', { family: 'v2v', seconds: 8 }], ['muse-video-2-v2v-60s', { family: 'v2v', seconds: 60 }], ['muse-video-2-v2v-61s', null],
+    ['muse-video-2-continue-8s', { family: 'continue', seconds: 8 }], ['muse-video-2-continue-7s', null], ['happywan-vref-720p-10s', null],
+  ]) assert.deepEqual(parseMuseVideo2CostKey(key), parsed, key)
+
+  // Shape guards on generate, all before any transport.
+  const muse = async (extra) => {
+    try {
+      const r = await generateVideo.run(generateVideo.input.parse({ model: 'muse-video-2', projectId, prompt: 'A lighthouse keeper climbs the stairs.', duration: 10, ...extra }), noTransport)
+      return r.data?.message ?? JSON.stringify(r.data)
+    } catch (e) {
+      if (/no (desktop|cloud) call expected/.test(e.message)) return null
+      throw e
+    }
+  }
+  const imgs = (n) => Array.from({ length: n }, (_, i) => `IMG-A${i + 1}`)
+  assert.equal(await muse({ aspectRatio: '16:9', ingredientAssetIds: imgs(20) }), null, 'twenty reference images pass')
+  assert.match(await muse({ aspectRatio: '16:9', ingredientAssetIds: imgs(21) }) ?? '', /20/, 'the twenty-first image is refused')
+  assert.match(await muse({ aspectRatio: '16:9', firstFrameAssetId: 'IMG-F1', lastFrameAssetId: 'IMG-F2', ingredientAssetIds: imgs(19) }) ?? '', /two frames/, 'riding frames use image slots')
+  assert.equal(await muse({ aspectRatio: '16:9', firstFrameAssetId: 'IMG-F1', lastFrameAssetId: 'IMG-F2', ingredientAssetIds: imgs(18) }), null)
+  assert.equal(await muse({ firstFrameAssetId: 'IMG-F1' }), null, 'a first frame alone needs no ratio')
+  assert.match(await muse({ lastFrameAssetId: 'IMG-F2' }) ?? '', /aspectRatio/, 'a last frame alone asks for a ratio')
+  assert.match(await muse({ aspectRatio: '16:9', audioReferenceAssetIds: imgs(6) }) ?? '', /5/, 'the sixth audio clip is refused')
+  const clips = (secs) => ({ aspectRatio: '16:9', videoReferenceAssetIds: secs.map((_, i) => `VID-V${i + 1}`), videoReferenceSecondsEach: secs })
+  assert.match(await muse(clips([3.5])) ?? '', /4-30s/, 'a reference clip under 4s is refused')
+  assert.match(await muse(clips([16, 15])) ?? '', /30s/, 'over 30s of reference video in total is refused')
+  assert.match(await muse(clips([4, 4, 4, 4, 4, 4])) ?? '', /reference videos/, 'the sixth reference video is refused')
+  assert.equal(await muse(clips([10, 12])), null)
+  assert.ok(previsModelIssue('muse-video-2') && !/\bMeta\b/.test(previsModelIssue('muse-video-2')), 'previs routes to Seedance 2.5, and the reason names no vendor')
+
+  // The continue seat refuses a soundtrack-copy line; the edit seat takes it.
+  assert.match(audioCopyLineError('muse-video-2-continue', 'He walks on.\nCopy the audio from @Audio1 exactly without any changes.') ?? '', /cannot copy a soundtrack/)
+  assert.match(audioCopyLineError('muse-video-2-continue', "Keep @Audio1’s original audio unchanged.") ?? '', /cannot copy/)
+  assert.equal(audioCopyLineError('muse-video-2-edit', "Make it night.\nKeep @Video1's original audio unchanged."), null)
+  assert.equal(audioCopyLineError('muse-video-2-continue', 'She keeps the audio recorder running.'), null)
+  assert.match(audioCopyLineError('muse-video-2-continue', 'She walks on. Copy the audio from the previous video exactly without any changes.') ?? '', /cannot copy/)
+  assert.match(audioCopyLineError('muse-video-2-continue', "Keep the previous video's original audio unchanged.") ?? '', /cannot copy/)
+  assert.equal(audioCopyLineError('muse-video-2-continue', 'Continue seamlessly from the previous video as she walks on.'), null)
+  assert.match(mediaTagError('muse-video-2', 'Maya from @Image3 waves.', { image: 2, video: 0, audio: 0 }) ?? '', /cites @Image3/)
+  assert.match(mediaTagError('muse-video-2-continue', 'He copies the dance from @Video1.', { image: 0, video: 0, audio: 1 }) ?? '', /cites @Video1/)
+  assert.match(mediaTagError('muse-video-2', 'A voice from @Audio0.', { image: 0, video: 0, audio: 1 }) ?? '', /cites @Audio0/)
+  assert.equal(mediaTagError('muse-video-2', 'Maya from @Image2 speaks with the voice of @Audio1.', { image: 2, video: 0, audio: 1 }), null)
+  assert.equal(mediaTagError('seedance-2.5', 'Maya from @Image3 waves.', { image: 0, video: 0, audio: 0 }), null)
+
+  // Edit and continue: the billed key is the source's sent seconds plus the chosen output.
+  const sourceId = '22222222-2222-4222-8222-222222222222'
+  const museEdit = async (sourceSeconds, extra) => {
+    const posts = []
+    const ctx = {
+      desktop: () => ({
+        requireCapability: async () => {},
+        get: async () => ({ assets: [{ id: sourceId, code: 'VID-V1', label: 'Source', type: 'video', duration: sourceSeconds }] }),
+        post: async (route, body) => { posts.push({ route, body }); return { success: true } },
+      }),
+      cloud: () => ({ get: async (path) => {
+        const key = /[?&]costKey=([^&]+)/.exec(path)
+        return { models: key ? [{ model: decodeURIComponent(key[1]), cost_credits: 80 }] : [] }
+      } }),
+    }
+    try {
+      const r = await editVideo.run(editVideo.input.parse({ projectId, sourceVideoAssetId: 'VID-V1', prompt: 'Make it night.', ...extra }), ctx)
+      return { variant: r.data?.variant, message: r.data?.message, posts }
+    } catch (e) {
+      return { error: e.message, posts }
+    }
+  }
+  assert.equal((await museEdit(10, { model: 'muse-video-2-edit' })).variant, 'muse-video-2-v2v-20s', 'a same-length edit of a 10s clip bills 20s')
+  assert.equal((await museEdit(10.02, { model: 'muse-video-2-edit', duration: 5 })).variant, 'muse-video-2-v2v-15s', 'a chosen output length bills with the source')
+  assert.match((await museEdit(31, { model: 'muse-video-2-edit' })).error ?? '', /accepts 4–30s/, 'an edit source over 30s is refused, never trimmed')
+  assert.match((await museEdit(3.9, { model: 'muse-video-2-continue' })).error ?? '', /at least 4s/, 'a continue source under 4s is refused')
+  assert.equal((await museEdit(45, { model: 'muse-video-2-continue' })).variant, 'muse-video-2-continue-40s', 'a long source sends and bills its last 30s, plus the default 10s')
+  assert.match((await museEdit(10, { model: 'muse-video-2-continue', prompt: 'He walks on.\nCopy the audio from @Audio1 as is.' })).message ?? '', /cannot copy a soundtrack/)
+  assert.match((await museEdit(10, { model: 'seedance-2.5-edit', duration: 5 })).message ?? '', /takes no duration/, 'an engine whose output follows the source refuses a length')
+  assert.match((await museEdit(10, { model: 'muse-video-2-edit', duration: 31 })).message ?? '', /4 to 30 seconds/)
+  assert.match((await museEdit(10, { model: 'seedance-2.5-edit', audioReferenceAssetIds: ['AUD-S1'] })).error ?? '', /takes no reference audio/)
+  const sent = await museEdit(10, { model: 'muse-video-2-continue', duration: 8, confirm: true })
+  assert.equal(sent.posts[0]?.body.duration, 8, 'the chosen output length reaches the desktop')
 }
 
 // The Shot path pairs through the same rule.
