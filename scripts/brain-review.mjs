@@ -5,7 +5,7 @@
 // --check guards shared's prepublishOnly and refuses unapproved commits, dirty files, stale builds and pin drift.
 // --pin-approved-hash <checkout> [--baseline-brain <dir>] bootstraps a missing baseline hash from its own build.
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
@@ -113,6 +113,16 @@ export function checkCandidateApi({ api, apiHead, current }) {
     added = true
     action = 'npm ci --no-bin-links --no-audit --no-fund'
     npm('ci', '--no-bin-links', '--no-audit', '--no-fund')
+    // Overlay the candidate @slatesvideo/shared build into the scratch API worktree so a coordinated
+    // model + brain release can pass check:brain before shared is published to npm.
+    const candidateShared = join(ROOT, 'packages', 'shared')
+    const targetShared = join(checkout, 'node_modules', '@slatesvideo', 'shared')
+    rmSync(targetShared, { recursive: true, force: true })
+    mkdirSync(targetShared, { recursive: true })
+    for (const part of ['dist', 'skills', 'exports', 'package.json']) {
+      const from = join(candidateShared, part)
+      if (existsSync(from)) cpSync(from, join(targetShared, part), { recursive: true })
+    }
     action = 'node scripts/brain-snapshot.mjs'
     const approvedBrainHash = current.brainHash
     const servedHash = servedHashAt(checkout, apiHead)
