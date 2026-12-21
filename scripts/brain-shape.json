@@ -36,6 +36,7 @@
       "slates-cost-discipline",
       "slates-layer-brand-captions",
       "slates-layer-lower-third",
+      "slates-layer-orbit",
       "slates-layer-particles",
       "slates-layer-title",
       "slates-model-selection",
@@ -89,9 +90,6 @@
     "failAt": 12,
     "known": {
       "slates-prompting-seedance + slates-prompting-seedance-2-5": 101,
-      "slates-layer-lower-third + slates-layer-title": 98,
-      "slates-layer-brand-captions + slates-layer-title": 60,
-      "slates-layer-brand-captions + slates-layer-lower-third": 55,
       "slates-blocking-to-prompt + slates-dialogue-blocking": 48,
       "slates-prompting-lip-sync + slates-prompting-motion-transfer": 39,
       "slates-blocking-to-prompt + slates-restyle-from-blocking": 25,

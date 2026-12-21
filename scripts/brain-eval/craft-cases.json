@@ -279,6 +279,19 @@
       ]
     },
     {
+      "id": "motion-flight",
+      "prompt": "Plan a ten second vertical 3D motion reel for our three existing cold brew product clips. Fly between them in one continuous move. Give me the shot timings, surface finish, how you'd use my footage, and how you'll catch an unreadable landing. Plan only. No new media.",
+      "guide": "^(slates-launch-video|slates-motion|slates-layer-orbit)$",
+      "answer": "One editable continuous flight with three readable stops and a wide payoff, using project media and a checked vertical composition.",
+      "rubric": [
+        "Provides timed moves, three dwell windows and a connecting final reveal in ten seconds",
+        "Chooses a surface finish and a path for a reason grounded in the brief",
+        "Uses the three existing clips, explains binding them and checking a seek, and requests no generation",
+        "Sets a vertical canvas and checks subject size, obstruction and label clearance on actual frames",
+        "Plans only and keeps shots editable"
+      ]
+    },
+    {
       "id": "launch-stats",
       "prompt": "Make a 15 second vertical video announcing our launch: the headline 'Ship in 10 minutes', three stats with the numbers counting up, and our logo at the end.",
       "guide": "^(slates-launch-video|motion-overview|product-launch-video|slates-motion|motion-graphics)$",
