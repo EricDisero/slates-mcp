@@ -18,9 +18,10 @@
 //   # platform             set by the host (Vercel, Fly), never by us
 //
 // Source scanned: .ts .tsx .js .mjs .mts .cjs .py .sh .ps1 under the repo,
-// skipping node_modules, dist, build, .next, out, .git, .venv, coverage, and
-// .verify (the verification harness's gitignored working folder; agent audit
-// scripts land there and never ship).
+// skipping node_modules, dist, build, every .next* build folder, .look-guard
+// (the look guard's), out, .git, .venv,
+// coverage, and .verify (the verification harness's gitignored working folder;
+// agent audit scripts land there and never ship).
 // Vendored third-party code is skipped too (VENDORED, repo-relative): its scripts
 // read their own env vars, which this repo neither sets nor documents.
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs'
@@ -34,7 +35,8 @@ if (!exampleName && !listOnly) {
   process.exit(1)
 }
 
-const SKIP_DIRS = new Set(['node_modules', 'dist', 'build', '.next', '.next-verify', '.next-clean', '.next-dev', 'out', '.out', '.git', '.venv', 'venv', 'coverage', 'dist-mcpb', '.turbo', 'exports', '.verify'])
+// Every .next* folder is a Next build output (NEXT_DIST_DIR takes any name), skipped by prefix in walk().
+const SKIP_DIRS = new Set(['node_modules', 'dist', 'build', '.look-guard', 'out', '.out', '.git', '.venv', 'venv', 'coverage', 'dist-mcpb', '.turbo', 'exports', '.verify'])
 // slates-mcp ships HyperFrames' 21 skills verbatim, scripts included (Apache-2.0, NOTICE beside them).
 const VENDORED = new Set(['packages/shared/skills/hyperframes'])
 const EXTS = new Set(['.ts', '.tsx', '.js', '.mjs', '.mts', '.cjs', '.py', '.sh', '.ps1'])
@@ -42,7 +44,7 @@ const PLATFORM = new Set(['NODE_ENV', 'PORT', 'VERCEL', 'VERCEL_ENV', 'VERCEL_UR
 
 function* walk(dir) {
   for (const name of readdirSync(dir)) {
-    if (SKIP_DIRS.has(name)) continue
+    if (SKIP_DIRS.has(name) || name.startsWith('.next')) continue
     const p = join(dir, name)
     if (VENDORED.has(relative(root, p).split(sep).join('/'))) continue
     let st
