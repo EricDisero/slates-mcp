@@ -204,7 +204,7 @@ export function findHyperframesGuide({ files }: HyperframesCorpus, topic: string
 /** What every motion guide answer opens with: how it maps onto Slates. */
 export function hyperframesGuideHeader(key: string): string {
   if (key === HYPERFRAMES_MAPPING) return ''
-  return `Motion guide ${key} (Apache-2.0), written for the motion engine's own CLI and Studio. In Slates, topic motion/${HYPERFRAMES_MAPPING} says what each command and surface is; never run its npx commands.\n\n`
+  return `Motion guide ${key} (Apache-2.0), written for the motion engine's own CLI and Studio. In Slates, topic motion/${HYPERFRAMES_MAPPING} says what each command and surface is; never run its npx commands. Slates blurs HTML elements GSAP moves in two dimensions by their real speed (data-motion-blur="on" on the root), so skip any recipe here that fakes motion blur with filters, ghost copies or streaks.\n\n`
 }
 
 /**

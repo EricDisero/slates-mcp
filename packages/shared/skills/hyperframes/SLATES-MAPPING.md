@@ -20,6 +20,8 @@ craft.
 | `add <name>` | The registry picker on the timeline, or `slates_list_motion_blocks` then `slates_add_html_clip` with `block` set to the item's name. |
 | `catalog --query` | `slates_list_motion_blocks` with `query`. It reads the registry at the HyperFrames version Slates runs; there is no on-device tier to offer. |
 | `lint`, `check` (and the old `validate`, `inspect`, `layout`) | `slates_check_composition`. The same check runs on every `slates_add_html_clip` and `slates_update_html_clip`, and its findings come back in the result: fix every error before moving on. |
+| `snapshot`, `compare`, `grade-compare` | `slates_render_timeline_frames`: exact frames of the cut with the layer in place, as a sheet with `sheet: true`, or beside an earlier state with `compareCheckpointId` (from `slates_timeline_checkpoint`). |
+| `remove-background` | `slates_mask_subject`: cuts a subject out of footage on the timeline, so a layer can sit behind it. |
 | `timeline --json` | `slates_get_timeline`: tracks, clips, their frames and the frame rate. |
 | `tts` | Slates' default text-to-speech seat, `seed-tts-3` (or `inworld-tts-2` for voice design from words), through `slates_generate_audio` (craft: `slates_get_prompting_guide`, topic `tts`). It spends credits: quote first. |
 | `beats` | A music clip's beat grid: `slates_find_beats` finds it, `slates_get_beat_grid` reads it (and where each beat lands on the cut), `slates_edit_beat_grid` corrects it, `slates_cut_to_beats` lands a lane's cuts on it. All free, on the user's machine. |
@@ -29,6 +31,18 @@ craft.
 | `cloud`, `lambda`, `cloudrun`, `auth`, `publish` | Not needed: Slates exports on the user's machine. |
 | `feedback`, `telemetry`, `events`, `usage` | Do not run; they report to HyperFrames, not to Slates. |
 | `open`, `catch-up` (the HyperFrames desktop app) | Not needed: the work is already in the Slates app. |
+
+## Motion blur
+
+Slates' runtime has a real shutter. Write `data-motion-blur="on"` on the root (Slates adds it where it is missing), and every HTML
+element GSAP moves with `x`, `y`, `scale` or `rotation` is blurred by the distance it travels. So skip the skills' `motion-blur-streak`
+rule, the `motion-blur` component, ghost copies and blur filters on a move: they would blur it twice. Tune with
+`data-motion-blur-shutter` (degrees), and look at the result with `slates_render_timeline_frames`.
+
+The shutter does not reach parts inside an SVG (put a fast one in its own div), a wrapper over half the frame with no opaque background
+(give a camera wrapper the scene's background), 3D turns (`rotationX`, `rotationY`), or a canvas. A 3D or canvas scene draws on
+`/_slates/three-stage.js` (guide: `slates-layer-orbit`), never on a three.js from a web address. Each moving element is drawn
+several times a frame, so move a crowd of small parts as a few groups.
 
 ## Studio surfaces
 
@@ -47,9 +61,6 @@ craft.
 Each of these is named in the skills and has no Slates equivalent yet. When a skill calls for one, say
 it is not in Slates yet and work without it.
 
-- `remove-background`: cutting a subject out of footage.
-- `snapshot`: frames of a composition before export, to look at a layer as it will draw.
-- `compare`, `grade-compare`: comparing two renders or two grades frame by frame.
 - `render --batch` with variables: one composition rendered once per row of values.
 - `keyframes`: seek-safe keyframe diagnostics of a composition. Moving a whole clip over time on the Slates timeline (position, scale, rotation, opacity, crop) is `slates_set_clip_keyframes`.
 - `media-treatment`: LUTs and other deterministic looks on footage. Grain, saturation and blend modes are a clip's `look` in `slates_update_clip`.

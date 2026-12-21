@@ -54,6 +54,13 @@ const releaseCurrent = { brainHash: recordedRelease.craft[0].data.arms.candidate
 const recordedCaseIds = new Set(recordedRelease.craft[0].data.rows.map((r) => r.case))
 const unrecordedCases = releaseManifest.craft.cases.filter((c) => !recordedCaseIds.has(c.id))
 const release = structuredClone(recordedRelease)
+// Moving the craft pin to a newer model must invalidate a batch recorded on the old one. The cases below then read the
+// recorded rows as if they ran on the pinned model, since they check the gate's rules, not that model's scores.
+const recordedCraft = release.craft[0].data
+if (recordedCraft.summary.model !== releaseManifest.craft.model) {
+  assert.match(compareRelease(releaseBoard, recordedRelease, releaseCurrent).fail.join('\n'), /release craft requires /, 'a batch from an older pinned model is rejected')
+  for (const holder of [recordedCraft.summary, ...Object.values(recordedCraft.arms)]) holder.model = releaseManifest.craft.model
+}
 if (unrecordedCases.length > 0) {
   assert.match(compareRelease(releaseBoard, recordedRelease, releaseCurrent).fail.join('\n'), /missing /, 'new catalog cases invalidate an older recorded batch')
   const craftData = release.craft[0].data
@@ -73,7 +80,7 @@ assert.deepEqual(compareRelease(releaseBoard, release, releaseCurrent).fail, [],
 
 const reuse = { reuseCraft: true }
 const craftOnly = { routing: [], craft: release.craft }
-assert.deepEqual(compareRelease(releaseBoard, craftOnly, releaseCurrent, reuse).fail, [], 'the checked-in craft result is reusable')
+assert.deepEqual(compareRelease(releaseBoard, craftOnly, releaseCurrent, reuse).fail, [], 'a complete craft result is reusable')
 const subset = structuredClone(craftOnly)
 const subsetData = subset.craft[0].data
 subsetData.rows = subsetData.rows.filter((r) => r.case === subsetData.rows[0].case)

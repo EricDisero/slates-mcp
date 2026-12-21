@@ -3,7 +3,7 @@
 //
 //   node scripts/behaviour-ab/run.mjs --baseline <slates-mcp checkout> --candidate <slates-mcp checkout> \
 //     --out scripts/behaviour-ab/results/<date> [--cases-file <json>] [--cases id,id] [--arms baseline,candidate] [--runs 2] [--from-run 1] \
-//     [--model claude-opus-5-5] [--concurrency 3] [--desktop <slate dir>] [--candidate-brain <dir>] [--baseline-brain <dir>]
+//     [--model claude-opus-5-6] [--concurrency 3] [--desktop <slate dir>] [--candidate-brain <dir>] [--baseline-brain <dir>]
 //     [--brain-tiers license]
 //
 // Every case of a case file is the release batch: only scripts/brain-eval/release-batch.mjs starts one
@@ -41,7 +41,7 @@ import { balancesIn, pricedIn } from './score.mjs'
 const here = import.meta.dirname
 const repo = resolve(here, '..', '..')
 const out = resolve(arg('out', join(here, 'results', new Date().toISOString().slice(0, 10))))
-const model = arg('model', 'claude-opus-5-5')
+const model = arg('model', 'claude-opus-5-6')
 const runs = countArg('runs', '2')
 // Runs from --from-run to --runs, so more runs of a few cases add traces beside the first ones.
 const fromRun = countArg('from-run', '1')

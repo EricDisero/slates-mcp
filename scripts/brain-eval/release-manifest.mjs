@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 const cases = (kind) => JSON.parse(readFileSync(new URL(`./${kind}-cases.json`, import.meta.url), 'utf8')).cases
 
 export const releaseManifest = {
-  craft: { cases: cases('craft'), model: 'claude-opus-5-5', runs: 2, noise: 0.1, signAlpha: 0.1 },
+  craft: { cases: cases('craft'), model: 'claude-opus-5-6', runs: 2, noise: 0.1, signAlpha: 0.1 },
   routing: { cases: cases('routing'), model: 'sonnet', runs: 2, floor: 0.9 },
   allowedLostRuns: 1,
 }
