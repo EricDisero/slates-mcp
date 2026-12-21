@@ -21,7 +21,7 @@ The baseline is a build of the approved commit, exported outside the repo (an ex
 ```bash
 npm run build                                   # the candidate; routing reads the built card and router
 mkdir <dir> && git archive $(node -p "require('./scripts/brain-eval/scoreboard.json').approvedCommit") | tar -x -C <dir>
-(cd <dir> && npm ci && cd packages/shared && node scripts/embed-skills.mjs && npx tsc && cd ../mcp && npm run build)   # shared's own build script also runs --check steps that read git, which an export lacks; SLATES_BRAIN_DIR=<brain-dir>/brain
+(cd <dir> && npm ci && cd packages/shared && node scripts/sync-partials.mjs && node scripts/embed-skills.mjs && npx tsc && cd ../mcp && npm run build)   # shared's own build script also runs --check steps that read git, which an export lacks; SLATES_BRAIN_DIR=<brain-dir>/brain
 git archive <approved pin> brain src/lib/brain-notice.ts | tar -x -C <brain-dir>   # in slates-api: brain-approved.json's commit, the baseline's brain
 node scripts/brain-eval/tokens.mjs
 SLATES_DESKTOP_DIR=<slate checkout> node scripts/brain-eval/release-batch.mjs \
