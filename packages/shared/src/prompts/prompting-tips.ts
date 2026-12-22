@@ -562,9 +562,9 @@ const SEED_AUDIO: PromptingTipsEntry = {
     ],
     [
       {
-        heading: 'No Kling syntax here',
+        heading: 'No SFX: prefixes here',
         example: '✗ SFX: heavy boots\n✓ heavy boots on wet pavement, a siren far off',
-        note: 'The "SFX:" and "Ambient noise:" prefixes belong to Kling video prompts. Seed Audio treats them as words in the scene and the result gets worse.',
+        note: 'Describe sounds directly in plain language. Seed Audio has no parser for "SFX:" or "Ambient noise:" labels and treats them as words in the scene.',
         critical: true,
       },
       {
