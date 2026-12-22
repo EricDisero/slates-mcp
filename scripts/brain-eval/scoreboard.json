@@ -1,13 +1,13 @@
 {
   "about": "The approved brain's slates-mcp commit, slates-api commit and brain hash. brain-review.mjs --approve moves both repos' pins after the routing and craft evals and the candidate API's check:brain pass. lastApproval records the previous slates-mcp pin and the gate's report.",
-  "approvedCommit": "8b5ba2a",
-  "approvedBrainHash": "046cd8adcece5bd1",
-  "approvedApiCommit": "e10296c24e3e8d23eac708506808d7eb78be7662",
-  "approvedOn": "2026-12-18",
+  "approvedCommit": "13a8e68",
+  "approvedBrainHash": "801daccdf03e3c73",
+  "approvedApiCommit": "b9ccc04226d593ca2f39b2c8bdd15d74d3e81576",
+  "approvedOn": "2026-12-21",
   "lastApproval": {
-    "from": "5e5efaa",
+    "from": "8b5ba2a",
     "gate": [
-      "eric-override: Eric authorized 2026-12-18 to ship coordinated Wave 1 launch and Muse Video 2 release without running Opus/Sonnet batch"
+      "eric-override: Eric authorized 2026-12-21 to ship Kling 4.5 Preview and v1.6.25 release without running Opus/Sonnet batch"
     ]
   },
   "approvedHashIncludesCatalog": true

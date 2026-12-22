@@ -53,9 +53,9 @@ When a want below fits the job or one shot in it, offer its method and reason be
 | They want | Offer | Because |
 |---|---|---|
 | One continuous take of choreographed action (a fight, a drift, a chase, a dance), or an exact camera path | Block it in previs first (`slates-previs-blocking`) | A prompt reinvents the motion every roll; a blocking clip fixes path, timing and positions |
-| Exact words, numbers, logos or charts on screen | Titles, a lower third or an end card on a video: `slates-motion`. A video with no footage: a launch, `slates-launch-video`; an explainer, a slideshow or a lyric video, topic `motion-overview` (not a layer on a video). Graphics over their interview: topic `talking-head-recut` | Rendered text is exact and free |
-| A move they have on video, on another character | Motion transfer (`slates-prompting-motion-transfer`) | Their clip drives the body |
-| Their recorded voice on a face | Lip sync (`slates-prompting-lip-sync`) | The mouth follows their audio |
+| Exact words, numbers, logos or charts on screen | Titles, lower thirds or end cards on video: `slates-motion`. No footage: launch `slates-launch-video`; explainer, slideshow or lyric video: `motion-overview`. Interview graphics: `talking-head-recut` | Rendered text is exact and free |
+| A move they have on video, on another character | Reference video with their character (`slates-model-selection`) | Their clip drives the body |
+| Their recorded voice on a face | Reference audio with their character (`slates-model-selection`) | Mouth follows their voice |
 | Narration, one voice across a series, or sound effects | A designed or cloned voice (topic `voice`), sound effects (topic `sound-effects`) | One voice in every video |
 | The same place in every shot | A location plate first (`slates_generate_environment_plate`) | Every shot starts from one set |
 | The frame right before paying for video | Pictures first, used as first frames (`slates_use_pictures_as_first_frames`) | A picture costs a fraction of a clip |
