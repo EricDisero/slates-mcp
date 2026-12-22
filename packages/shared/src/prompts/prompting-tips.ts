@@ -56,8 +56,7 @@ export type PromptingTipsKey =
   | 'seedance'
   | 'seedance-2-5'
   | 'seedance-2-5-edit'
-  | 'kling'
-  | 'kling-edit'
+  | 'kling-4-5'
   | 'omni-flash'
   | 'omni-flash-edit'
   | 'minimax-h3'
@@ -210,7 +209,7 @@ const SEEDANCE_25_EDIT: PromptingTipsEntry = {
   ...SEEDANCE_25,
   label: 'Seedance 2.5 Edit',
   intro: [
-    'Seedance 2.5 Edit changes an existing clip: attach the clip, describe only what should be different, and the original motion, framing and timing are kept. It is the only editor in Slates that takes a clip longer than 15 seconds — 4 to 30s, against 3-15s on Kling O3 Edit and Omni Flash Edit.',
+    'Seedance 2.5 Edit changes an existing clip: attach the clip, describe only what should be different, and the original motion, framing and timing are kept. Alongside Muse Video 2 Edit, it accepts clips up to 30 seconds (4 to 30s, against 3-15s on Omni Flash Edit) and adds up to 5 reference or mask images.',
     'Output length and aspect ratio follow the SOURCE clip, so there is no duration or ratio control — the clip you attach is the quote. Output is 480p, 720p or 1080p with native audio.',
   ],
   columns: [
@@ -229,7 +228,7 @@ const SEEDANCE_25_EDIT: PromptingTipsEntry = {
       },
       {
         heading: 'Turn Face on when a face is visible',
-        note: 'Without Face, a character face in the clip is refused outright — this is not a price optimisation, it is whether the job runs at all. Editing has no consented real-person option; real-person footage the Face row rejects has to go to Kling O3 Edit.',
+        note: 'Without Face, a character face in the clip is refused outright — this is not a price optimisation, it is whether the job runs at all. Editing has no consented real-person option.',
         critical: true,
       },
       {
@@ -240,7 +239,7 @@ const SEEDANCE_25_EDIT: PromptingTipsEntry = {
     [
       {
         heading: 'When to use it instead of the others',
-        note: 'Length is the reason: it is the only engine that accepts a clip over 15 seconds. Inside the others\' range, choose on fidelity — Omni Flash Edit is the prompt-only fidelity winner, priced level with Kling O3 Edit Standard, and Kling O3 Edit is the one that takes subject and style reference images.',
+        note: 'Reach for it when you need up to 5 reference or mask images on a 4-30s clip (or Face-enabled character edits). Inside 3-15s, choose Omni Flash Edit for prompt-only footage-synced edits, or Muse Video 2 Edit (4-30s) when supplying reference audio or choosing a different output length.',
       },
       {
         heading: 'It edits the audio too',
@@ -248,8 +247,8 @@ const SEEDANCE_25_EDIT: PromptingTipsEntry = {
         note: 'The same engine rewrites what is heard while the picture stays put — change a line, change an accent, translate the dialogue and re-fit the lip movement, or strip and replace music and sound effects. Priced like any other edit, on the source clip\'s length.',
       },
       {
-        heading: 'Prompt and clip only',
-        note: 'No character or style reference images on this engine in Slates today. If the edit needs a reference image to lock an identity, that is Kling O3 Edit\'s job.',
+        heading: 'Up to 5 reference images',
+        note: 'Attach character sheets, replacement props or Video Brush masks alongside the clip for identity-locked edits.',
       },
     ],
   ],
@@ -259,72 +258,52 @@ const SEEDANCE_25_EDIT: PromptingTipsEntry = {
   ],
 }
 
-const KLING_DIALOGUE_FOOTER =
-  'Keep dialogue concise (under 10 seconds per line). Use the Language and Accent settings in Audio Controls to control speech characteristics.'
-
-const KLING: PromptingTipsEntry = {
-  label: 'Kling 3.0',
+const KLING_4_5: PromptingTipsEntry = {
+  label: 'Kling 4.5 Preview',
   intro: [
-    'Kling 3.0 features native audio-visual co-generation with dialogue, sound effects, and music (Omni tier). Define your core subjects clearly at the beginning of the prompt and keep descriptions consistent across shots.',
+    'Kling 4.5 Preview renders 3–45 second takes in a single pass with native stereo dialogue, music and sound effects included. Start with 480p Draft Mode to test staging and motion cheaply, then finish keepers at 1080p in the same sitting before the draft countdown runs out.',
+    'Text-to-video (six ratios), or image-to-video from a start frame, an end frame, or both (the start frame sets the aspect ratio, else the end frame). No separate reference images, video or audio inputs in preview.',
   ],
   columns: [
     [
       {
-        heading: 'Dialogue',
-        example: 'Character says, "exact words here"',
-        note: 'Use quotation marks for precise speech. Languages (Omni only): English, Chinese, Japanese, Korean, Spanish.',
+        heading: 'Write in order: Subject → Action → Camera → Sound',
+        example: 'A rooftop courier in a yellow raincoat leaps across wet slate tiles. Camera tracks sideways at roof height, holding a beat as her boots skid. Sound: driving rain, wet sole slap, distant train horn.',
+        note: 'Put what is on screen and what it does first, then the camera path and sound. Keep beats concrete and observable; end with inline exclusions like "no on-screen text, no subtitles, no watermark".',
+        critical: true,
       },
       {
-        heading: 'Voice Quality',
-        example: 'with a trembling voice, "I\'m scared"',
-        note: "Describe emotional tone, pitch, or speaking style before the dialogue. No pronouns or synonyms after a character's first introduction — they cause voice drift.",
+        heading: 'Cite boundary frames as @image_1 and @image_2',
+        example: 'Camera pushes slowly into @image_1 as embers drift across the alley, settling cleanly onto @image_2.',
+        note: '@image_1 is the start frame and @image_2 is the end frame. A prompt is optional with a start frame alone, and required whenever an end frame is attached.',
+        critical: true,
       },
       {
-        heading: 'Sound Effects',
-        example: 'SFX: heavy boots on wet pavement, distant siren wailing',
-        note: 'Use the "SFX:" prefix, with physical-cause specificity — "SFX: footsteps" is too vague.',
+        heading: 'Draft at 480p, finish keepers at 1080p right away',
+        note: 'Draft Mode saves money from 2+ takes onward (finishing bills the full 1080p rate separately). Live drafts expire quickly (about an hour), so watch the live countdown on the take and finish keepers in the same sitting.',
+        critical: true,
       },
     ],
     [
       {
-        heading: 'Multi-Character Dialogue (Omni)',
-        example: 'Alice says in English, "Hello!" Immediately, Bob replies in Spanish, "¡Hola!"',
-        note: 'The "Immediately" keyword makes lines back-to-back; without it Kling adds a natural conversational beat.',
+        heading: 'Timed beats or one continuous shot',
+        example: 'Joined by hard cuts. Shot 1, 0-5s: ... Shot 2, 5-10s: ...',
+        note: 'Write simple story beats for loose scenes, or gap-free timed shots ("joined by hard cuts") for multi-cut pacing. For an unbroken take, explicitly write "one continuous shot with no cuts".',
       },
       {
-        heading: 'Ambient Noise & Music',
-        example: 'Ambient noise: city traffic, birds chirping\nBackground music: tense orchestral strings',
-        note: 'Set the background soundscape and request specific music styles or moods.',
+        heading: 'Dialogue in quotes with speaker and delivery',
+        example: 'The mechanic (raspy British voice, calm, measured pace) says: "Hold the torch steady."',
+        note: 'Put spoken lines in quotation marks, name the speaker by role or appearance, and state accent, tone and pace next to the line. Write speech in its target language; keep one speaker at a time.',
       },
       {
-        heading: 'Multi-shot',
-        example: 'Shot 1: ... Shot 2: ...',
-        note: 'Max 6 cuts, 15s total. One primary action and ONE camera move per shot; describe the subject identically in every shot block.',
+        heading: 'Action & anime fights: real speed + set damage',
+        note: 'Lock the look on line 1 (e.g. "2D hand-drawn TV anime, flat cel shading, clean black ink line art, no 3D render"), write both fighters acting simultaneously (never turn-based), demand real-time speed with no slow motion, and make every heavy hit crack or move the room.',
       },
     ],
   ],
   footer: [
-    KLING_DIALOGUE_FOOTER,
-    'Kling 4.0 takes the same craft: single takes up to 30s, sound always on, and each multi-shot prompt at most 512 characters. In image-to-video the frame sets the aspect ratio.',
-  ],
-}
-
-const KLING_EDIT: PromptingTipsEntry = {
-  ...KLING,
-  label: 'Kling O3 Edit',
-  // Kling's own footer carries a Kling 4.0 line that is not about this edit model.
-  footer: [KLING_DIALOGUE_FOOTER],
-  columns: [
-    KLING.columns[0],
-    [
-      ...KLING.columns[1],
-      {
-        heading: 'Video edit — name the change, keep the rest',
-        example: 'Replace the man in @Video1 with @Element1, keeping his walk cycle, the camera move, and the rain unchanged.',
-        note: '@Video1 is your clip; attached subject refs compile to @Element1..; style refs to @Image1.. (max 4 combined). One edit intent per pass — chain passes for compound changes. Original audio is preserved verbatim.',
-        critical: true,
-      },
-    ],
+    'No separate negative prompt field: write exclusions inline ("no subtitles, no on-screen text, no watermark, no background music").',
+    'Audio is always generated and included in the price. If you plan to score in Slates with Suno or Stock SFX, end with "Audio: no background music. Sound effects and ambience only."',
   ],
 }
 
@@ -384,7 +363,7 @@ const OMNI_FLASH: PromptingTipsEntry = {
 const OMNI_FLASH_EDIT: PromptingTipsEntry = {
   label: 'Omni Flash 1.2 Edit',
   intro: [
-    'Omni Flash 1.2 Edit changes what the prompt names in an existing 3-15s clip, footage-synced — prop, effect, environment, and lighting swaps. Prompt + source clip only: no reference images (identity swaps that need refs → Kling O3 Edit). 720p output by default, 1080p and 4K as upscales; voice editing unsupported.',
+    'Omni Flash 1.2 Edit changes what the prompt names in an existing 3-15s clip, footage-synced — prop, effect, environment, and lighting swaps. Prompt + source clip only: no reference images (identity swaps that need refs → Seedance 2.5 Edit). 720p output by default, 1080p and 4K as upscales; voice editing unsupported.',
   ],
   columns: [
     [
@@ -982,8 +961,7 @@ export const PROMPTING_TIPS: Record<PromptingTipsKey, PromptingTipsEntry> = {
   seedance: SEEDANCE,
   'seedance-2-5': SEEDANCE_25,
   'seedance-2-5-edit': SEEDANCE_25_EDIT,
-  kling: KLING,
-  'kling-edit': KLING_EDIT,
+  'kling-4-5': KLING_4_5,
   'omni-flash': OMNI_FLASH,
   'omni-flash-edit': OMNI_FLASH_EDIT,
   'minimax-h3': MINIMAX_H3,

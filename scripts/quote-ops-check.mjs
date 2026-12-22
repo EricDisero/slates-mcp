@@ -24,7 +24,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { desktopSource } from './desktop-source.mjs'
 import { SlatesDesktopClient, MAX_GET_URL_LENGTH } from '../packages/shared/dist/clients/desktop.js'
 import {
-  listShots, generateVideo, editImage, generateLipSync, generateMotionTransfer, generateImage, getAsset, editCut, listAssets,
+  listShots, generateVideo, editImage, generateImage, getAsset, editCut, listAssets,
   imageStudio, upscaleImage, generateAntigravityImage, setAppSettings, estimateGenerationCost,
   videoCostKey, imageCostKey, IMAGE_MODELS, VIDEO_MODELS,
 } from '../packages/shared/dist/operations/index.js'
@@ -38,7 +38,7 @@ let ALL_CAPS
 if (existsSync(serverPath)) {
   const serverSrc = readFileSync(serverPath, 'utf8')
   ALL_CAPS = [...(/const AGENT_CAPABILITIES = \[([\s\S]*?)\] as const/.exec(serverSrc)?.[1] ?? '').replace(/\/\/[^\r\n]*/g, '').matchAll(/'([^']+)'/g)].map((m) => m[1])
-  for (const cap of ['quote-post', 'video-quote', 'edit-image-quote', 'lip-sync-quote']) {
+  for (const cap of ['quote-post', 'video-quote', 'edit-image-quote', 'kling-4-5']) {
     assert.ok(ALL_CAPS.includes(cap), `the desktop advertises ${cap}`)
   }
 } else {
@@ -48,7 +48,7 @@ if (existsSync(serverPath)) {
     '../packages/shared/src/clients/desktop.ts',
   ].map((p) => readFileSync(new URL(p, import.meta.url), 'utf8')).join('\n')
   ALL_CAPS = [...new Set([...sharedSrc.matchAll(/(?:require|has)Capability\(\s*'([^']+)'/g)].map((m) => m[1]))]
-  for (const cap of ['quote-post', 'video-quote', 'edit-image-quote', 'lip-sync-quote']) {
+  for (const cap of ['quote-post', 'video-quote', 'edit-image-quote', 'kling-4-5']) {
     assert.ok(ALL_CAPS.includes(cap), `shared sources check ${cap}`)
   }
 }
@@ -372,117 +372,7 @@ try {
     console.log(`quote-ops: slates_edit_image confirms ${square}, the key for the ratio the desktop read off the picture, not ${wide}`)
   }
 
-  // ── 4. a lip-sync on uploaded audio is priced on the measured track ──
-  {
-    let seconds = 23
-    const routes = {
-      ...assetRoutes,
-      'GET /agent/assets/get': () => ({ asset: assets[0] }),
-      'POST /agent/generation/lip-sync-quote': () => ({ seconds, credits: null }),
-      'POST /agent/generation/lip-sync': () => ({ success: true, asset: { id: id(9) }, generationId: 'gen-3' }),
-    }
-    const prices = cloud({ 'kling-lip-sync-avatar-5s': 20, 'kling-lip-sync-avatar-25s': 100, 'kling-lip-sync-avatar-30s': 120 })
-    const call = { projectId, sourceAssetId: id(1), sourceType: 'image', audioMethod: 'upload', audioFilePath: 'C:/voice/take-3.wav' }
-    const d = await desktop(routes)
-    const preflight = await generateLipSync.run({ ...call }, ctxFor(d, prices))
-    assert.deepEqual([preflight.data.variant, preflight.data.estimated_credits, preflight.data.approvedCredits], ['kling-lip-sync-avatar-25s', 100, 100], 'a 23s track is five blocks, measured before the quote, and that is the figure a confirm approves')
-    assert.doesNotMatch(preflight.data.message, /or more|at least/, 'a measured price is the price')
-    const ran = await generateLipSync.run({ ...call, confirm: true }, ctxFor(d, prices))
-    assert.equal(ran.data.cost_credits, 100)
-    assert.equal(d.sent('POST /agent/generation/lip-sync').at(-1).maxCredits, 100, 'the run is held to the price confirmed')
-
-    // The approved figure is a ceiling: a track that now measures longer runs nothing and asks again.
-    seconds = 28
-    const risen = await generateLipSync.run({ ...call, confirm: true, approvedCredits: 100 }, ctxFor(d, prices))
-    assert.deepEqual([risen.data.quote_exceeded, risen.data.estimated_credits, risen.data.approvedCredits], [true, 120, 120], 'a quote above the approved credits is asked about again')
-    assert.equal(d.sent('POST /agent/generation/lip-sync').length, 1, 'and nothing is sent')
-
-    seconds = null
-    const unread = await generateLipSync.run({ ...call, confirm: true }, ctxFor(d, prices))
-    assert.equal(unread.data.requires_clarification, true, 'a track that cannot be measured has no price')
-    assert.equal(d.sent('POST /agent/generation/lip-sync').length, 1, 'so it does not run')
-
-    // Desktop 1.6.12 and older cannot measure an uploaded track and ignore the ceiling a run is sent with, so a
-    // 30s track approved as one block would bill six: refused before anything is asked or sent.
-    const older = await desktop(routes, { without: ['lip-sync-quote'] })
-    for (const confirm of [undefined, true]) {
-      await assert.rejects(generateLipSync.run({ ...call, confirm }, ctxFor(older, prices)), /'lip-sync-quote'.*Update Slates/s, 'an older desktop is told to update')
-    }
-    assert.deepEqual(older.requests.filter((r) => r.key.startsWith('POST ')), [], 'and is sent nothing')
-
-    // A clip with no recorded length is quoted at one block; the desktop measures it before it runs and, above the
-    // credits it was sent, runs nothing and names its price.
-    const unmeasuredClip = { id: id(4), code: 'VID-V2', type: 'video', projectId }
-    const clipRoutes = {
-      'GET /agent/assets': () => ({ assets: [...assets, unmeasuredClip] }),
-      'GET /agent/assets/path': () => ({ code: 'VID-V2', label: null }),
-      'POST /agent/generation/lip-sync': ({ maxCredits }) => (maxCredits < 360
-        ? { success: false, quoteExceeded: { credits: 360, costKey: 'kling-lip-sync-video-90s', fingerprint: 'fp-90s' } }
-        : { success: true, asset: { id: id(9) }, generationId: 'gen-4' }),
-    }
-    const clipPrices = cloud({ 'kling-lip-sync-video-5s': 20 })
-    const clipCall = { projectId, sourceAssetId: id(4), sourceType: 'video', audioMethod: 'tts', ttsText: 'Hello there.', ttsVoice: 'oversea_male1' }
-    const measuring = await desktop(clipRoutes)
-    const floor = await generateLipSync.run({ ...clipCall }, ctxFor(measuring, clipPrices))
-    assert.deepEqual([floor.data.requires_confirm, floor.data.quote_is_floor, floor.data.approvedCredits], [true, true, 20])
-    assert.match(floor.data.message, /^Cost: at least 20 credits, one 5s block/)
-    const dearer = await generateLipSync.run({ ...clipCall, confirm: true }, ctxFor(measuring, clipPrices))
-    assert.deepEqual([dearer.data.quote_exceeded, dearer.data.estimated_credits, dearer.data.approvedCredits, dearer.data.quote_fingerprint], [true, 360, 360, 'fp-90s'], 'a floor approved at one block is asked about again at 18, naming that quote')
-    assert.deepEqual(measuring.sent('POST /agent/generation/lip-sync').map((p) => p.maxCredits), [20], 'held to the floor that was quoted')
-    // The call that carries the measured price shows the user that figure before it runs, and runs held to it.
-    const shown = await generateLipSync.run({ ...clipCall, approvedCredits: 360 }, ctxFor(measuring, clipPrices))
-    assert.deepEqual([shown.data.requires_confirm, shown.data.approvedCredits], [true, 360])
-    assert.match(shown.data.message, /up to 360 credits/, 'a ceiling above the quote is named before anything runs')
-    assert.equal(measuring.sent('POST /agent/generation/lip-sync').length, 1)
-    await generateLipSync.run({ ...clipCall, confirm: true, approvedCredits: 360 }, ctxFor(measuring, clipPrices))
-    assert.equal(measuring.sent('POST /agent/generation/lip-sync').at(-1).maxCredits, 360, 'the approved price is the new ceiling')
-    const olderClip = await desktop(clipRoutes, { without: ['lip-sync-quote'] })
-    await assert.rejects(generateLipSync.run({ ...clipCall, confirm: true }, ctxFor(olderClip, clipPrices)), /'lip-sync-quote'/, 'an unmeasured clip on an older desktop is refused too')
-    assert.deepEqual(olderClip.sent('POST /agent/generation/lip-sync'), [])
-
-    // A host with its own spending decision (the desktop Studio Agent's loop): the input's approvedCredits is not
-    // read, the ceiling and the quote are the host's, and a call whose approval was withdrawn sends nothing.
-    const hosted = (spend) => ({ ...ctxFor(measuring, clipPrices), spend })
-    await generateLipSync.run({ ...clipCall, confirm: true, approvedCredits: 999 }, hosted({ approved: () => true }))
-    assert.deepEqual([measuring.sent('POST /agent/generation/lip-sync').at(-1).maxCredits, measuring.sent('POST /agent/generation/lip-sync').at(-1).quoteFingerprint],
-      [20, undefined], "the model's approvedCredits raises nothing")
-    await generateLipSync.run({ ...clipCall, confirm: true }, hosted({ approvedCredits: 360, quoteFingerprint: 'fp-90s', approved: () => true }))
-    assert.deepEqual([measuring.sent('POST /agent/generation/lip-sync').at(-1).maxCredits, measuring.sent('POST /agent/generation/lip-sync').at(-1).quoteFingerprint],
-      [360, 'fp-90s'], "the host's approval, for the quote it approved")
-    const sentBefore = measuring.sent('POST /agent/generation/lip-sync').length
-    await assert.rejects(generateLipSync.run({ ...clipCall, confirm: true }, hosted({ approvedCredits: 360, approved: () => false })), /withdrawn/)
-    assert.equal(measuring.sent('POST /agent/generation/lip-sync').length, sentBefore, 'a withdrawn approval sends nothing')
-
-    // Motion transfer: a clip with no recorded length is a floor, held to it, and never reported as its cost.
-    const motion = await desktop({
-      'GET /agent/assets': () => ({ assets: [...assets, unmeasuredClip] }),
-      'GET /agent/assets/path': () => ({ code: 'VID-V2', label: null }),
-      'POST /agent/generation/motion-transfer': () => ({ success: true, asset: { id: id(9) }, generationId: 'gen-5' }),
-    })
-    const mt = { projectId, sourceVideoAssetId: id(4), targetImageAssetId: id(1), motionModel: 'kling-mc-std' }
-    const mtFloor = await generateMotionTransfer.run({ ...mt }, ctxFor(motion, cloud({ 'kling-mc-std-5s': 30 })))
-    assert.deepEqual([mtFloor.data.requires_confirm, mtFloor.data.quote_is_floor, mtFloor.data.approvedCredits], [true, true, 30])
-    const mtRan = await generateMotionTransfer.run({ ...mt, confirm: true }, ctxFor(motion, cloud({ 'kling-mc-std-5s': 30 })))
-    assert.equal(motion.sent('POST /agent/generation/motion-transfer').at(-1).maxCredits, 30, 'held to the one-block floor')
-    assert.deepEqual([mtRan.data.cost_credits, mtRan.data.minimum_credits, mtRan.data.quote_is_floor], [null, 30, true], 'an unmeasured clip never reports the floor as its cost')
-    const mtRisen = await generateMotionTransfer.run({ ...mt, confirm: true, approvedCredits: 25 }, ctxFor(motion, cloud({ 'kling-mc-std-5s': 30 })))
-    assert.deepEqual([mtRisen.data.quote_exceeded, mtRisen.data.approvedCredits], [true, 30], 'a quote above an approved ceiling asks again, never raises it')
-    assert.equal(motion.sent('POST /agent/generation/motion-transfer').length, 1, 'and sends nothing')
-    const mtOlder = await desktop({ 'GET /agent/assets': () => ({ assets: [...assets, unmeasuredClip] }) }, { without: ['lip-sync-quote'] })
-    await assert.rejects(generateMotionTransfer.run({ ...mt, confirm: true }, ctxFor(mtOlder, cloud({ 'kling-mc-std-5s': 30 }))), /'lip-sync-quote'/, 'an older desktop would bill every block of an unmeasured clip')
-
-    // A tier debited below list (the admin tier): the ceiling the desktop compares is the list price, the unit it quotes in.
-    const discounted = { get: async (path) => {
-      const key = new URL(path, 'http://x').searchParams.get('costKey')
-      return { models: [{ model: key, cost_credits: 20, list_credits: 60 }] }
-    } }
-    const mtMeasured = { ...mt, sourceVideoAssetId: id(2) }
-    const listed = await generateMotionTransfer.run({ ...mtMeasured }, ctxFor(motion, discounted))
-    assert.deepEqual([listed.data.estimated_credits, listed.data.approvedCredits], [20, 60], 'the user sees the debit; the confirm approves the list figure the desktop holds')
-    const listRan = await generateMotionTransfer.run({ ...mtMeasured, confirm: true }, ctxFor(motion, discounted))
-    assert.deepEqual([motion.sent('POST /agent/generation/motion-transfer').at(-1).maxCredits, listRan.data.cost_credits], [60, 20], 'held in list credits, reported at the debit')
-    console.log('quote-ops: a lip-sync on uploaded audio is quoted on the measured track and refused on a desktop that cannot hold it; an approved figure is a ceiling that asks again when the quote rises; ceilings are in list credits')
-  }
+  // ── 4. (dedicated lip-sync and motion-transfer tools retired 2026-12-21) ──
 
   // ── 5. a partial batch cost what was saved ──
   {

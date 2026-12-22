@@ -671,8 +671,8 @@ export interface VoiceCitation {
 /**
  * Translate `@character` mentions into Seed Audio's OWN `@AudioN` notation.
  *
- * 🚨 AN ADAPTER, NOT A SECOND COMPOSER — the same relationship
- * `composeKlingEdit` has to `composeReferences`. Seed Audio does not read
+ * 🚨 AN ADAPTER, NOT A SECOND COMPOSER — built on the same `TOKEN_RE`
+ * mention grammar as `composeReferences`. Seed Audio does not read
  * "audio 1"; it reads `@Audio1`-`@Audio3`, and a clip the prompt never cites is
  * a clip the model ignores. Attaching a voice without citing it would be the
  * silent-drop failure this repo catalogues by name: attach the reference, get
@@ -727,110 +727,6 @@ export function composeVoiceCitations(
 
   const trimmed = body.trim()
   return trimmed ? `${keys.join(' ')}\n\n${trimmed}` : keys.join(' ')
-}
-
-// ═══════════════════════════════════════════════════════════════
-// Kling O3 video-to-video EDIT transport adapter
-// ═══════════════════════════════════════════════════════════════
-
-export interface KlingEditElement {
-  /** Frontal image path/URL (element primary view) */
-  frontal: string
-  /** Up to 3 additional angle images */
-  angles: string[]
-  /** Display name (for logging/echo) */
-  name: string
-}
-
-export interface KlingEditComposition {
-  /** Prompt in Kling's edit notation: @Video1 (source), @ElementN, @ImageN */
-  prompt: string
-  /** Subject elements in cited order (@Element1..) */
-  elements: KlingEditElement[]
-  /** Style/appearance reference image paths in cited order (@Image1..) */
-  styleImages: string[]
-}
-
-/** fal cap: max 4 combined element + style-image references per edit request. */
-export const KLING_EDIT_MAX_REFS = 4
-
-/**
- * Compose references for the Kling O3 edit endpoint. Unlike the "image N"
- * naming every other model parses, Kling's edit endpoint has its OWN official
- * notation: `@Video1` (the source clip), `@Element1..` (subjects, frontal +
- * angle images), `@Image1..` (style/appearance refs). This adapter translates
- * the one-ordered-list groups into that notation — the same prompt-is-law
- * principle, different citation tokens.
- *
- * - character/environment groups → elements (media[0] = frontal, rest = angles,
- *   max 3 angles per fal's schema)
- * - style/pinned image groups → @ImageN style refs
- * - video groups are ignored here — the source clip is transported separately
- *   and is always @Video1
- * - combined element+image count is capped at KLING_EDIT_MAX_REFS (style refs
- *   trimmed first — subjects are the feature)
- */
-export function composeKlingEdit(rawPrompt: string, groups: ReferenceGroup[]): KlingEditComposition {
-  const elements: KlingEditElement[] = []
-  const styleImages: string[] = []
-  const styleNums: number[] = []
-  // Each mention's citation, by key. The prompt is walked ONCE with the one
-  // mention grammar (TOKEN_RE), so `joe@marcus.com` and `@marcus.extra` stay
-  // prose, as they do in `composeReferences`.
-  const citations = new Map<string, string>()
-  const inPrompt = new Set([...rawPrompt.matchAll(TOKEN_RE)].map((t) => normToken(`${t[1]}${t[2]}`)))
-  const keyLines: string[] = []
-
-  // Subjects first — they own the @ElementN numbering.
-  const subjectGroups = groups.filter(
-    (g) => (g.kind === 'character' || g.kind === 'environment') && g.media.some((m) => m.mediaKind === 'image')
-  )
-  for (const g of subjectGroups) {
-    if (elements.length >= KLING_EDIT_MAX_REFS) break
-    const imgs = g.media.filter((m) => m.mediaKind === 'image').map((m) => m.path)
-    if (imgs.length === 0) continue
-    const n = elements.length + 1
-    elements.push({ frontal: imgs[0], angles: imgs.slice(1, 4), name: g.name })
-    // Every mention of the subject becomes its element citation; a subject the
-    // prompt never names gets a key line.
-    const key = g.token ? normToken(g.token) : null
-    if (key && inPrompt.has(key) && !citations.has(key)) citations.set(key, `@Element${n}`)
-    else keyLines.push(`@Element${n} is ${g.name}.`)
-  }
-
-  // Style / pinned refs take the remaining slots as @ImageN.
-  for (const g of groups) {
-    if (g.kind !== 'style' && g.kind !== 'pinned') continue
-    for (const m of g.media) {
-      if (m.mediaKind !== 'image') continue
-      if (elements.length + styleImages.length >= KLING_EDIT_MAX_REFS) break
-      styleImages.push(m.path)
-      const n = styleImages.length
-      if (g.kind === 'style') styleNums.push(n)
-      // A group's mention cites its FIRST image.
-      const key = g.token ? normToken(g.token) : null
-      if (key && !citations.has(key)) citations.set(key, `@Image${n}`)
-    }
-  }
-
-  let body = rawPrompt.replace(TOKEN_RE, (full, sigil: string, tok: string) => citations.get(normToken(`${sigil}${tok}`)) ?? full)
-  for (const line of keyLines) body = `${body}\n${line}`
-
-  if (styleNums.length > 0) {
-    const cites = styleNums.map((n) => `@Image${n}`).join(' and ')
-    body = `${body}\nApply the visual style of ${cites}.`
-  }
-
-  // The source clip is always @Video1 — anchor the instruction to it.
-  if (!/@Video1\b/i.test(body)) {
-    body = `Edit @Video1: ${body}`
-  }
-
-  return {
-    prompt: body.replace(/[ \t]{2,}/g, ' ').trim(),
-    elements,
-    styleImages,
-  }
 }
 
 /** No-reference paths use the same composer and preserve authored prose. */

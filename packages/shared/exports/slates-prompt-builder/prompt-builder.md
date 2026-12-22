@@ -25,10 +25,10 @@ This export includes the current Slates image, video and video-edit defaults plu
 3. Load the matching generated reference file before writing:
    - `reference-seedance-2-5.md` for Seedance 2.5; its grammar points directly to `reference-seedance.md`.
    - `reference-seedance.md` for Seedance 2.0 and shared Seedance grammar.
-   - `reference-kling.md` for Kling generation or reference-driven editing.
+   - `reference-kling.md` for Kling 4.5 Preview generation and 480p Draft Mode.
    - `reference-seedream-5-5.md` for Seedream 5.5.
    - `reference-gpt-image-2-6.md` for GPT Image 2.6.
-   - `reference-nano-banana.md` for Nano Banana 2.1.
+   - `reference-nano-banana.md` for Nano Banana 3.
    - `reference-omni-flash.md` for Omni Flash generation or prompt-only editing.
    Load only the model and mode being used; the contents list identifies the relevant sections.
 4. For recurring characters, identity consistency, or character-sheet preparation, also load `reference-character.md`. It owns the exact sheet architecture, background plate, lighting, and evaluation gate.

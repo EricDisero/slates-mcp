@@ -85,10 +85,10 @@ for (const [topic, depth] of [['slates-prompting-minimax-h3', 'full'], ['slates-
 // The same holds for the price table: Claude Code's model read `{"count":169}` and no prices (2026-10-18).
 {
   const models = ALL_OPERATIONS.find(o => o.id === 'slates_list_available_models')
-  const fake = { cloud: () => ({ get: async () => ({ models: [{ model: 'kling-v3-standard-5s-audio', cost_credits: 32 }] }) }) }
+  const fake = { cloud: () => ({ get: async () => ({ models: [{ model: 'kling-v4.5-1080p-5s', cost_credits: 62 }] }) }) }
   const r = await models.run(models.input.parse({}), fake)
   assert.equal(r.data.text, r.text, 'list_available_models: the price table missing from data')
-  assert.match(r.data.text, /kling-v3-standard-5s-audio 32/)
+  assert.match(r.data.text, /kling-v4\.5-1080p-5s 62/)
 }
 // Every op the manual names exists. The manual tells an agent which op does what a control does; an
 // op name that is not in the registry sends it to call a tool that is not there (1.6.1: a draft cited

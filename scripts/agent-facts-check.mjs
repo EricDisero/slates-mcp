@@ -135,8 +135,8 @@ assert.deepEqual(refusableBannedTokens(s25, 'video', 'slates-prompting-seedance-
 assert.deepEqual(refusableBannedTokens(s25, 'video', 'slates-prompting-seedance-2-5', { referenceVideo: true }).map((t) => t.token), ['edit'])
 assert.equal(findBannedTokens(s25, 'video', 'slates-prompting-seedance-2-5').length, 1, 'still a warning')
 // Kling's pronoun rule needs to know the speaker was introduced: a warning, never a refusal.
-assert.deepEqual(refusableBannedTokens('He walks to the door.', 'video', 'slates-prompting-kling-v3'), [])
-assert.equal(findBannedTokens('He walks to the door.', 'video', 'slates-prompting-kling-v3').length, 1)
+assert.deepEqual(refusableBannedTokens('He walks to the door.', 'video', 'slates-prompting-kling-v4-5'), [])
+assert.equal(findBannedTokens('He walks to the door.', 'video', 'slates-prompting-kling-v4-5').length, 1)
 // The plain ones refuse, and carry the skill's own line for the refusal to quote.
 const [cin] = refusableBannedTokens('quiet cinematic mood', 'image', 'slates-prompting-nano-banana-3')
 assert.equal(cin.token, 'cinematic')

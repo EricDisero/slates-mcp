@@ -51,10 +51,16 @@ for (const name of ['create_shot', 'update_shot', 'duplicate_shot']) {
     assert.equal(result.data.prompt, prompt)
   }
 }
-const { promptLengthError } = await import('../packages/shared/dist/prompts/model-capabilities.js')
+const { promptLengthError, KLING_V4_5_PROMPT_LIMITS } = await import('../packages/shared/dist/prompts/model-capabilities.js')
 for (const [model, cap] of Object.entries(MODEL_CAPABILITIES)) {
   if (!cap.maxPromptLength) continue
-  assert.equal(promptLengthError(model, '🎬'.repeat(cap.maxPromptLength)), undefined, model + ' counts UTF-16 units')
+  if (model === 'kling-v4.5') {
+    assert.equal(promptLengthError(model, 'a'.repeat(KLING_V4_5_PROMPT_LIMITS.english)), undefined, 'kling-v4.5 accepts English up to 52000')
+    assert.equal(promptLengthError(model, '🎬'.repeat(KLING_V4_5_PROMPT_LIMITS.other)), undefined, 'kling-v4.5 accepts non-ASCII up to 22000 code points')
+    assert.ok(promptLengthError(model, '🎬'.repeat(KLING_V4_5_PROMPT_LIMITS.other + 1)), 'kling-v4.5 refuses non-ASCII over 22000')
+  } else {
+    assert.equal(promptLengthError(model, '🎬'.repeat(cap.maxPromptLength)), undefined, model + ' counts UTF-16 units')
+  }
   assert.ok(promptLengthError(model, 'a'.repeat(cap.maxPromptLength + 1)), model + ' exceeds its declared limit')
 }
 const largest = Math.max(...Object.values(MODEL_CAPABILITIES).map(cap => cap.maxPromptLength || 0))
@@ -135,8 +141,8 @@ for (const model of shared.VIDEO_MODELS) {
   await call('slates_get_asset', { projectId, assetId: 'IMG-A1' }, { cloud: ctx.cloud, desktop: () => d })
   assert.deepEqual(seen.find(([path]) => path === '/agent/assets/get')?.[1], { id: assetId, projectId }, 'slates_get_asset sends its projectId')
 }
-// The Kling edit window, and a known model whose parameters miss the price list.
-assert.ok(refused(await call('slates_estimate_generation_cost', { model: 'kling-v3.0-omni-edit', duration: 40 }, ctx), 'duration'))
+// The Omni Flash 1.2 edit window, and a known model whose parameters miss the price list.
+assert.ok(refused(await call('slates_estimate_generation_cost', { model: 'omni-flash-1-2-edit', duration: 40 }, ctx), 'duration'))
 await assert.rejects(
   call('slates_estimate_generation_cost', { model: 'nano-banana-3', resolution: '2k' }, { cloud: () => ({ get: async () => ({ models: [] }) }) }),
   /No price for nano-banana-3-2k/

@@ -5,7 +5,7 @@ import { STYLE_LIBRARY, DEFAULT_STYLE_ID } from '../prompts/style-library.js'
 import { discoverGuides, guideCatalog, type GuideCatalogEntry } from '../prompts/guide-discovery.js'
 import { retrieveGuide, servedDepth, type GuideDepth } from '../prompts/guide-retrieval.js'
 import { BRAIN_ROUTER, MY_BRAIN_TOPIC, ROUTER_ALIASES } from '../prompts/brain.js'
-import { MINIMAX_MAX_REFERENCE, minimaxMaxReferenceTokens, MODEL_CAPABILITIES, RETIRED_MODELS, retiredModelOfKey, checkReferenceShape, checkReferenceSeconds, checkFramesWithReferenceMedia, checkVideoParams, checkDuration, EDIT_SECONDS_TOLERANCE, TOOL_BLOCK_SECONDS, toolBlockKey, toolBlocks, GPT_QUALITY_TIERS, DEFAULT_GPT_QUALITY, GPT_BACKGROUNDS, seedream55CostKey, type GptQuality, type GptBackground } from '../prompts/model-capabilities.js'
+import { MINIMAX_MAX_REFERENCE, minimaxMaxReferenceTokens, MODEL_CAPABILITIES, RETIRED_MODELS, retiredModelOfKey, checkReferenceShape, checkReferenceSeconds, checkFramesWithReferenceMedia, checkVideoParams, checkDuration, EDIT_SECONDS_TOLERANCE, GPT_QUALITY_TIERS, DEFAULT_GPT_QUALITY, GPT_BACKGROUNDS, seedream55CostKey, type GptQuality, type GptBackground } from '../prompts/model-capabilities.js'
 // Operations layer — the ONE place every Slates agent tool is defined.
 // Both the MCP server and the CLI register these as their tool / command
 // surface. Every operation:
@@ -59,7 +59,7 @@ import {
   aspectRatioUnion, videoResolutionUnion, durationBounds,
   aspectRatioApplies, promptLengthError, promptLengthFor, videoPromptError, aspectRatiosFor, videoResolutionsFor, getModelCapability, defaultVideoResolutionFor,
   maxIngredientImagesFor, maxReferenceVideosFor, frameReferenceSlots, audioCopyLineError, editSourceBounds, editSourceBilledSeconds, editOutputSeconds,
-  previsModelIssue, supportsDraftResolution,
+  previsModelIssue, supportsDraftResolution, draftFinishResolutionsFor, supportsFinishableDraft,
   checkAspectRatio, checkVideoResolution,
   describeAspectRatios, describeVideoResolutions, describeDurations,
   describeReferenceImageCaps,
@@ -401,8 +401,6 @@ const ASSET_UUID_ONLY = 'Asset UUID, not a badge code: pass the code to slates_l
 const confirmGateSentence = (alsoWhen?: string) =>
   `Show the user the estimate and wait for their OK before any generation, however small. Cost above ${CONFIRM_CREDITS} credits${alsoWhen ? `, or ${alsoWhen},` : ''} also returns requires_confirm — pass confirm=true only to relay that OK.`
 const CONFIRM_GATE_SENTENCE = confirmGateSentence()
-/** Longest source clip motion transfer reads, by characterOrientation: the run bills at most this. */
-const MOTION_TRANSFER_MAX_SECONDS = { video: 30, image: 10 } as const
 const STYLE_DESCRIBE = (omitted: string) => `Art style. ${omitted} Canonical styles: ${STYLE_LIBRARY.filter((s) => s.id !== DEFAULT_STYLE_ID).map((s) => s.id).join(', ')}. Or pass any free-text instruction, e.g. 'turn this into a real person'.`
 /** The character, location and look ops read and write Library items (slate routes-library.ts); new work uses the Library op named. */
 const LIBRARY_TWIN = (op: string, does: string) => ` These are Library items: ${op} ${does}.`
@@ -1348,7 +1346,6 @@ interface ComposerReport {
   projectId: string
   open: boolean
   lane: 'image' | 'video' | 'audio'
-  tool: 'lip-sync' | 'motion-transfer' | null
   model: { id: string; label: string; face: boolean }
   destination: 'slates' | 'chatgpt'
   bound: { shotId: string; code: string | null; name: string } | null
@@ -1360,7 +1357,6 @@ interface ComposerReport {
   composedPrompt: string
   unresolved: string[]
   dangling: string[]
-  toolInputs?: { sourceAssetId: string | null; sourceType: 'image' | 'video' | null; speechText: string; drivingVideoAssetId: string | null; characterImageAssetId: string | null }
   notice: { tone: 'error' | 'note'; text: string } | null
   generate: string
   canRestoreDraft: boolean
@@ -1386,9 +1382,6 @@ function describeComposer(r: ComposerReport): string {
     )
     lines.push(`References: ${tiles.join(', ')}`)
   }
-  const ti = r.toolInputs
-  if (ti && r.tool === 'lip-sync') lines.push(`Lip Sync source: ${ti.sourceAssetId ?? 'none'}${ti.sourceType ? ` (${ti.sourceType})` : ''}; Speech Text: ${ti.speechText ? JSON.stringify(ti.speechText) : 'none'}`)
-  if (ti && r.tool === 'motion-transfer') lines.push(`Motion: ${ti.drivingVideoAssetId ?? 'none'}; Character: ${ti.characterImageAssetId ?? 'none'}`)
   if (r.composedPrompt !== r.prompt) lines.push(`Sent as: ${JSON.stringify(r.composedPrompt)}`)
   if (r.unresolved.length) lines.push(`Match nothing (sent as plain words): ${r.unresolved.join(', ')}`)
   if (r.dangling.length) lines.push(`Point past what is sent: ${r.dangling.join(', ')}`)
@@ -1427,11 +1420,10 @@ export const setComposer: Operation<{
   setRole?: Array<{ assetId: string; role: string }>
   params?: Record<string, string | number | boolean>
   voice?: { presetId: string } | { clipAssetId: string } | { description: string }
-  tool?: { sourceAssetId?: string | null; speechText?: string; drivingVideoAssetId?: string | null; characterImageAssetId?: string | null }
 }> = {
   id: 'slates_set_composer',
   description:
-    "Stage a request in the user's prompt box, as their own clicks would, and leave it for them to press Generate: edit a Shot in it or stop, clear or restore the draft, reuse a result's prompt, edit a clip, pick the lane and model, write the words, attach pictures, clips or audio with roles, re-file or remove them, set settings and the voice, fill Lip Sync or Motion Control's inputs. It never generates and never spends; the answer is the box as it settled (the same report as slates_get_composer) plus a line for anything it could not apply and why. Use it when the user wants a setup ready to look at; to generate yourself, quote with slates_estimate_generation_cost and use the generate ops.",
+    "Stage a request in the user's prompt box, as their own clicks would, and leave it for them to press Generate: edit a Shot in it or stop, clear or restore the draft, reuse a result's prompt, edit a clip, pick the lane and model, write the words, attach pictures, clips or audio with roles, re-file or remove them, set settings and the voice. It never generates and never spends; the answer is the box as it settled (the same report as slates_get_composer) plus a line for anything it could not apply and why. Use it when the user wants a setup ready to look at; to generate yourself, quote with slates_estimate_generation_cost and use the generate ops.",
   input: z
     .object({
       projectId: z.string().uuid().optional().describe('The project you expect the box to be in; refused if another is open.'),
@@ -1451,7 +1443,7 @@ export const setComposer: Operation<{
         .string()
         .min(1)
         .optional()
-        .describe('A model id (slates_list_available_models), `<id>::face` for its Face row, `chatgpt`, `lip-sync` or `motion-transfer`.'),
+        .describe('A model id (slates_list_available_models), `<id>::face` for its Face row, or `chatgpt`.'),
       prompt: z.string().optional().describe('Replaces the words. @name and #name attach what they name, as typing does.'),
       addMentions: z
         .array(z.string().regex(/^[@#]\S+$/))
@@ -1483,16 +1475,6 @@ export const setComposer: Operation<{
         ])
         .optional()
         .describe('The voice on a voice model: a preset (slates_list_voices), an audio clip in the project, or described in words.'),
-      tool: z
-        .object({
-          sourceAssetId: z.string().min(1).nullable().optional().describe('Lip Sync: the picture or clip with the face; null clears it.'),
-          speechText: z.string().max(120).optional().describe('Lip Sync, Text to speech: the words spoken (Speech Text).'),
-          drivingVideoAssetId: z.string().min(1).nullable().optional().describe('Motion Control: the clip whose motion is copied (Motion).'),
-          characterImageAssetId: z.string().min(1).nullable().optional().describe('Motion Control: the picture to animate (Character).'),
-        })
-        .strict()
-        .optional()
-        .describe('Lip Sync and Motion Control inputs (pick model lip-sync or motion-transfer first). An uploaded audio file is only the user.'),
     })
     .strict(),
   async run(input, ctx) {
@@ -2269,7 +2251,7 @@ export const listAvailableModels: Operation<{ filter?: string }> = {
   id: 'slates_list_available_models',
   description: 'Registry of generation model cost keys with per-call credit cost, as a compact "key credits" table. Optional `filter` substring (e.g. "kling" or "nano-banana") keeps the result small — prefer it. For a single known model, slates_estimate_generation_cost is cheaper still.',
   input: z.object({
-    filter: z.string().optional().describe('Substring match on the model key, e.g. "kling-v3" or "seedance"'),
+    filter: z.string().optional().describe('Substring match on the model key, e.g. "kling-v4.5" or "seedance"'),
   }),
   async run(input, ctx) {
     const r = await ctx.cloud().get<ModelRegistryResponse>('/api/agent/models')
@@ -2307,16 +2289,16 @@ export const listAvailableModels: Operation<{ filter?: string }> = {
 // by the desktop Studio Agent system prompt (SSOT; never restate these ids
 // in prose that can drift).
 export const VIDEO_MODELS = [
-  'kling-v3.0-std',
-  'kling-v3.0-pro',
-  'kling-v3.0-omni',
   'seedance-2',
   // Seedance 2.5 is the DEFAULT video model (Eric, 2026-09-13): 30s takes, 30
   // image references, audio-only references, up to 1080p (2026-08-24). 2.0 stays
   // beside it as the 4K seat, cheaper at every shared tier. 2.5's EDIT row is
-  // not here; edit models live on slates_edit_video, same as the Kling and Omni
-  // Flash ones.
+  // not here; edit models live on slates_edit_video, same as the Omni Flash ones.
   'seedance-2.5',
+  // Kling 4.5 Preview (2026-12-21, replaces Kling 3.0 & 4.0): 3-45s takes at
+  // 480p Draft Mode (convertible to 1080p within its live expiry window) or
+  // 1080p direct, sound always on, start/end/both boundary frames, no refs.
+  'kling-v4.5',
   // Gemini Omni Flash 1.2 (2026-11-10), fal's `google/gemini-omni-flash/v1.2/*`.
   // It replaced 1.1 (`omni-flash`, in RETIRED_MODELS) seat for seat; a desktop
   // without `video-models-v2` gets the 1.1 seat (`desktopModelId`).
@@ -2333,10 +2315,6 @@ export const VIDEO_MODELS = [
   // end frames OR references (10 images, 5 videos, 5 audio clips). One price per
   // output second: references and sound do not move it.
   'magi-2',
-  // Kling 4.0 (added 2026-10-23 beside 3.0, which stays the default Kling):
-  // one row with no Standard/Pro split, frames or text only, sound always on.
-  // `kling-v4.0` never starts with `kling-v3.0`, so no 3.0 branch can take it.
-  'kling-v4.0',
   // MiniMax H3, three seats in one family. Base H3 (2026-08-27) is the
   // AUTHORED-AUDIO seat — three directable sound layers in one pass, declared
   // reference relationships, 480p to 4K. H3 Max (2026-08-27) is fal's
@@ -2441,8 +2419,6 @@ function minimaxRefSurchargeCount(model: string, referenceImages?: number): numb
 /** The exact `model` ids `slates_edit_video` accepts. Edit rows are deliberately
  *  NOT in VIDEO_MODELS — they take a source clip, not frames. */
 export const EDIT_VIDEO_MODELS = [
-  'kling-v3.0-omni-edit',
-  'kling-v3.0-omni-pro-edit',
   'omni-flash-1-2-edit',
   'seedance-2.5-edit',
   // Muse Video 2 Edit and Continue: the output length is chosen (`sourceClip`),
@@ -2518,7 +2494,7 @@ export const estimateGenerationCost: Operation<{
 }> = {
   id: 'slates_estimate_generation_cost',
   description:
-    'Quote credits before generating. For saved Shots, boards and scenes use slates_get_board_quote. Pass a model id and settings or an exact cost key (required for non-Kling edits, lip sync and motion transfer). Show the total and wait for approval. Returns the model card and requires_confirm above the threshold.',
+    'Quote credits before generating. For saved Shots, boards and scenes use slates_get_board_quote. Pass a model id and settings or an exact cost key (required for video edits). Show the total and wait for approval. Returns the model card and requires_confirm above the threshold.',
   input: z.object({
     model: z.string().describe('Generation model id (e.g. "seedance-2") or exact cost key (e.g. "seedance-2-1080p-8s").'),
     prompt: z.string().optional().describe('Check prompt length before quoting.'),
@@ -2547,8 +2523,8 @@ export const estimateGenerationCost: Operation<{
     resolution: z.enum(IMAGE_RESOLUTIONS).optional().describe('Image only. Omit for the model default; pass the same value to generation.'),
     quality: z.enum(GPT_QUALITY_TIERS).optional().describe(`GPT Image tier; default ${DEFAULT_GPT_QUALITY}.`),
     aspectRatio: z.string().optional().describe('GPT Image: the frame shape changes the price; pass the generation\'s value.'),
-    sound: z.boolean().optional().describe('Kling 3.0: a silent take prices differently from one with sound. Omitted means sound on, as generation bills it; pass false to price a silent take. Kling 4K keys include audio.'),
-    seedanceDraft: z.boolean().optional().describe('Create a finishable Seedance 2.5 preview at 480p.'),
+    sound: z.boolean().optional().describe('Pass false for a silent take on models that allow turning audio off (same price).'),
+    seedanceDraft: z.boolean().optional().describe('Create a finishable 480p preview on Seedance 2.5 or Kling 4.5 Preview.'),
     batch: z.boolean().optional().describe(BATCH_DESCRIBE),
     seedanceFace: z.boolean().optional().describe('Seedance Face row, for an AI character\'s face.'),
     seedanceRealFace: z.boolean().optional().describe('Seedance with a consented real person (premium key).'),
@@ -2567,7 +2543,7 @@ export const estimateGenerationCost: Operation<{
     // retired Nano Banana 2 at 1K) would otherwise answer an agent that meant Nano Banana 2.1.
     const retired = retiredModelOfKey(input.model)
     if (retired) {
-      throw new Error(`${retired} was retired and ${RETIRED_MODELS[retired]} replaced it. Quote ${RETIRED_MODELS[retired]} with the same parameters.`)
+      throw new Error(`${retired} was retired and ${RETIRED_MODELS[retired]} replaced it. Quote ${RETIRED_MODELS[retired]} with its supported resolutions and reference options.`)
     }
     if (input.seedanceDraft) {
       input.videoResolution = draftResolution(video?.model, input.videoResolution ?? video?.videoResolution)
@@ -2668,13 +2644,13 @@ export const estimateGenerationCost: Operation<{
         key = audioCostKey({ model: m, durationSeconds: input.duration })
       }
     }
-    // 2b) Kling O3 edit base id + duration (ceiled source-clip length)
-    if (!key && (input.model === 'kling-v3.0-omni-edit' || input.model === 'kling-v3.0-omni-pro-edit')) {
+    // 2b) Fixed-duration video-edit base ids (Omni Flash 1.2 Edit, Seedance 2.5 Edit)
+    if (!key && (input.model === 'omni-flash-1-2-edit' || input.model === 'seedance-2.5-edit')) {
       if (!input.duration) {
         return ok({
           requires_clarification: true,
           missing: ['duration'],
-          message: 'Kling O3 edit bills per second of output (≈ the source clip length, rounded up) — pass duration.',
+          message: `${input.model} bills per second of source clip length — pass duration.`,
         })
       }
       const clip = editClipBounds(input.model)
@@ -2685,7 +2661,16 @@ export const estimateGenerationCost: Operation<{
           message: `${input.model} edits clips of ${clip.min}-${clip.max} seconds; ${input.duration}s is outside that, and slates_edit_video refuses it. Trim the source or pick another edit engine.`,
         })
       }
-      key = klingEditCostKey(input.model, input.duration)
+      const resErr = checkVideoResolution(input.model, input.videoResolution)
+      if (resErr) return ok({ requires_clarification: true, missing: ['videoResolution'], message: resErr })
+      key =
+        input.model === 'seedance-2.5-edit'
+          ? seedanceEditCostKey({
+              duration: input.duration,
+              videoResolution: (input.videoResolution ?? defaultVideoResolutionFor('seedance-2.5-edit')) as VideoResolution,
+              seedanceFace: input.seedanceFace === true,
+            })
+          : omniFlashEditCostKey(input.duration, (input.videoResolution ?? defaultVideoResolutionFor('omni-flash-1-2-edit')) as VideoResolution)
     }
     // 3) video base id (or cost-key spelling) → the same forgiving resolver
     //    the generate op uses, so the two can never disagree about a model.
@@ -2731,35 +2716,6 @@ export const estimateGenerationCost: Operation<{
           videoReferenceSecondsEach: referenceVideoClips(input), audioRefSeconds: input.audioRefSeconds,
           batch: input.batch || resolved.batch,
         })
-      }
-    }
-
-    // 3b) 5s-block tool keys (motion transfer & lip-sync): accept both dynamic
-    //     block keys (`kling-mc-std-10s`) and base stem + duration (`kling-mc-std`, 10).
-    //     Query the cloud's dynamic costKey endpoint first; fall back to scaling the
-    //     registry's 5s block row when a static price list does not synthesize rows.
-    if (!key && !input.seedanceDraft) {
-      const toolKeyMatch = /^(kling-lip-sync-(?:video|avatar|avatar-pro)|kling-mc-(?:std|pro))(?:-(?:(\d+)s))?$/.exec(input.model)
-      if (toolKeyMatch) {
-        const stem = toolKeyMatch[1]
-        const secs = toolKeyMatch[2] ? Number(toolKeyMatch[2]) : input.duration
-        if (!secs) {
-          return ok({
-            requires_clarification: true,
-            missing: ['duration'],
-            message: `${stem} bills per 5-second block of the driving clip — pass duration in seconds (or a block key like ${stem}-10s).`,
-          })
-        }
-        const blocks = Math.max(1, toolBlocks(secs))
-        key = toolBlockKey(stem, blocks)
-        await loadDynamicPrice(ctx, byKey, key, byListKey)
-        if (!byKey.has(key)) {
-          const oneBlockKey = toolBlockKey(stem, 1)
-          const oneBlock = byKey.get(oneBlockKey)
-          if (oneBlock != null) byKey.set(key, oneBlock * blocks)
-          const oneBlockList = byListKey.get(oneBlockKey)
-          if (oneBlockList != null) byListKey.set(key, oneBlockList * blocks)
-        }
       }
     }
 
@@ -4616,6 +4572,10 @@ async function desktopModelId<M extends string | null | undefined>(
     await desktop.requireCapability('happywan', feature)
     return { model, note: '' }
   }
+  if (model === 'kling-v4.5') {
+    await desktop.requireCapability('kling-4-5', feature)
+    return { model, note: '' }
+  }
   if (model && MUSE_VIDEO_2_SEATS.has(model)) {
     await desktop.requireCapability('muse-video-2', feature)
     return { model, note: '' }
@@ -5962,25 +5922,8 @@ function videoPriceChanged(
   }
 }
 
-// Model → registry cost-key. Each provider's keys ship with their own
-// shape (verified against /api/agent/models):
-//   Kling: kling-v3-{standard|pro|omni}-{N}s — note the user-facing
-//     model id `kling-v3.0-std` maps to registry key `kling-v3-standard`.
-//   Seedance: seedance-2-{res}-{N}s (BytePlus ModelArk, sole provider). The
-//     cost key encodes resolution (480p/720p/1080p/4k) — price scales with
-//     resolution, so the key MUST carry it or the pre-flight quote is wrong.
-const KLING_TIER_MAP: Record<string, string> = {
-  'kling-v3.0-std': 'kling-v3-standard',
-  'kling-v3.0-pro': 'kling-v3-pro',
-  'kling-v3.0-omni': 'kling-v3-omni',
-  // Missing until 2026-07-05 — the fallthrough quoted a nonexistent
-  // 'kling-v3.0-omni-pro-…' key for O3 Pro (caught by the consistency check
-  // the day omni-pro was added to its coverage).
-  'kling-v3.0-omni-pro': 'kling-v3-omni-pro',
-}
-
 // Exported for scripts/pricing-consistency-check.mjs (slates-api repo), which
-// asserts this builder byte-matches the desktop's klingCreditKey/seedanceCreditKey.
+// asserts this builder byte-matches the desktop's video credit key builders.
 export function videoCostKey(input: {
   model: VideoModel
   duration: number
@@ -6042,30 +5985,12 @@ export function videoCostKey(input: {
     }
     return `${input.model}${face}-${res}-${input.duration}s`
   }
-  if (input.model.startsWith('kling-v3.0')) {
-    // Mirrors klingCreditKey() in slate/src/shared/pricing.ts. Kling native 4K
-    // bills flat-rate keys: std/pro/omni all get a `-4k` tier key, and omni-pro
-    // shares kling-v3-omni-4k (the o3/4k endpoint has one flat rate, audio
-    // included). At 1080p AUDIO IS A KEY DIMENSION (credits = COGS × markup,
-    // locked 2026-07-05): sound → `-audio` variant. An OMITTED sound is ON: the
-    // desktop agent route sends `sound ?? true` and bills the audio key, so a
-    // quote that read omitted as silent under-quoted every default Kling take
-    // (21 credits quoted, 32 billed at std 5s; found 2026-10-02).
-    const tier = KLING_TIER_MAP[input.model] ?? input.model
-    if (input.videoResolution === '4k') {
-      const tier4k = tier === 'kling-v3-omni-pro' ? 'kling-v3-omni' : tier
-      return `${tier4k}-4k-${input.duration}s`
-    }
-    return `${tier}-${input.duration}s${input.sound !== false ? '-audio' : ''}`
-  }
-  if (input.model === 'kling-v4.0') {
-    // Mirrors kling4CreditKey() in slate/src/shared/pricing.ts. Output seconds
-    // at the chosen resolution, flat: sound is always on and multi-shot does
-    // not move the price (a multi-shot take bills the sum of its shots, which
-    // is the duration the desktop quotes). Never `kling-v3-…`: a v4 key must
-    // not resolve to a 3.0 row.
+  if (input.model === 'kling-v4.5') {
+    // Mirrors kling45CreditKey() in slate/src/shared/pricing.ts. Output seconds
+    // at 480p (Draft Mode) or 1080p (Direct or Draft-to-Video Finish); sound is
+    // always included.
     const res = input.videoResolution ?? defaultVideoResolutionFor(input.model)
-    return `kling-v4-${res}-${input.duration}s`
+    return `kling-v4.5-${res}-${input.duration}s`
   }
   if (input.model === 'omni-flash-1-2') {
     // Mirrors omniFlashCreditKey() in slate/src/shared/pricing.ts. Omni Flash
@@ -6105,18 +6030,6 @@ export function videoCostKey(input: {
     return `magi-2-${input.batch ? 'batch-' : ''}1080p-${input.duration}s`
   }
   throw new Error(`Unknown video model: ${input.model}`)
-}
-
-// Kling O3 video-to-video edit cost key — mirrors klingEditCreditKey() in
-// slate/src/shared/pricing.ts (must byte-match; checked by the slates-api
-// pricing-consistency script). Duration is the CEILED source-clip length —
-// billing is per second of output ≈ source length, always rounded up.
-export function klingEditCostKey(
-  model: 'kling-v3.0-omni-edit' | 'kling-v3.0-omni-pro-edit',
-  duration: number
-): string {
-  const tier = model === 'kling-v3.0-omni-pro-edit' ? 'kling-v3-omni-pro-edit' : 'kling-v3-omni-edit'
-  return `${tier}-${duration}s`
 }
 
 // Omni Flash video-edit cost key — mirrors omniFlashCreditKey() in
@@ -6314,7 +6227,7 @@ function resolveVideoModel(raw: string): {
   }
   const muse = parseMuseVideo2CostKey(s)
   if (muse?.family === 'v2v') return { model: 'muse-video-2', billedSeconds: muse.seconds }
-  const out: ReturnType<typeof resolveVideoModel> = { model: 'kling-v3.0-std' }
+  const out: ReturnType<typeof resolveVideoModel> = { model: 'seedance-2.5' }
   const dur = /-(\d+)s\b/.exec(s)
   if (dur) {
     out!.duration = parseInt(dur[1], 10)
@@ -6366,14 +6279,6 @@ function resolveVideoModel(raw: string): {
     return withRefTotal(out!)
   }
   const aliases: Record<string, VideoModel> = {
-    'kling-v3-standard': 'kling-v3.0-std',
-    'kling-v3-std': 'kling-v3.0-std',
-    'kling-v3.0-standard': 'kling-v3.0-std',
-    'kling-v3': 'kling-v3.0-std',
-    'kling-v3-pro': 'kling-v3.0-pro',
-    'kling-v3-omni': 'kling-v3.0-omni',
-    // No Omni Pro spelling here: Omni Pro is not a seat on this surface, and
-    // aliasing it to Omni ran a cheaper model after a Pro quote.
     'seedance-2.0': 'seedance-2',
     'seedance-2-0': 'seedance-2',
     // ⚠️ The 2.5 spellings must resolve to 2.5, and the BARE `seedance` keeps
@@ -6415,13 +6320,15 @@ function resolveVideoModel(raw: string): {
     'meta-muse': 'muse-video-2',
     'meta-muse-video': 'muse-video-2',
     'meta-muse-video-2': 'muse-video-2',
-    // Kling 4.0 spellings. The bare `kling` and `kling-v3` keep meaning 3.0,
-    // the default Kling.
-    'kling-v4': 'kling-v4.0',
-    'kling-v4-0': 'kling-v4.0',
-    'kling-4': 'kling-v4.0',
-    'kling-4.0': 'kling-v4.0',
-    'kling4': 'kling-v4.0',
+    // Kling 4.5 Preview spellings (replaces retired Kling 3.0 & 4.0).
+    kling: 'kling-v4.5',
+    'kling-4.5': 'kling-v4.5',
+    'kling-v4-5': 'kling-v4.5',
+    'kling-4-5': 'kling-v4.5',
+    kling45: 'kling-v4.5',
+    'kling4.5': 'kling-v4.5',
+    'kling-v4.5-preview': 'kling-v4.5',
+    'kling-4.5-preview': 'kling-v4.5',
     // The MAX and TURBO spellings must come out as themselves. Bare `minimax`,
     // `h3` and `hailuo-3` all mean the BASE row — it holds the full ladder and
     // the references, and it is cheaper than Max at the tier they share.
@@ -6534,8 +6441,9 @@ const VIDEO_MODEL_GUIDES = [
 ].join(' / ')
 
 function draftResolution(model: string | undefined, resolution?: string): '480p' {
-  if (model !== 'seedance-2.5' || (resolution != null && resolution !== '480p')) {
-    throw new Error('Draft previews require Seedance 2.5 at 480p.')
+  if (!model || !supportsFinishableDraft(model) || (resolution != null && resolution !== '480p')) {
+    const seats = VIDEO_MODELS.filter(supportsFinishableDraft).join(' or ')
+    throw new Error(`Draft previews require ${seats} at 480p.`)
   }
   return '480p'
 }
@@ -6605,7 +6513,7 @@ export const generateVideo: Operation<{
     // 2.5 gained 1080p, which is exactly the failure mode generating it fixes.
     model: z.string().describe(
       `One of: ${VIDEO_MODELS.join(' | ')}. Pass the BASE id — duration and videoResolution are separate ` +
-        `params (registry cost keys like "kling-v3-standard-8s" auto-resolve). All are VIDEO-only.\n` +
+        `params (registry cost keys like "kling-v4.5-1080p-5s" auto-resolve). All are VIDEO-only.\n` +
         // GENERATED from MODEL_FACTS. The paragraph that stood here restated it by
         // hand and had already drifted a phrase at a time.
         `${describeRouting('video', 'generate')}\n` +
@@ -6664,10 +6572,10 @@ export const generateVideo: Operation<{
     audioReferenceSpokenText: z.array(z.string()).optional().describe(
       'The exact words in each reference clip — same order and length as audioReferenceAssetIds, "" for a clip with no speech. The model RE-TRANSCRIBES a take rather than using it verbatim, so audio decides voice/accent/timing and only this decides the WORDS. Omit it and the words are a guess.'
     ),
-    sound: z.boolean().optional().describe(`Sound on by default. Pass false for a silent take on ${VIDEO_MODELS.filter(id => getModelCapability(id)?.soundCanBeDisabled).join(', ')}. Kling 3.0 bills audio separately.`),
-    audioLanguage: z.enum(['EN', 'ZH', 'JA', 'KO', 'ES']).optional().describe('Any Kling 3.0 model with sound on — language for dialogue.'),
-    generateMusic: z.boolean().optional().describe('Any Kling 3.0 model with sound on — auto-generate background music.'),
-    seedanceDraft: z.boolean().optional().describe('Create a finishable Seedance 2.5 preview at 480p.'),
+    sound: z.boolean().optional().describe(`Sound on by default. Pass false for a silent take on ${VIDEO_MODELS.filter(id => getModelCapability(id)?.soundCanBeDisabled).join(', ')}.`),
+    audioLanguage: z.enum(['EN', 'ZH', 'JA', 'KO', 'ES']).optional().describe('Legacy optional dialogue-language hint.'),
+    generateMusic: z.boolean().optional().describe('Legacy optional background-music flag.'),
+    seedanceDraft: z.boolean().optional().describe('Create a finishable 480p draft preview on Seedance 2.5 or Kling 4.5 Preview.'),
     batch: z.boolean().optional().describe(BATCH_DESCRIBE),
     seedanceFace: z.boolean().optional().describe('Seedance only: a reference shows an AI character\'s face. Without it, faces are blocked; the estimate prices it. A real person fails here with [REAL_FACE_DETECTED]; see seedanceRealFace.'),
     seedanceRealFace: z.boolean().optional().describe('Seedance ONLY: a reference shows a REAL person. The real-person tier, priced above Face: estimate it with the flag set first. REQUIRES realFaceConsent=true.'),
@@ -6692,11 +6600,11 @@ export const generateVideo: Operation<{
     if (!resolved) {
       const retired = retiredModelOfKey(input.model)
       if (retired) {
-        throw new Error(`${retired} was retired and ${RETIRED_MODELS[retired]} replaced it. Use ${RETIRED_MODELS[retired]} with the same parameters.`)
+        throw new Error(`${retired} was retired and ${RETIRED_MODELS[retired]} replaced it. Use ${RETIRED_MODELS[retired]} (check its supported resolutions and reference options with slates_estimate_generation_cost).`)
       }
       throw new Error(
         `Unknown video model "${input.model}". Valid model ids: ${VIDEO_MODELS.join(' | ')}. ` +
-          `Registry entries like "kling-v3-standard-8s" or "seedance-2-1080p-8s" are COST keys, not model ids — ` +
+          `Registry entries like "kling-v4.5-1080p-5s" or "seedance-2-1080p-8s" are COST keys, not model ids — ` +
           `pass the base id and set duration / videoResolution as separate params.`
       )
     }
@@ -6709,7 +6617,7 @@ export const generateVideo: Operation<{
     }
     input.model = resolved.model
     if (input.seedanceDraft || (input.model === 'seedance-2.5' && (input.videoResolution ?? resolved.videoResolution) === '4k')) {
-      await ctx.desktop().requireCapability('seedance-drafts', 'Seedance 2.5 drafts and 4K output')
+      await ctx.desktop().requireCapability('seedance-drafts', 'draft previews and 4K output')
     }
     if (input.seedanceDraft) input.videoResolution = draftResolution(input.model, input.videoResolution ?? resolved.videoResolution)
     input.batch ||= resolved.batch
@@ -6737,7 +6645,7 @@ export const generateVideo: Operation<{
     // not reasonable for video given the cost.
     // Non-blocking prompt hygiene, computed once. Reported on the gates that
     // fire BEFORE any spend, where a rewrite is still free.
-    const promptError = videoPromptError(input.model, input.prompt, !!input.firstFrameAssetId)
+    const promptError = videoPromptError(input.model, input.prompt, !!input.firstFrameAssetId, false, !!input.lastFrameAssetId)
     if (promptError) return ok({ requires_clarification: true, missing: ['prompt'], message: promptError })
     input.prompt ??= ''
     const needsRatio = aspectRatioApplies(input.model, {
@@ -6894,13 +6802,11 @@ export const generateVideo: Operation<{
     })
     if (framesErr) return ok({ requires_clarification: true, missing: [], message: framesErr })
 
-    // Kling 4.0's SHAPE constraint: FRAMES, NEVER REFERENCES. Only fal's
-    // `kling/v4/image-to-video` (start frame plus an optional end frame) and
-    // `kling/v4/text-to-video` are sold; its reference-to-video is not, so a
-    // reference id has no transport and is refused rather than dropped. An end
-    // frame needs the start frame: text-to-video has
-    // no frame slot at all.
-    if (input.model === 'kling-v4.0') {
+    // Kling 4.5 Preview's SHAPE constraint: FRAMES, NEVER REFERENCES. Only fal's
+    // `kling/v4.5-preview/{text-to-video,image-to-video,draft-to-video}` exist in
+    // preview; there is no reference-to-video endpoint, so references are refused
+    // rather than dropped. End frame alone IS allowed (start, end, or both).
+    if (input.model === 'kling-v4.5') {
       const refs =
         (input.ingredientAssetIds?.length ?? 0) +
         (input.characterAssetIds?.length ?? 0) +
@@ -6910,14 +6816,12 @@ export const generateVideo: Operation<{
         (input.audioReferenceAssetIds?.length ?? 0) +
         (input.videoReferenceAssetId ? 1 : 0) +
         (input.audioReferenceAssetId ? 1 : 0)
-      const shapeError =
-        refs > 0
-          ? 'kling-v4.0 takes a prompt and up to two frames (start and/or end); it reads no reference images, video or audio. Drop them, or switch to kling-v3.0-omni, which reads reference images.'
-          : input.lastFrameAssetId && !input.firstFrameAssetId
-            ? 'kling-v4.0 needs a start frame (firstFrameAssetId) with a last frame.'
-            : null
-      if (shapeError) {
-        return ok({ requires_clarification: true, missing: [], message: shapeError })
+      if (refs > 0) {
+        return ok({
+          requires_clarification: true,
+          missing: [],
+          message: 'kling-v4.5 takes a prompt and up to two boundary frames (start, end, or both); it reads no separate reference images, video or audio in preview. Drop them, or switch to seedance-2.5 or happywan, which read references.',
+        })
       }
     }
 
@@ -7033,6 +6937,9 @@ export const generateVideo: Operation<{
     }
     if (input.model === 'muse-video-2') {
       await ctx.desktop().requireCapability('muse-video-2', 'Muse Video 2 video generation')
+    }
+    if (input.model === 'kling-v4.5') {
+      await ctx.desktop().requireCapability('kling-4-5', 'Kling 4.5 Preview video generation')
     }
 
     // Resolve every asset reference (UUID or badge code) against the
@@ -7396,7 +7303,7 @@ export const generateVideo: Operation<{
           draftCredits = candidate
           draftHint =
             `Draft hint: a 480p draft costs ${fmtCredits(candidate)} vs ${fmtCredits(totalCents)} at ${input.videoResolution} (no blocking/motion ref locks motion yet)` +
-            (input.model === 'seedance-2.5'
+            (supportsFinishableDraft(input.model)
               ? ' — test motion on a draft (seedanceDraft=true) and finish keepers with slates_finish_draft.'
               : '.')
         }
@@ -8013,62 +7920,12 @@ export const generateAudio: Operation<{
   },
 }
 
-// ── The Kling tools' quote (lip-sync, motion transfer) ─────────
-
-/** A project asset's recorded length in seconds, or null when its row has none. */
-async function recordedSeconds(desktop: SlatesDesktopClient, projectId: string, assetId: string): Promise<number | null> {
-  const { assets } = await desktop.get<{ assets: Array<{ id?: string; duration?: number | null }> }>('/agent/assets', { projectId })
-  const row = (assets ?? []).find((a) => String(a.id).toLowerCase() === assetId.toLowerCase())
-  const seconds = Number(row?.duration)
-  return Number.isFinite(seconds) && seconds > 0 ? seconds : null
-}
-
-/**
- * Whole blocks of the media the output follows, priced as the server bills
- * them: `${stem}-${blocks × 5}s` measured from that media (slates-api
- * `tool-keys.ts`), plus one flat block for a voice step. An unknown length
- * quotes one block, the floor. A flat one-block quote approved a 30s Motion
- * Control Pro at 42 credits that billed 252.
- */
-async function quoteToolBlocks(
-  ctx: OperationContext,
-  stem: string,
-  seconds: number | null,
-  voiceStep: boolean
-): Promise<{ costKey: string; totalCents: number; listTotal: number; blocks: number }> {
-  const blocks = Math.max(1, toolBlocks(seconds ?? 0))
-  const costKey = toolBlockKey(stem, blocks)
-  const row = async (key: string) => {
-    const found = (await ctx.cloud().get<ModelRegistryResponse>(`/api/agent/models?costKey=${encodeURIComponent(key)}`)).models.find((m) => m.model === key)
-    if (!found) throw new Error(`Model variant not in registry: ${key}`)
-    return found
-  }
-  const rows = [await row(costKey), ...(voiceStep ? [await row(toolBlockKey(stem, 1))] : [])]
-  // `totalCents` is what the account is debited; `listTotal` is the same quote in the desktop's unit, which the
-  // run's ceiling (`maxCredits`) is held in. They differ only on a tier the registry prices below list.
-  const sum = (price: (m: (typeof rows)[number]) => number) => rows.reduce((total, m) => total + price(m), 0)
-  return { costKey, totalCents: sum(creditCost), listTotal: sum(listCredits), blocks }
-}
-
-/** `approvedCredits` on the two tools: the figure a reply named as `approvedCredits`, once the user approved it. */
-const TOOL_APPROVED_CREDITS = z.number().int().positive().optional().describe('With confirm=true: the approvedCredits a reply named (its quote, or a quote_exceeded price), once the user has approved it. The desktop measures the media before it runs and runs nothing above it; a call that now quotes higher runs nothing and asks again.')
-
 /**
  * The credits approved for a call, as it is priced: the host's decision where it has one, else the input's.
  * `approvedSpend` reads the same figure again at the send.
  */
 const requestedCredits = (ctx: OperationContext, input: { approvedCredits?: number }): number | undefined =>
   ctx.spend ? ctx.spend.approvedCredits : input.approvedCredits
-
-/**
- * A tool run whose length the op could not read is quoted at one block and measured by the desktop as it runs, and
- * only a desktop with 'lip-sync-quote' does that: its lip-sync and motion-transfer routes hold a run to the
- * `maxCredits` it is sent (`holdTool`, released with that token). Desktop 1.6.12 and older ignore the ceiling and
- * bill every 5s block of the media against a one-block approval, so there the run is refused before any spend.
- */
-async function requireToolHold(ctx: OperationContext, seconds: number | null, feature: string): Promise<void> {
-  if (seconds == null) await ctx.desktop().requireCapability('lip-sync-quote', feature)
-}
 
 /**
  * What a confirm asks the user to approve, in the desktop's unit: the quote, or a higher figure the call already
@@ -8112,328 +7969,7 @@ function toolPriceChanged(tool: string, held: number, exceeded: { credits: numbe
   })
 }
 
-/** What a tool run reports it charged. With no measured length the quote was one block, a floor: the charge is unknown, never the floor. */
-function toolCharge(seconds: number | null, totalCents: number) {
-  return seconds == null
-    ? { cost_cents: null, cost_credits: null, minimum_credits: totalCents, quote_is_floor: true }
-    : { cost_cents: totalCents, cost_credits: totalCents }
-}
-
-// ── Generate lip-sync ───────────────────────────────────────────
-
-export const generateLipSync: Operation<{
-  projectId: string
-  sourceAssetId: string
-  sourceType: 'image' | 'video'
-  audioMethod: 'tts' | 'upload'
-  ttsText?: string
-  ttsVoice?: string
-  ttsLanguage?: 'EN' | 'ZH' | 'JA' | 'KO' | 'ES'
-  ttsSpeed?: number
-  audioFilePath?: string
-  avatarModel?: 'avatar-standard' | 'avatar-pro'
-  background?: boolean
-  confirm?: boolean
-  approvedCredits?: number
-}> = {
-  id: 'slates_generate_lip_sync',
-  billable: true,
-  description:
-    'Lip-sync a still image (avatar) or a video clip to audio. Kling only: this tool wraps Kling\'s dedicated lip-sync endpoints and nothing else: sourceType=video re-syncs a clip, sourceType=image animates a still avatar (avatar-standard, or avatar-pro for the premium seat). Quote each with slates_estimate_generation_cost rather than from memory. Audio from TTS (ttsText + ttsVoice) or an uploaded file. Billed per 5s of the output (the clip, or on a still the voice track). For a Seedance version there is no engine switch here: run a normal slates_generate_video on seedance-2 with the clip attached as a video reference and the dialogue written into the prompt; that is the same call, with the prompt visible and editable. The craft is slates-prompting-lip-sync; the confirm response shows the exact cost before anything is charged. projectId is required. ' +
-    confirmGateSentence('a length it cannot read'),
-  input: z.object({
-    projectId: z.string().uuid().describe('Slates project the source asset lives in. The new lip-synced video lands here.'),
-    sourceAssetId: z.string().uuid().describe('Asset id of the still image (avatar flow) or video clip (lip-sync flow). Must already exist in the project — use slates_upload_reference_image or slates_generate_image / slates_generate_video first if needed. ' + ASSET_UUID_ONLY),
-    sourceType: z.enum(['image', 'video']).describe('"image" = animate a still portrait (avatar). "video" = re-sync an existing talking-head clip. Determines pricing — be deliberate.'),
-    audioMethod: z.enum(['tts', 'upload']).describe('"tts" = generate speech from ttsText. "upload" = use the file at audioFilePath (absolute path on the user\'s machine).'),
-    ttsText: z.string().min(1).max(2000).optional().describe('Required when audioMethod=tts. The exact words the avatar/clip will speak, up to 120 characters (longer is cut off); for a longer line upload audio or make it with slates_generate_audio.'),
-    ttsVoice: z.string().optional().describe('Voice id (e.g. "oversea_male1"). See slates-prompting-lip-sync skill for the voice catalog.'),
-    ttsLanguage: z.enum(['EN', 'ZH', 'JA', 'KO', 'ES']).optional().describe('TTS language. Default EN.'),
-    ttsSpeed: z.number().min(0.5).max(2).optional().describe('TTS speech rate. Default 1.0. Range 0.5-2.0.'),
-    audioFilePath: localFile('audioFilePath', MEDIA_EXTENSIONS.audio).optional().describe('Required when audioMethod=upload. Absolute path to the audio file on the user\'s machine (mp3, wav, m4a).'),
-    avatarModel: z.enum(['avatar-standard', 'avatar-pro']).optional().describe('Image-source only. avatar-standard for general use; avatar-pro for sharper face fidelity. Price each with slates_estimate_generation_cost.'),
-    background: z.boolean().optional().describe(BACKGROUND_DESCRIBE),
-    confirm: z.boolean().optional().describe(CONFIRM_PARAM),
-    approvedCredits: TOOL_APPROVED_CREDITS,
-  }),
-  async run(input, ctx) {
-    if (input.audioMethod === 'tts' && !input.ttsText) {
-      return ok({
-        requires_clarification: true,
-        missing: ['ttsText'],
-        message: 'audioMethod=tts requires ttsText. Pass the exact words the avatar/clip will speak.',
-      })
-    }
-    if (input.audioMethod === 'upload' && !input.audioFilePath) {
-      return ok({
-        requires_clarification: true,
-        missing: ['audioFilePath'],
-        message: 'audioMethod=upload requires audioFilePath. Pass an absolute path to the audio file on the user\'s machine.',
-      })
-    }
-
-    const stem = input.sourceType === 'video'
-      ? 'kling-lip-sync-video'
-      : input.avatarModel === 'avatar-pro' ? 'kling-lip-sync-avatar-pro' : 'kling-lip-sync-avatar'
-    requireGuideRead(ctx, stem)
-    // Billed per 5s block of the output: the clip's length on a video source;
-    // on a still, the voice track's — typed words at the desktop's reading pace
-    // (`lipSyncEstimate`, 13 characters a second, so this quote is the Generate
-    // button's), an uploaded file measured by the desktop off disk. Typed
-    // words on a still are two billed calls: the voice step adds one flat block.
-    const uploadOnStill = input.sourceType === 'image' && input.audioMethod === 'upload'
-    // An uploaded track is measured by the desktop, and one that cannot measure it cannot hold the run either.
-    if (uploadOnStill) await ctx.desktop().requireCapability('lip-sync-quote', 'pricing a lip-sync on uploaded audio before it runs')
-    const seconds = input.sourceType === 'video'
-      ? await recordedSeconds(ctx.desktop(), input.projectId, input.sourceAssetId)
-      : input.audioMethod === 'tts'
-        ? (input.ttsText ?? '').trim().length / (13 * (input.ttsSpeed ?? 1))
-        : (await ctx.desktop().post<{ seconds: number | null }>('/agent/generation/lip-sync-quote', {
-            request: {
-              projectId: input.projectId, sourceAssetId: input.sourceAssetId, audioMethod: input.audioMethod,
-              audioFilePath: input.audioFilePath, avatarModel: input.avatarModel,
-            },
-          })).seconds
-    // The desktop could not read the file's length, so there is no price to confirm: one block would
-    // be a guess, and the run bills every 5s of the audio.
-    if (uploadOnStill && seconds == null) {
-      return ok({
-        requires_clarification: true,
-        missing: ['audioFilePath'],
-        message:
-          `Nothing ran. Slates could not read the length of ${input.audioFilePath}, and a lip-sync on a still is billed per 5s of its audio, so it cannot be priced. ` +
-          'Check the path and that the file plays (mp3, wav or m4a), then call again.',
-      })
-    }
-    await requireToolHold(ctx, seconds, 'holding a lip-sync on a clip with no recorded length to the price approved')
-    const voiceStep = input.sourceType === 'image' && input.audioMethod === 'tts'
-    const { costKey, totalCents, listTotal, blocks } = await quoteToolBlocks(ctx, stem, seconds, voiceStep)
-    const length = `${blocks * TOOL_BLOCK_SECONDS}s${voiceStep ? ' + voice' : ''}`
-    const ceiling = toolCeiling(listTotal, requestedCredits(ctx, input))
-
-    // Cost confirm gate. Lip-sync is mechanical — the model re-syncs the
-    // user-chosen source to the user-chosen audio. The agent doesn't
-    // write a prompt that depends on what the source looks like, so we
-    // skip the inline preview and just announce the source code in text.
-    // An unknown length quotes one block, a floor, so it always asks, and so does a ceiling above the quote.
-    if ((totalCents > CONFIRM_CREDITS || seconds == null || ceiling.raised) && !input.confirm) {
-      const sourceRef = await lookupAssetRef(ctx.desktop(), input.sourceAssetId)
-      const audioPreview = input.audioMethod === 'tts'
-        ? `Audio: TTS — "${(input.ttsText ?? '').slice(0, 120)}"`
-        : `Audio: ${input.audioFilePath}`
-      return ok({
-        requires_confirm: true,
-        variant: costKey,
-        estimated_cents: totalCents,
-        estimated_credits: totalCents,
-        approvedCredits: ceiling.credits,
-        ...(seconds == null ? { quote_is_floor: true } : {}),
-        source_ref: sourceRef,
-        message:
-          (seconds == null
-            ? `Cost: at least ${fmtCredits(totalCents)}, one 5s block (${costKey}). The source clip has no recorded length: Slates measures it before it runs and runs nothing above the credits approved, answering with the measured price instead. `
-            : `Cost: ${fmtCredits(totalCents)} for ${length} lip-sync (${costKey}). `) +
-          ceiling.sentence +
-          `Source: ${sourceRef}. ${audioPreview}. ` +
-          `Re-call with confirm=true after the user explicitly OKs the spend. ` +
-          `When discussing with the user, refer to the source by its code (matches the gallery badge).`,
-      })
-    }
-
-    const desktop = ctx.desktop()
-    if (input.background) {
-      await desktop.requireCapability('background-generation', 'background generation')
-    }
-    // Held to the credits approved, else the quote: the desktop measures the media first and runs nothing above
-    // it, so a one-block floor cannot bill eighteen. A quote now above the approval runs nothing and asks again.
-    const approved = approvedSpend(ctx, input)
-    if (approved.approvedCredits != null && listTotal > approved.approvedCredits) return toolPriceChanged('lip-sync', approved.approvedCredits, { credits: listTotal, costKey })
-    const held = approved.approvedCredits ?? listTotal
-    const result = await desktop.post<ToolRunAnswer>('/agent/generation/lip-sync', {
-      projectId: input.projectId,
-      sourceAssetId: input.sourceAssetId,
-      audioMethod: input.audioMethod,
-      ttsText: input.ttsText,
-      ttsVoice: input.ttsVoice,
-      ttsLanguage: input.ttsLanguage,
-      ttsSpeed: input.ttsSpeed,
-      audioFilePath: input.audioFilePath,
-      avatarModel: input.avatarModel,
-      // No estimatedCost: the desktop prices the media itself, in dollars.
-      // This op's figure is CREDITS, which a 1.5.8 desktop recorded as dollars.
-      ...heldBody(held, approved.quoteFingerprint),
-      background: input.background,
-    })
-    if (result.quoteExceeded) return toolPriceChanged('lip-sync', held, result.quoteExceeded)
-    if (!result.success) throw new Error(result.error ?? 'Lip-sync generation failed')
-    const charged = toolCharge(seconds, totalCents)
-    const chargedText = seconds == null
-      ? `at ${fmtCredits(totalCents)} per 5s of the audio (its length was not measured, so read the charge from the credit balance)`
-      : `for ${fmtCredits(totalCents)}`
-    if (result.background) {
-      const ids = result.generationIds ?? (result.generationId ? [result.generationId] : [])
-      return backgroundSubmitted(`${length} lip-sync (${costKey})`, ids, {
-        variant: costKey,
-        projectId: input.projectId,
-        sourceAssetId: input.sourceAssetId,
-        ...charged,
-      })
-    }
-
-    return {
-      text:
-        `Generated ${seconds == null ? 'a' : length} lip-sync (${costKey}) into project ${input.projectId} ` +
-        `${chargedText}. ` +
-        (input.audioMethod === 'tts'
-          ? `Spoken: "${(input.ttsText ?? '').slice(0, 60)}${(input.ttsText ?? '').length > 60 ? '...' : ''}"`
-          : `Audio: ${input.audioFilePath}`),
-      data: {
-        variant: costKey,
-        projectId: input.projectId,
-        sourceType: input.sourceType,
-        sourceAssetId: input.sourceAssetId,
-        ...charged,
-        asset: result.asset,
-        generationId: result.generationId,
-      },
-    }
-  },
-}
-
-// ── Generate motion transfer ────────────────────────────────────
-
-export const generateMotionTransfer: Operation<{
-  projectId: string
-  sourceVideoAssetId: string
-  targetImageAssetId: string
-  motionModel?: 'kling-mc-std' | 'kling-mc-pro'
-  characterOrientation?: 'video' | 'image'
-  prompt?: string
-  background?: boolean
-  confirm?: boolean
-  approvedCredits?: number
-}> = {
-  id: 'slates_generate_motion_transfer',
-  billable: true,
-  description:
-    'Transfer the motion from a reference video onto a target image character. KLING-ONLY — this tool wraps Kling Motion Control and nothing else: kling-mc-std or kling-mc-pro, structured skeleton/depth retargeting, billed per 5s of the driving clip. For a Seedance version there is no engine switch here: run a normal slates_generate_video on seedance-2 with the driving clip attached as a video reference and the motion described in the prompt ("the character from image 1 performs the exact motion from video 1"); that is the same call, with the prompt visible and editable. The craft is slates-prompting-motion-transfer; the confirm response shows the exact cost before anything is charged. projectId is REQUIRED — both assets must exist in the project. ' +
-    confirmGateSentence('a source length it cannot read'),
-  input: z.object({
-    projectId: z.string().uuid().describe('Slates project. Both source and target assets must live here.'),
-    sourceVideoAssetId: z.string().uuid().describe(`Asset id of the reference video — its motion will be retargeted onto the target image. Must already exist in the project. Up to ${MOTION_TRANSFER_MAX_SECONDS.video}s with characterOrientation video, ${MOTION_TRANSFER_MAX_SECONDS.image}s with image; billed per 5s block.` + ' ' + ASSET_UUID_ONLY),
-    targetImageAssetId: z.string().uuid().describe('Asset id of the target image (the character that will perform the motion). Must already exist in the project. ' + ASSET_UUID_ONLY),
-    motionModel: z.enum(['kling-mc-std', 'kling-mc-pro']).optional().describe('kling-mc-std general motion; kling-mc-pro cleaner anatomy — default. Quote both with slates_estimate_generation_cost.'),
-    characterOrientation: z.enum(['video', 'image']).optional().describe('"video" = use the source video\'s framing. "image" = use the target image\'s framing. Default video.'),
-    prompt: z.string().optional().describe('Optional refinement. Read slates-prompting-motion-transfer.'),
-    background: z.boolean().optional().describe(BACKGROUND_DESCRIBE),
-    confirm: z.boolean().optional().describe(CONFIRM_PARAM),
-    approvedCredits: TOOL_APPROVED_CREDITS,
-  }),
-  async run(input, ctx) {
-    const motionModel = input.motionModel ?? 'kling-mc-pro'
-    requireGuideRead(ctx, motionModel)
-    // Billed per 5s block of the driving clip, which the output follows, up to
-    // the orientation's maximum (the desktop's `motionTransferEstimate`).
-    const clipSeconds = await recordedSeconds(ctx.desktop(), input.projectId, input.sourceVideoAssetId)
-    const seconds = clipSeconds == null ? null : Math.min(clipSeconds, MOTION_TRANSFER_MAX_SECONDS[input.characterOrientation ?? 'video'])
-    await requireToolHold(ctx, seconds, 'holding a motion transfer on a clip with no recorded length to the price approved')
-    const { costKey, totalCents, listTotal, blocks } = await quoteToolBlocks(ctx, motionModel, seconds, false)
-    const ceiling = toolCeiling(listTotal, requestedCredits(ctx, input))
-
-    // Cost confirm gate. Motion transfer is mechanical — the model
-    // applies source motion to target image deterministically. We don't
-    // burn tokens previewing assets the user already chose; codes in the
-    // text are enough to keep the chat unambiguous. A clip with no recorded
-    // length quotes one block, a floor, so it always asks, and so does a ceiling above the quote.
-    if ((totalCents > CONFIRM_CREDITS || seconds == null || ceiling.raised) && !input.confirm) {
-      const desktop = ctx.desktop()
-      const [source, target] = await Promise.all([
-        lookupAssetRef(desktop, input.sourceVideoAssetId),
-        lookupAssetRef(desktop, input.targetImageAssetId),
-      ])
-      return ok({
-        requires_confirm: true,
-        variant: costKey,
-        estimated_cents: totalCents,
-        estimated_credits: totalCents,
-        approvedCredits: ceiling.credits,
-        ...(seconds == null ? { quote_is_floor: true } : {}),
-        source_ref: source,
-        target_ref: target,
-        message:
-          `Cost: ${fmtCredits(totalCents)}${seconds == null ? ' or more' : ''} for ${blocks * TOOL_BLOCK_SECONDS}s ${motionModel} (${costKey}). ` +
-          ceiling.sentence +
-          `Transferring motion from ${source} onto ${target}. ` +
-          // The saving is READ from the registry, never guessed: "~10 credits"
-          // was hand-typed and is a rate change away from being a lie.
-          `Re-call with confirm=true after the user explicitly OKs the spend${
-            motionModel === 'kling-mc-pro'
-              ? await (async () => {
-                  const std = await quoteToolBlocks(ctx, 'kling-mc-std', seconds, false)
-                  const saving = totalCents - std.totalCents
-                  return saving > 0 ? `, or pick kling-mc-std to save ${fmtCredits(saving)}` : ''
-                })()
-              : ''
-          }. ` +
-          `When discussing with the user, refer to the assets by those codes — they'll match the gallery badges.`,
-      })
-    }
-
-    const desktop = ctx.desktop()
-    if (input.background) {
-      await desktop.requireCapability('background-generation', 'background generation')
-    }
-    // Held to the credits approved, else the quote, as the lip-sync run is.
-    const approved = approvedSpend(ctx, input)
-    if (approved.approvedCredits != null && listTotal > approved.approvedCredits) return toolPriceChanged('motion transfer', approved.approvedCredits, { credits: listTotal, costKey })
-    const held = approved.approvedCredits ?? listTotal
-    const result = await desktop.post<ToolRunAnswer>('/agent/generation/motion-transfer', {
-      projectId: input.projectId,
-      sourceVideoAssetId: input.sourceVideoAssetId,
-      targetImageAssetId: input.targetImageAssetId,
-      motionModel,
-      characterOrientation: input.characterOrientation ?? 'video',
-      prompt: input.prompt,
-      // No estimatedCost: the desktop prices the media itself, in dollars.
-      // This op's figure is CREDITS, which a 1.5.8 desktop recorded as dollars.
-      ...heldBody(held, approved.quoteFingerprint),
-      background: input.background,
-    })
-    if (result.quoteExceeded) return toolPriceChanged('motion transfer', held, result.quoteExceeded)
-    if (!result.success) throw new Error(result.error ?? 'Motion transfer generation failed')
-    const charged = toolCharge(seconds, totalCents)
-    if (result.background) {
-      const ids = result.generationIds ?? (result.generationId ? [result.generationId] : [])
-      return backgroundSubmitted(`motion transfer (${motionModel})`, ids, {
-        variant: costKey,
-        motionModel,
-        projectId: input.projectId,
-        sourceVideoAssetId: input.sourceVideoAssetId,
-        targetImageAssetId: input.targetImageAssetId,
-        ...charged,
-      })
-    }
-
-    return {
-      text:
-        `Generated motion transfer (${motionModel}) into project ${input.projectId} ` +
-        (seconds == null ? `at ${fmtCredits(totalCents)} per 5s of the clip (its length was not measured, so read the charge from the credit balance).` : `for ${fmtCredits(totalCents)}.`) +
-        (input.prompt ? ` Prompt: "${input.prompt.slice(0, 60)}${input.prompt.length > 60 ? '...' : ''}"` : ''),
-      data: {
-        variant: costKey,
-        motionModel,
-        projectId: input.projectId,
-        sourceVideoAssetId: input.sourceVideoAssetId,
-        targetImageAssetId: input.targetImageAssetId,
-        ...charged,
-        asset: result.asset,
-        generationId: result.generationId,
-      },
-    }
-  },
-}
-
-// ── Edit video (Kling O3 video-to-video) ────────────────────────
+// ── Edit video (video-to-video) ─────────────────────────────────
 
 export const editVideo: Operation<{
   projectId: string
@@ -8465,12 +8001,12 @@ export const editVideo: Operation<{
     // point to in a tool result) and go stale on the next rate change; the
     // windows are owned by MODEL_CAPABILITIES and are generated below into the
     // params that enforce them.
-    'Edit an EXISTING video clip with one instruction — character swap, environment change, style transfer — in one pass, no masking. Original motion, camera, and audio are preserved; only what the prompt names changes. Use when a clip is ~90% right (fix it, don\'t re-roll it) or to AI-edit the user\'s own footage. Engine routing, clip-length and resolution windows are on the `model` param (subject and style refs: ' + EDIT_VIDEO_ELEMENT_MODELS.join(', ') + ' only); seedanceFace:true for AI-character faces on seedance-2.5-edit. Cost is per second: output seconds on Kling and Omni Flash, input + output on Seedance and Muse Video 2; quote it with slates_estimate_generation_cost. muse-video-2-continue CONTINUES the clip instead: the prompt says only what happens next, and the result is the new footage alone. Subjects to swap IN go as characterAssetIds; style refs as styleAssetIds (up to the model\'s reference cap combined). The edited clip saves as a NEW asset linked to its parent (chain edits freely). Routing: the `model` param and slates-model-selection. Prompting: slates-prompting-seedance-2-5 / slates-prompting-kling-v3 §Edit / slates-prompting-omni-flash. ' +
+    'Edit an EXISTING video clip with one instruction — character swap, environment change, style transfer — in one pass, no masking. Original motion, camera, and audio are preserved; only what the prompt names changes. Use when a clip is ~90% right (fix it, don\'t re-roll it) or to AI-edit the user\'s own footage. Engine routing, clip-length and resolution windows are on the `model` param (subject and style refs: ' + EDIT_VIDEO_ELEMENT_MODELS.join(', ') + ' only); seedanceFace:true for AI-character faces on seedance-2.5-edit. Cost is per second: output seconds on Omni Flash, input + output on Seedance and Muse Video 2; quote it with slates_estimate_generation_cost. muse-video-2-continue CONTINUES the clip instead: the prompt says only what happens next, and the result is the new footage alone. Subjects to swap IN go as characterAssetIds; style refs as styleAssetIds (up to the model\'s reference cap combined). The edited clip saves as a NEW asset linked to its parent (chain edits freely). Routing: the `model` param and slates-model-selection. Prompting: slates-prompting-seedance-2-5 / slates-prompting-omni-flash / slates-prompting-muse-video-2. ' +
     confirmGateSentence('any character or style reference'),
   input: z.object({
     projectId: z.string().uuid().describe('Project the source clip lives in.'),
     sourceVideoAssetId: z.string().describe('The VIDEO asset to edit — UUID or badge code ("VID-V3", bare "V3"); codes resolve against the project at call time. Clip-length windows per engine are on `model`.'),
-    prompt: z.string().min(1).describe('The change, not the whole scene — e.g. "replace the man with @marcus", "make it a rainy night", "turn the street into a neon Tokyo alley". Mention subjects with @name; the transport compiles them to Kling\'s @ElementN notation (Kling models). For omni-flash-1-2-edit keep it simple and add "Keep everything else the same."'),
+    prompt: z.string().min(1).describe('The change, not the whole scene — e.g. "replace the man with @marcus", "make it a rainy night", "turn the street into a neon Tokyo alley". For omni-flash-1-2-edit keep it simple and add "Keep everything else the same."'),
     // Clip windows and resolutions GENERATED from MODEL_CAPABILITIES.
     model: zEnum(EDIT_VIDEO_MODELS).optional().describe(
       // Routing GENERATED from MODEL_FACTS; the paragraph that stood here was
@@ -8480,13 +8016,13 @@ export const editVideo: Operation<{
         `${describeRouting('video', 'edit')}\n` +
         `Source-clip length per engine: ${EDIT_VIDEO_SOURCE_WINDOWS}. Output resolution: ${describeVideoResolutions(EDIT_VIDEO_MODELS)}`
     ),
-    characterAssetIds: z.array(z.string()).max(EDIT_VIDEO_ELEMENT_CAP).optional().describe('Subject/element image assets to swap IN (UUIDs or badge codes). Each becomes an element (@ElementN). ' + EDIT_VIDEO_ELEMENTS_ONLY),
-    styleAssetIds: z.array(z.string()).max(EDIT_VIDEO_ELEMENT_CAP).optional().describe(`Style/appearance reference images (@ImageN). Max ${EDIT_VIDEO_ELEMENT_CAP} combined with characterAssetIds. ` + EDIT_VIDEO_ELEMENTS_ONLY),
+    characterAssetIds: z.array(z.string()).max(EDIT_VIDEO_ELEMENT_CAP).optional().describe('Subject/element image assets to swap IN (UUIDs or badge codes). ' + EDIT_VIDEO_ELEMENTS_ONLY),
+    styleAssetIds: z.array(z.string()).max(EDIT_VIDEO_ELEMENT_CAP).optional().describe(`Style/appearance reference images. Max ${EDIT_VIDEO_ELEMENT_CAP} combined with characterAssetIds. ` + EDIT_VIDEO_ELEMENTS_ONLY),
     audioReferenceAssetIds: z.array(z.string()).max(Math.max(...EDIT_VIDEO_AUDIO_MODELS.map((m) => getModelCapability(m)?.maxReferenceAudio ?? 0))).optional().describe(`Voice or music clips, cited @Audio1, @Audio2… in the order given. ${EDIT_VIDEO_AUDIO_MODELS.join(', ')} only. A clip past the engine's cap or length window is refused, never trimmed.`),
     duration: z.number().int().optional().describe(`Output seconds on ${EDIT_VIDEO_CHOSEN_LENGTH.join(', ')}: ${describeDurations(EDIT_VIDEO_CHOSEN_LENGTH)}. Default: ${EDIT_VIDEO_CHOSEN_LENGTH.map((m) => `${m} ${getModelCapability(m)?.sourceClip?.outputDefaultsToSource ? 'the source length' : `${getModelCapability(m)?.duration?.default}s`}`).join(', ')}. Every other engine follows the source and refuses it.`),
-    keepAudio: z.boolean().optional().describe('Preserve the original audio track (default true; Kling models only: the other engines\' output carries its own audio).'),
+    keepAudio: z.boolean().optional().describe('Legacy optional audio-preservation hint.'),
     videoResolution: zEnum(EDIT_VIDEO_RESOLUTIONS).optional().describe(
-      `seedance-2.5-edit (default ${defaultVideoResolutionFor('seedance-2.5-edit')}) and omni-flash-1-2-edit (default ${defaultVideoResolutionFor('omni-flash-1-2-edit')}; its 1080p and 4K are upscales). Ignored by the Kling engines, whose output follows the source clip.`
+      `seedance-2.5-edit (default ${defaultVideoResolutionFor('seedance-2.5-edit')}) and omni-flash-1-2-edit (default ${defaultVideoResolutionFor('omni-flash-1-2-edit')}; its 1080p and 4K are upscales).`
     ),
     seedanceFace: z.boolean().optional().describe(`seedance-2.5-edit ONLY: set true when a CHARACTER FACE is visible in the clip. Without it a face is blocked outright; with it the edit is priced higher: quote it with slates_estimate_generation_cost by its cost key as model (${seedanceEditCostKey({ duration: SEEDANCE_25_EDIT_MIN_SECONDS, videoResolution: defaultVideoResolutionFor('seedance-2.5-edit') as VideoResolution, seedanceFace: true })} for ${SEEDANCE_25_EDIT_MIN_SECONDS}s at ${defaultVideoResolutionFor('seedance-2.5-edit')}). A face edit submitted without this flag is rejected, not silently downgraded.`),
     background: z.boolean().optional().describe(BACKGROUND_DESCRIBE),
@@ -8497,7 +8033,7 @@ export const editVideo: Operation<{
     const desktop = ctx.desktop()
     // A desktop before the folder rule ignores folderId and files at the root.
     if (input.folderId !== undefined) await desktop.requireCapability('media-folder', 'choosing the folder a result lands in')
-    await desktop.requireCapability('edit-video', 'video editing (Kling O3 edit)')
+    await desktop.requireCapability('edit-video', 'video editing')
     if (input.background) {
       await desktop.requireCapability('background-generation', 'background generation')
     }
@@ -8515,8 +8051,8 @@ export const editVideo: Operation<{
     // Source-clip window, read from the capability SSOT per engine — never a
     // model-id ternary. `max` undefined = any length (a continue sends its tail).
     const { min: minClipSeconds, max: maxClipSeconds } = editSourceBounds(model)
-    // The enum is the union of the engines' rows, so each engine's own row decides; Kling's output follows the source clip.
-    const resErr = !model.startsWith('kling-') ? checkVideoResolution(model, input.videoResolution) : null
+    // The enum is the union of the engines' rows, so each engine's own row decides.
+    const resErr = checkVideoResolution(model, input.videoResolution)
     if (resErr) return ok({ requires_clarification: true, missing: ['videoResolution'], message: resErr })
     const label = getModelFact(model)?.label ?? model
     // An output length is a choice only where the row says so; elsewhere it follows the source.
@@ -8596,8 +8132,8 @@ export const editVideo: Operation<{
     const billedSeconds = editOutputSeconds(model, clipSeconds, input.duration)
     // Muse Video 2 bills the source's sent seconds on top of the output.
     const inputSeconds = isMuseEdit ? editSourceBilledSeconds(model, clipSeconds) : 0
-    // Four key shapes — only Seedance's carries a resolution and a face route,
-    // because only its price moves with them.
+    // Three key shapes — Seedance carries a resolution and face route, Omni Flash
+    // carries a resolution, and Muse Video 2 bills input + output seconds.
     const costKey = isMuseEdit
       ? museVideo2EditCostKey(model as 'muse-video-2-edit' | 'muse-video-2-continue', inputSeconds, billedSeconds)
       : isSeedanceEdit
@@ -8609,9 +8145,7 @@ export const editVideo: Operation<{
           videoResolution: (input.videoResolution ?? defaultVideoResolutionFor('seedance-2.5-edit')) as VideoResolution,
           seedanceFace: input.seedanceFace === true,
         })
-      : isOmniFlashEdit
-        ? omniFlashEditCostKey(billedSeconds, (input.videoResolution ?? defaultVideoResolutionFor('omni-flash-1-2-edit')) as VideoResolution)
-        : klingEditCostKey(model as 'kling-v3.0-omni-edit' | 'kling-v3.0-omni-pro-edit', billedSeconds)
+      : omniFlashEditCostKey(billedSeconds, (input.videoResolution ?? defaultVideoResolutionFor('omni-flash-1-2-edit')) as VideoResolution)
 
     const cloud = ctx.cloud()
     const registry = await cloud.get<ModelRegistryResponse>('/api/agent/models')
@@ -13616,7 +13150,7 @@ function shotParamsShape(described: boolean): z.ZodRawShape {
     imageQuantity: d(z.number().int().min(1).max(10).optional(), 'Image models only.'),
     negativePrompt: z.string().optional(),
     sound: d(z.boolean().optional(), 'Video models that co-generate audio.'),
-    seedanceDraft: d(z.boolean().optional(), 'Make a finishable Seedance 2.5 preview at 480p.'),
+    seedanceDraft: d(z.boolean().optional(), 'Make a finishable 480p preview on Seedance 2.5 or Kling 4.5 Preview.'),
     batch: d(z.boolean().optional(), BATCH_DESCRIBE),
     seedanceFace: d(
       z.boolean().optional(),
@@ -13633,10 +13167,10 @@ function shotParamsShape(described: boolean): z.ZodRawShape {
     voiceDescription: d(z.string().optional(), 'inworld-tts-2: the voice in words.'),
     quality: z.string().optional(),
     gridMode: d(z.enum(['off', '2x2', '3x3']).optional(), 'Image models: a grid of takes in one picture.'),
-    audioLanguage: d(z.enum(['en', 'zh', 'ja', 'ko', 'es']).optional(), 'Kling with sound: dialogue language.'),
-    audioAccent: d(z.enum(['american', 'british', 'indian']).optional(), 'Kling with sound: English accent.'),
-    generateMusic: d(z.boolean().optional(), 'Kling Omni: background music.'),
-    multiShot: d(z.boolean().optional(), 'Several cuts in one take (multiShotSegments).'),
+    audioLanguage: d(z.enum(['en', 'zh', 'ja', 'ko', 'es']).optional(), 'Legacy dialogue-language field.'),
+    audioAccent: d(z.enum(['american', 'british', 'indian']).optional(), 'Legacy accent field.'),
+    generateMusic: d(z.boolean().optional(), 'Legacy background-music field.'),
+    multiShot: d(z.boolean().optional(), 'Legacy multi-shot flag.'),
     multiShotSegments: z
       .array(z.object({ prompt: z.string(), duration: z.number(), camera: z.string(), shotSize: z.string() }))
       .nullable()
@@ -13970,7 +13504,9 @@ async function assertStoredShotCapabilities(
 async function requireDraftShotDesktop(desktop: SlatesDesktopClient, model: string | undefined, params: ShotOpParams | undefined, read?: () => Promise<ShotDetail>) {
   if (params?.batch) await desktop.requireCapability('video-batch', 'saving a Batch Shot')
   if (params?.seedanceDraft) {
-    await desktop.requireCapability('seedance-drafts', 'saving a Seedance 2.5 draft')
+    await desktop.requireCapability('seedance-drafts', 'saving a finishable draft Shot')
+    const target = model ?? (read ? (await read()).model : undefined)
+    if (target === 'kling-v4.5') await desktop.requireCapability('kling-4-5', 'saving a Kling 4.5 Preview draft Shot')
   } else if (params?.videoResolution === '4k') {
     const target = model ?? (read ? (await read()).model : undefined)
     if (target === 'seedance-2.5') await desktop.requireCapability('seedance-drafts', 'saving a native 4K Seedance Shot')
@@ -15064,6 +14600,9 @@ export const generateFromShots: Operation<{
       (shot.params?.seedanceDraft || ['480p', '4k'].includes(String(shot.params?.videoResolution))))) {
       await desktop.requireCapability('seedance-drafts', 'generating saved Seedance 2.5 preview or 4K Shots')
     }
+    if (!input.draft && details.some((shot) => shot.model === 'kling-v4.5')) {
+      await desktop.requireCapability('kling-4-5', 'generating saved Kling 4.5 Preview Shots')
+    }
     const { draft, note: seatNote } = await desktopDraft(desktop, input.draft)
     const quote = await desktop.quote<DesktopShotQuote>('/agent/shots/quote', 'input', {
       projectId: details[0].projectId, shotIds: details.map((d) => d.id), draft,
@@ -15289,14 +14828,22 @@ export const quoteDraftFinish: Operation<z.infer<typeof draftFinishInput>> = {
 
 export const finishDraft: Operation<z.infer<typeof paidDraftFinishInput>> = {
   id: 'slates_finish_draft',
-  description: 'Finish an approved draft at 1080p or 4K. Quote the full price first. Check a background generation with slates_get_generation_status.',
+  description: 'Finish an approved draft at 1080p (or 4K on Seedance 2.5; Kling 4.5 Preview finishes at 1080p only). Quote the full price first. Check a background generation with slates_get_generation_status.',
   input: paidDraftFinishInput,
   billable: true,
   async run(input, ctx) {
-    requireGuideRead(ctx, 'seedance-2.5')
     const desktop = ctx.desktop()
     await desktop.requireCapability('seedance-drafts', 'finishing draft takes')
     const refs = await resolveAssetRefs(ctx, input.projectId, [input.assetId])
+    const draftModel = refs.get(input.assetId)?.model ?? undefined
+    const guideModel = draftModel === 'kling-v4.5' ? 'kling-v4.5' : 'seedance-2.5'
+    requireGuideRead(ctx, guideModel)
+    if (draftModel === 'kling-v4.5') {
+      await desktop.requireCapability('kling-4-5', 'finishing Kling 4.5 Preview draft takes')
+    }
+    if (draftModel && draftFinishResolutionsFor(draftModel).length > 0 && !draftFinishResolutionsFor(draftModel).includes(input.resolution)) {
+      throw new Error(`${draftModel} drafts finish at ${draftFinishResolutionsFor(draftModel).join(' or ')} only.`)
+    }
     approvedSpend(ctx)
     const receipt = await desktop.post<{ status: string; assetId?: string; generationId?: string; cost_credits: number }>(
       '/agent/assets/finish-draft', { ...input, assetId: refs.id(input.assetId), background: true },
@@ -15346,7 +14893,7 @@ export const finishCutDrafts: Operation<z.infer<typeof finishCutInput>> = {
   input: finishCutInput,
   billable: true,
   async run(input, ctx) {
-    requireGuideRead(ctx, 'seedance-2.5')
+    if (!ctx.guidesRead?.has('slates-prompting-kling-v4-5')) requireGuideRead(ctx, 'seedance-2.5')
     const desktop = ctx.desktop()
     await desktop.requireCapability('seedance-drafts', 'finishing drafts in a cut')
     const query = { projectId: input.projectId, timelineId: input.timelineId, quoteId: input.quoteId }
@@ -15530,11 +15077,18 @@ export function resolveGuideTopic(topic: string): string | null {
   ) {
     return 'slates-prompting-minimax-h3'
   }
-  if (t.startsWith('kling-mc')) return 'slates-prompting-motion-transfer'
   if (t === 'edit-video' || t === 'video-edit' || t === 'edit video' || t === 'video edit') return resolveGuideTopic(defaultModelFor('video', 'edit'))
-  // Kling 4.0 shares the Kling guide, which carries its own short 4.0 section:
-  // no Kling 4.0 prompting guide has been published (checked 2026-10-23).
-  if (t.startsWith('kling-v3') || t.startsWith('kling-v4')) return 'slates-prompting-kling-v3'
+  if (
+    t === 'kling' ||
+    t.startsWith('kling-v4.5') ||
+    t.startsWith('kling-4.5') ||
+    t.startsWith('kling-v4-5') ||
+    t.startsWith('kling-4-5') ||
+    t === 'kling 4.5' ||
+    t === 'kling 4.5 preview'
+  ) {
+    return 'slates-prompting-kling-v4-5'
+  }
   // Audio — TTS seats FIRST (seed-tts-3 BEFORE seedance because it starts with "seed"),
   // then seed-audio, then eleven-sfx.
   if (
@@ -15580,7 +15134,6 @@ export function resolveGuideTopic(topic: string): string | null {
     return 'slates-prompting-seedance-2-5'
   }
   if (t.startsWith('seedance')) return 'slates-prompting-seedance'
-  if (t.startsWith('avatar-') || t.includes('lip-sync')) return 'slates-prompting-lip-sync'
   // Style names → the per-style prompting guide (photoreal/anime/painterly/
   // 3d-render across Seedance/Kling/Nano Banana). Matches the style-library ids plus
   // the obvious spellings users type.
@@ -16191,8 +15744,6 @@ export const ALL_OPERATIONS: ReadonlyArray<Operation<unknown>> = [
   generateVideo as unknown as Operation<unknown>,
   generateAudio as unknown as Operation<unknown>,
   listVoices as unknown as Operation<unknown>,
-  generateLipSync as unknown as Operation<unknown>,
-  generateMotionTransfer as unknown as Operation<unknown>,
   editVideo as unknown as Operation<unknown>,
   trimVideo as unknown as Operation<unknown>,
   editImage as unknown as Operation<unknown>,

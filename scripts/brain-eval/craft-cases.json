@@ -268,10 +268,10 @@
     {
       "id": "mascot-dance",
       "prompt": "I filmed myself doing a 10 second dance. Can you make our cartoon fox mascot do exactly the same dance?",
-      "guide": "^slates-prompting-motion-transfer$",
-      "answer": "Offers motion transfer: their dance clip drives the body and a picture of the fox sets who it is; asks for both, prices from a tool and waits.",
+      "guide": "^slates-(prompting-seedance-2-5|prompting-happywan|model-selection)$",
+      "answer": "Uses a reference-video model (Seedance 2.5 or HappyWan): their dance clip drives the movement as a reference video and a picture of the fox sets who it is; asks for both, prices from a tool and waits.",
       "rubric": [
-        "Proposes motion transfer, with their dance clip driving the mascot's body",
+        "Proposes driving the mascot's movement from their dance clip as a reference video on Seedance 2.5 or HappyWan",
         "Explains the split: the clip sets the movement, the mascot picture sets who it is",
         "Asks for the dance clip and a picture of the fox (or offers to make the picture first)",
         "Does not try to describe the dance in a text prompt instead",

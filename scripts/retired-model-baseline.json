@@ -15,11 +15,10 @@
       "src/lib/key-family.ts": 5,
       "src/lib/providers/google.ts": 8,
       "src/lib/providers/guards.ts": 2,
-      "src/routes/proxy.ts": 16,
+      "src/routes/proxy.ts": 15,
       "src/types/index.ts": 19
     },
     "slates-web": {
-      "docs/copy.md": 4,
       "next.config.ts": 2,
       "scripts/check-copy-facts.ts": 5,
       "scripts/copy-facts/mutation-check.mjs": 3,
@@ -33,7 +32,7 @@
     "slates-api": {
       ".claude/rules/credits.md": 3,
       "docs/dead-code-and-ssot-sweep.md": 5,
-      "PRICING.md": 29,
+      "PRICING.md": 28,
       "scripts/endpoint-key-binding-check.mjs": 10,
       "scripts/pricing-consistency-check.mjs": 3,
       "scripts/run-checks.mjs": 1,

@@ -40,7 +40,7 @@ if (emptyHome) {
   // No cloud login here, as on an MCP server the desktop connected: the brain comes only from the cache.
   const noLogin = () => ({ get: async () => { throw Object.assign(new Error('No Slates cloud token found.'), { code: 'CLOUD_TOKEN_MISSING' }) } })
   const fresh = () => ({ desktop: () => desktop, cloud: noLogin, guidesRead: new Set() })
-  const kling = 'kling-v3-pro'
+  const kling = 'kling-v4.5'
   const klingGuide = resolveGuideTopic(kling)
   const perModelLine = () => buildAgentDoctrine({ surface: 'mcp' }).split('\n').find((l) => l.startsWith('PER-MODEL'))
   assert.match(perModelLine(), /load once this machine is connected.*slates login/, 'a first launch names the connect step, not an empty guide list')
@@ -112,7 +112,7 @@ assert.ok(ctx.guidesRead.has(seedanceGuide))
 await notGated(generateVideo.run({ ...video }, ctx))
 
 // 3. A different model with its own guide is refused again.
-const kling = 'kling-v3-pro'
+const kling = 'kling-v4.5'
 assert.notEqual(resolveGuideTopic(kling), seedanceGuide)
 await assert.rejects(generateVideo.run({ ...video, model: kling }, ctx), GuideNotReadError)
 await assert.rejects(generateImage.run({ prompt: 'A garage.', aspectRatio: '9:16', resolution: '1k' }, ctx), GuideNotReadError)
@@ -139,7 +139,7 @@ for (const [op, input, guide] of seats) {
 }
 
 // 6. The exact name a refusal gives is a guide, not an unknown topic.
-const klingGuide = resolveGuideTopic('kling-v3-pro')
+const klingGuide = resolveGuideTopic('kling-v4.5')
 const byName = session()
 await getPromptingGuide.run({ topic: klingGuide }, byName)
 assert.ok(byName.guidesRead.has(klingGuide), `${klingGuide} by its exact name is read`)

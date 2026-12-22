@@ -52,10 +52,8 @@
       "slates-prompting-flux-3",
       "slates-prompting-gpt-image-2-6",
       "slates-prompting-inworld-tts",
-      "slates-prompting-kling-v3",
-      "slates-prompting-lip-sync",
+      "slates-prompting-kling-v4-5",
       "slates-prompting-minimax-h3",
-      "slates-prompting-motion-transfer",
       "slates-prompting-nano-banana-3",
       "slates-prompting-omni-flash",
       "slates-prompting-seed-audio",
@@ -91,9 +89,7 @@
     "known": {
       "slates-prompting-seedance + slates-prompting-seedance-2-5": 101,
       "slates-blocking-to-prompt + slates-dialogue-blocking": 48,
-      "slates-prompting-lip-sync + slates-prompting-motion-transfer": 39,
-      "slates-blocking-to-prompt + slates-restyle-from-blocking": 25,
-      "slates-prompting-kling-v3 + slates-prompting-seedance": 22
+      "slates-blocking-to-prompt + slates-restyle-from-blocking": 25
     },
     "about": "Pairs of files that shared a passage when the check landed (2026-10-25), with the count of nine-word runs they shared then. Each is a lesson in two homes to merge; a count may only fall, and the lint fails on any new pair at failAt or more."
   },

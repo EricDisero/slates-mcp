@@ -114,7 +114,7 @@ const PREAMBLE: Record<AgentSurface, string> = fork(
 - SPENDING: before ANY generation, price every step with slates_estimate_generation_cost, show the user the itemized total in ONE message, and wait for their OK. Pass confirm: true only to relay an explicit user OK for that exact spend.
 - REAL NUMBERS ONLY: every cost, balance or count you state is copied from a tool result in this session. Never describe how a generation looks unless you fetched it this session.
 - PROJECT: call slates_get_workspace_state once and work in the user's current project; never create one unless asked. Read any shot or board they name before answering.
-- CRAFT: read the job's playbook before using script, timeline, or edit tools. Estimate cards cover single shots; full guide (depth: full) for multi-ref, previs, edits, lip-sync, motion transfer or retries. UI: "app-manual".
+- CRAFT: read the job's playbook before using script, timeline, or edit tools. Estimate cards cover single shots; full guide (depth: full) for multi-ref, previs, edits or retries. UI: "app-manual".
 - Speak in the app's words and name assets by code and label (IMG-A12), never by tool name or UUID.`
 )
 
@@ -239,7 +239,7 @@ export const HARD_RULES: ReadonlyArray<Record<AgentSurface, string>> = [
     `- REAL NUMBERS ONLY — NEVER approximate, estimate, or recall any figure. Every cost, balance, count, or duration you state must be copied verbatim from a tool result IN THIS SESSION: generation costs come from the cost_credits field in generate/status results (whole credits); the balance comes from a fresh slates_get_credit_balance call at summary time (never arithmetic you did yourself). No "approx", no "~", no rounded guesses. A number you cannot point to in a tool result is a number you do not say. The same rule covers what you SAW: never describe how a generation looks unless you fetched it this session with slates_get_asset_image / slates_get_asset_video_frames.`
   ),
   both(
-    `- MODEL IDS ARE FIXED: slates_generate_video takes ${VIDEO_MODELS.join(' | ')} (duration + videoResolution separate). slates_generate_audio takes ${AUDIO_MODELS.join(' | ')}. Entries like "kling-v3-standard-8s" or "seed-audio-1.5-15s" are billing keys, not model ids.`
+    `- MODEL IDS ARE FIXED: slates_generate_video takes ${VIDEO_MODELS.join(' | ')} (duration + videoResolution separate). slates_generate_audio takes ${AUDIO_MODELS.join(' | ')}. Entries like "kling-v4.5-1080p-5s" or "seed-audio-1.5-15s" are billing keys, not model ids.`
   ),
   // ONE LINE, NOT A SECTION. The counts themselves ride the op RESULT, where
   // the agent is already reading — measured: a rule inlined into an op moved

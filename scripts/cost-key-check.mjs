@@ -13,11 +13,11 @@ const ctx = {
 }
 const quotedKey = async input => (await estimate.run(estimate.input.parse(input), ctx)).data.cost_key
 
-// The desktop agent route sends `sound ?? true` and bills the audio key, so an
-// omitted sound must be quoted with audio (2026-10-02: 21 quoted, 32 billed).
-assert.equal(await quotedKey({ model: 'kling-v3.0-std', duration: 5, videoResolution: '720p' }), 'kling-v3-standard-5s-audio')
-assert.equal(await quotedKey({ model: 'kling-v3.0-std', duration: 5, videoResolution: '720p', sound: false }), 'kling-v3-standard-5s')
-assert.equal(await quotedKey({ model: 'kling-v3.0-std', duration: 5, videoResolution: '720p', sound: true }), 'kling-v3-standard-5s-audio')
+// Kling 4.5 Preview quotes 480p Draft Mode or 1080p direct across 3-45s (default 1080p, 5s).
+assert.equal(await quotedKey({ model: 'kling-v4.5', duration: 5 }), 'kling-v4.5-1080p-5s')
+assert.equal(await quotedKey({ model: 'kling-v4.5', duration: 10, videoResolution: '480p' }), 'kling-v4.5-480p-10s')
+assert.equal(await quotedKey({ model: 'kling-v4.5', duration: 45, videoResolution: '1080p' }), 'kling-v4.5-1080p-45s')
+assert.equal(await quotedKey({ model: 'kling-v4.5-480p-12s' }), 'kling-v4.5-480p-12s')
 
 // A pasted MiniMax key carries K paid references past the row's own free
 // allowance: H3 has five free, H3 Max four. The total must follow the row.
@@ -34,7 +34,7 @@ assert.equal(await quotedKey({ model: 'muse-video-2', duration: 10, videoReferen
 assert.equal(await quotedKey({ model: 'muse-video-2-v2v-20s' }), 'muse-video-2-v2v-20s')
 assert.equal(await quotedKey({ model: 'muse-video-2-continue-40s' }), 'muse-video-2-continue-40s')
 
-console.log(`cost-key: Kling quotes omitted sound with audio; MiniMax paid references follow each row's free allowance (${h3}, ${h3Max})`)
+console.log(`cost-key: Kling 4.5 quotes 480p/1080p 3-45s; MiniMax paid references follow each row's free allowance (${h3}, ${h3Max})`)
 
 // Retired seats (2026-10-23 swap, GPT Image 2, and GPT Image 2.5 and Omni Flash 1.1 on 2026-11-10). The server keeps their keys so older desktops bill;
 // the ops never offer or quote them. `nano-banana-2-1k` is the retired Nano Banana 2 at 1K (4 credits),
@@ -46,8 +46,10 @@ const REGISTRY = {
   'nano-banana-2-1-1k': 3, 'nano-banana-2-1-2k': 4, 'flux-3-1k': 3, 'gpt-image-2-6-flare-high-2k': 2, 'gpt-image-2-6-sunburst-high-3k-sq': 5,
   'nano-banana-3-1k': 3, 'nano-banana-3-2k': 4, 'nano-banana-3-8k': 21,
   'omni-flash-1-2-720p-8s': 40, 'omni-flash-1-2-720p-15s': 75, 'omni-flash-1-2-edit-720p-8s': 40,
+  'kling-v3-standard-5s-audio': 32, 'kling-v3-omni-edit-5s': 32, 'kling-v4-1080p-5s': 59,
+  'kling-v4.5-480p-5s': 17, 'kling-v4.5-1080p-5s': 62,
 }
-const RETIRED_KEYS = ['nano-banana-2-1k', 'nano-banana-2-2k', 'nano-banana-2-1-1k', 'nano-banana-2-1-2k', 'nano-banana-2-lite', 'nano-banana-pro-4k', 'flux-2-max-4k-edit', 'gpt-image-2-med-4k', 'gpt-image-2-5-flare-high-2k', 'gpt-image-2-5-sunburst-high-3k-sq', 'omni-flash-8s', 'omni-flash-720p-8s', 'omni-flash-edit-720p-8s']
+const RETIRED_KEYS = ['nano-banana-2-1k', 'nano-banana-2-2k', 'nano-banana-2-1-1k', 'nano-banana-2-1-2k', 'nano-banana-2-lite', 'nano-banana-pro-4k', 'flux-2-max-4k-edit', 'gpt-image-2-med-4k', 'gpt-image-2-5-flare-high-2k', 'gpt-image-2-5-sunburst-high-3k-sq', 'omni-flash-8s', 'omni-flash-720p-8s', 'omni-flash-edit-720p-8s', 'kling-v3-standard-5s-audio', 'kling-v3-omni-edit-5s', 'kling-v4-1080p-5s']
 const full = {
   desktop: ctx.desktop,
   cloud: () => ({ get: async path => {
@@ -60,8 +62,8 @@ const quote = async input => (await estimate.run(estimate.input.parse(input), fu
 const banana8k = await quote({ model: 'nano-banana-3', resolution: '8k' })
 assert.deepEqual([banana8k.cost_key, banana8k.total_credits], ['nano-banana-3-8k', 21])
 assert.equal((await quote({ model: 'nano-banana-3-8k' })).cost_key, 'nano-banana-3-8k')
-const REPLACED = { 'nano-banana-2': 'nano-banana-3', 'nano-banana-2-1': 'nano-banana-3', 'nano-banana-2-lite': 'nano-banana-3', 'nano-banana-pro': 'nano-banana-3', 'flux-2-max': 'flux-3', 'gpt-image-2': 'gpt-image-2-6-sunburst', 'gpt-image-2-5-flare': 'gpt-image-2-6-flare', 'gpt-image-2-5-sunburst': 'gpt-image-2-6-sunburst', 'omni-flash': 'omni-flash-1-2', 'omni-flash-edit': 'omni-flash-1-2-edit' }
-for (const [id, replacement] of Object.entries({ ...REPLACED, 'nano-banana-2-1k': 'nano-banana-3', 'nano-banana-2-1-1k': 'nano-banana-3', 'nano-banana-pro-4k': 'nano-banana-3', 'flux-2-max-4k-edit': 'flux-3', 'gpt-image-2-med-4k': 'gpt-image-2-6-sunburst', 'gpt-image-2-5-flare-high-2k': 'gpt-image-2-6-flare', 'gpt-image-2-5-sunburst-high-3k-sq': 'gpt-image-2-6-sunburst', 'omni-flash-720p-8s': 'omni-flash-1-2', 'omni-flash-edit-720p-8s': 'omni-flash-1-2-edit', 'omni-flash-8s': 'omni-flash-1-2' })) {
+const REPLACED = { 'nano-banana-2': 'nano-banana-3', 'nano-banana-2-1': 'nano-banana-3', 'nano-banana-2-lite': 'nano-banana-3', 'nano-banana-pro': 'nano-banana-3', 'flux-2-max': 'flux-3', 'gpt-image-2': 'gpt-image-2-6-sunburst', 'gpt-image-2-5-flare': 'gpt-image-2-6-flare', 'gpt-image-2-5-sunburst': 'gpt-image-2-6-sunburst', 'omni-flash': 'omni-flash-1-2', 'omni-flash-edit': 'omni-flash-1-2-edit', 'kling-v3.0-std': 'kling-v4.5', 'kling-v3.0-pro': 'kling-v4.5', 'kling-v3.0-omni': 'happywan', 'kling-v3.0-omni-pro': 'happywan', 'kling-v3.0-omni-edit': 'seedance-2.5-edit', 'kling-v3.0-omni-pro-edit': 'seedance-2.5-edit', 'kling-v4.0': 'kling-v4.5' }
+for (const [id, replacement] of Object.entries({ ...REPLACED, 'nano-banana-2-1k': 'nano-banana-3', 'nano-banana-2-1-1k': 'nano-banana-3', 'nano-banana-pro-4k': 'nano-banana-3', 'flux-2-max-4k-edit': 'flux-3', 'gpt-image-2-med-4k': 'gpt-image-2-6-sunburst', 'gpt-image-2-5-flare-high-2k': 'gpt-image-2-6-flare', 'gpt-image-2-5-sunburst-high-3k-sq': 'gpt-image-2-6-sunburst', 'omni-flash-720p-8s': 'omni-flash-1-2', 'omni-flash-edit-720p-8s': 'omni-flash-1-2-edit', 'omni-flash-8s': 'omni-flash-1-2', 'kling-v3-standard-5s-audio': 'kling-v4.5', 'kling-v4-1080p-5s': 'kling-v4.5' })) {
   await assert.rejects(quote({ model: id, resolution: '2k' }), new RegExp(`was retired and ${replacement} replaced it`), `${id} is refused and names ${replacement}`)
 }
 const list = ALL_OPERATIONS.find(op => op.id === 'slates_list_available_models')

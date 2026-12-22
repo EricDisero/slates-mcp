@@ -326,45 +326,17 @@ export const MODEL_FACTS: ModelFact[] = [
     kind: 'video',
     // Takes reference images (subject swaps, location swaps, painted Video Brush masks) on BytePlus and EvoLink.
     ...caps('seedance-2.5-edit'),
-    notes: 'DEFAULT VIDEO EDIT MODEL — the flagship video-to-video edit seat: takes the source clip plus reference images (character swaps, location swaps, painted Video Brush masks), reaches longer clips than the other edit engines, and edits audio on the same row (re-voice, re-accent, translate with re-fitted lips, replace BGM). Set seedanceFace: true when an AI character face is visible; real-person footage that the Face route rejects goes to Kling O3 Edit. Costs about 1.2x a plain 2.5 generation of the same length: an edit bills at twice the reduced video-reference rate.',
+    notes: 'DEFAULT VIDEO EDIT MODEL — the flagship video-to-video edit seat: takes the source clip plus reference images (character swaps, location swaps, painted Video Brush masks), reaches longer clips than the other edit engines, and edits audio on the same row (re-voice, re-accent, translate with re-fitted lips, replace BGM). Set seedanceFace: true when an AI character face is visible. Costs about 1.2x a plain 2.5 generation of the same length: an edit bills at twice the reduced video-reference rate.',
   },
   {
-    id: 'kling-v3',
-    variants: ['kling-v3.0-std', 'kling-v3.0-pro', 'kling-v3.0-omni', 'kling-v3.0-omni-pro'],
-    tipsKey: 'kling',
+    id: 'kling-v4.5',
+    tipsKey: 'kling-4-5',
     route: 'generate',
     tier: 'specialist',
-    label: 'Kling 3.0',
+    label: 'Kling 4.5 Preview',
     kind: 'video',
-    // Family-level fact — caps are identical across std/pro/omni/omni-pro.
-    ...caps('kling-v3.0-std'),
-    notes: 'THE COST-EFFECTIVE SEAT — strong start-frame adherence (identity, layout, text), acting, dialogue and lip-sync; pick it when the budget matters and the shot is a performance or a start-frame animation. Kling is also the ONLY engine behind the Motion Transfer and Lip Sync tools.',
-  },
-  {
-    id: 'kling-v3-edit',
-    variants: ['kling-v3.0-omni-edit', 'kling-v3.0-omni-pro-edit'],
-    tipsKey: 'kling-edit',
-    route: 'edit',
-    tier: 'specialist',
-    label: 'Kling O3 Video Edit',
-    kind: 'video',
-    // Family-level fact; 4 = combined subject elements + style refs per edit.
-    ...caps('kling-v3.0-omni-edit'),
-    notes: 'VIDEO-TO-VIDEO EDIT, the real-person and bit-exact-audio specialist: takes element/style reference images and its keepAudio preserves the original audio verbatim. Route here for real-person footage Seedance\'s face policy rejects, or when bit-exact original audio is required. One instruction beat per pass — multi-beat prompts get under-executed.',
-  },
-  {
-    id: 'kling-v4.0',
-    tipsKey: 'kling',
-    route: 'generate',
-    tier: 'specialist',
-    // Added 2026-10-23 beside Kling 3.0, which stays the Kling seat (Eric). One
-    // row: no Standard/Pro split. No reference caps: fal's reference-to-video
-    // for 4.0 is not sold, so `caps()` returns nulls and the composer refuses
-    // references. Start/end FRAMES are unaffected.
-    label: 'Kling 4.0',
-    kind: 'video',
-    ...caps('kling-v4.0'),
-    notes: 'The newest Kling, for single takes longer than Kling 3.0 reaches. Dearer per second and slower than 3.0, and on the same start frame 3.0 Pro won on camera and feel, so Kling 3.0 stays the Kling seat for everything else. Sound is always on at no extra cost. Start frame with an optional last frame, multi-shot sequences, or text alone; no reference images. VIDEO-ONLY.',
+    ...caps('kling-v4.5'),
+    notes: 'LONG SINGLE-PASS STORY & ANIME ACTION SEAT — extended single takes with native stereo dialogue, music and SFX included, plus a lower-cost draft preview that converts to full HD in the same sitting before its short expiry window. Takes text alone, a start frame, an end frame, or both (cited as @image_1 and @image_2; a prompt is required with an end frame); no separate reference images, video or audio inputs in preview. VIDEO-ONLY.',
   },
   {
     id: 'omni-flash-1-2',
@@ -388,7 +360,7 @@ export const MODEL_FACTS: ModelFact[] = [
     kind: 'video',
     // 0: prompt + source clip ONLY — no element/style refs on this endpoint.
     ...caps('omni-flash-1-2-edit'),
-    notes: 'VIDEO-TO-VIDEO EDIT, prompt-only specialist. Footage-synced prop, effect, environment and lighting swaps when no reference photo or mask is needed; its top resolution tiers are upscales; it does not edit voices. Takes NO reference images — identity swaps and Video Brush masks go to Seedance 2.5 Edit (default) or Kling O3 Edit. Fidelity is EARNED by prompt discipline; the exact form is in slates-prompting-omni-flash.',
+    notes: 'VIDEO-TO-VIDEO EDIT, prompt-only specialist. Footage-synced prop, effect, environment and lighting swaps when no reference photo or mask is needed; its top resolution tiers are upscales; it does not edit voices. Takes NO reference images — identity swaps and Video Brush masks go to Seedance 2.5 Edit (default) or Muse Video 2 Edit. Fidelity is EARNED by prompt discipline; the exact form is in slates-prompting-omni-flash.',
   },
   {
     id: 'minimax-h3',

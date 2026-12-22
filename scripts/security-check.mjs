@@ -78,9 +78,6 @@ for (const ext of ['aif', 'aiff', 'wma']) accepts('slates_upload_reference_image
 refuses('slates_upload_reference_image', upload('/Users/me/ref.heic'), /must end in/)
 refuses('slates_save_external_image', { projectId, filePath: '/home/me/.ssh/id_ed25519', prompt: 'x', generator: 'y' }, /must end in/)
 accepts('slates_save_external_image', { projectId, filePath: '/home/me/out.webp', prompt: 'x', generator: 'y' })
-const lipSync = { projectId, sourceAssetId: projectId, sourceType: 'image', audioMethod: 'upload' }
-accepts('slates_generate_lip_sync', { ...lipSync, audioFilePath: '/Users/me/line.m4a' })
-refuses('slates_generate_lip_sync', { ...lipSync, audioFilePath: '/home/me/.env' }, /must end in/)
 accepts('slates_break_down_reference', { projectId, filePath: '/Users/me/ad.webm' })
 refuses('slates_break_down_reference', { projectId, filePath: '/home/me/notes.txt' }, /must end in/)
 accepts('slates_export_video', { projectId, outputPath: 'C:\\Users\\me\\ad.mp4' })

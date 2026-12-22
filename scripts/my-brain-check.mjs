@@ -36,7 +36,7 @@ put(dir, 'slates-start-here', skill('slates-start-here', 'A replacement router.'
 writeFileSync(join(dir, 'no-frontmatter.md'), '# Nothing above me\n')
 put(dir, 'router', skill('router', 'A router by another name.', 'Mine too', 'Mine.'))
 put(dir, 'my-brain', skill('my-brain', 'A file named for the topic that serves this folder.', 'Mine three', 'Mine.'))
-put(dir, 'slates-prompting-kling-v3', skill('slates-prompting-kling-v3', 'My Kling notes.', 'My Kling', 'Detail.', '<!-- @card:start -->\nMy own Kling card: one move per shot.\n<!-- @card:end -->'))
+put(dir, 'slates-prompting-kling-v4-5', skill('slates-prompting-kling-v4-5', 'My Kling notes.', 'My Kling', 'Detail.', '<!-- @card:start -->\nMy own Kling card: one move per shot.\n<!-- @card:end -->'))
 put(dir, 'slates-cost-discipline', skill('slates-cost-discipline', 'My spending rule.', 'My spending', 'Detail.', summary('My own spending rule: one quote per scene.')))
 
 const fail = []
@@ -71,17 +71,17 @@ try {
   const sharedRule = operativeSummary(SKILLS['slates-cost-discipline']).split('\n').find((l) => l.startsWith('- ')).slice(0, 40)
   check(rule.text.indexOf('My own spending rule') > 0 && rule.text.indexOf('My own spending rule') < rule.text.indexOf(sharedRule), 'at card depth a rule laid over gives their summary, then the shared one')
   check(rule.text.length < (await op.run({ topic: 'slates-cost-discipline', depth: 'full' }, ctx)).text.length, 'and a rule stays at its card')
-  const kling = await op.run({ topic: 'slates-prompting-kling-v3' }, ctx)
-  const sharedCard = shared.craftCard('slates-prompting-kling-v3').slice(0, 60)
+  const kling = await op.run({ topic: 'slates-prompting-kling-v4-5' }, ctx)
+  const sharedCard = shared.craftCard('slates-prompting-kling-v4-5').slice(0, 60)
   check(kling.text.indexOf('My own Kling card') > 0 && kling.text.indexOf('My own Kling card') < kling.text.indexOf(sharedCard), 'a local model guide gives its own card first at the default depth, then the shared card')
 
   // ── The estimate and the guide gate carry the user's card (fix: describeCraftCard over their brain) ──
   const estimate = shared.ALL_OPERATIONS.find((o) => o.id === 'slates_estimate_generation_cost')
-  const quote = await estimate.run({ model: 'kling-v3-fixture' }, { cloud: () => ({ get: async () => ({ models: [{ model: 'kling-v3-fixture', cost_credits: 10 }] }) }) })
-  check(quote.data.craft_card_skill === 'slates-prompting-kling-v3' && quote.data.craft_card.includes('My own Kling card') && quote.data.craft_card.includes(sharedCard), "the estimate's card is the user's brain's: their Kling card, then the shared one")
+  const quote = await estimate.run({ model: 'kling-v4.5-fixture' }, { cloud: () => ({ get: async () => ({ models: [{ model: 'kling-v4.5-fixture', cost_credits: 10 }] }) }) })
+  check(quote.data.craft_card_skill === 'slates-prompting-kling-v4-5' && quote.data.craft_card.includes('My own Kling card') && quote.data.craft_card.includes(sharedCard), "the estimate's card is the user's brain's: their Kling card, then the shared one")
   const video = shared.ALL_OPERATIONS.find((o) => o.id === 'slates_generate_video')
   const desktop = { requireCapability: async () => {}, get: async () => { throw new Error('reached the desktop') }, post: async () => { throw new Error('reached the desktop') } }
-  const refusal = await video.run({ prompt: 'A car.', model: 'kling-v3-pro', projectId: '11111111-1111-4111-8111-111111111111' }, { desktop: () => desktop, cloud: ctx.cloud, guidesRead: new Set() }).then(() => '', (error) => error.message)
+  const refusal = await video.run({ prompt: 'A car.', model: 'kling-v4.5', projectId: '11111111-1111-4111-8111-111111111111' }, { desktop: () => desktop, cloud: ctx.cloud, guidesRead: new Set() }).then(() => '', (error) => error.message)
   check(/^Refused: this session has not read/.test(refusal) && refusal.includes('My own Kling card'), "the guide gate's refusal carries the user's card")
 
   const router = await op.run({ topic: 'start-here' }, ctx)

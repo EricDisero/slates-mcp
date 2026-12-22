@@ -48,7 +48,7 @@
 // value moved, they go red.
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { RETIRED_MODELS } from './retired-models.js'
+import { RETIRED_MODELS, RETIRED_SEATS } from './retired-models.js'
 
 /** Every aspect ratio any Slates model accepts. There is no `9:21`. */
 export type AspectRatio =
@@ -80,20 +80,28 @@ export const ALL_ASPECT_RATIOS: AspectRatio[] = [
 /** Google / non-restricted models: all ten. */
 const FULL_ASPECT_RATIOS: AspectRatio[] = ALL_ASPECT_RATIOS
 
-/** Kling's DIRECT API: eight — no `5:4`, no `4:5`. */
-const KLING_DIRECT_ASPECT_RATIOS: AspectRatio[] = [
-  '1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '21:9',
-]
-
-/** Kling carried on fal: three. This is the set the CREDITS route uses. */
-const KLING_FAL_ASPECT_RATIOS: AspectRatio[] = ['16:9', '9:16', '1:1']
-
 /**
- * Kling 4.0 (fal `kling/v4/text-to-video`): four, read off fal's OpenAPI rip
- * 2026-10-23. Image-to-video has no aspect field: "The output aspect ratio
- * follows the input frames."
+ * Kling 4.5 Preview (fal `kling/v4.5-preview/text-to-video`, OpenAPI re-checked
+ * 2026-12-21): six explicit ratios (`auto` omitted from the picker vocabulary).
+ * Image-to-video has no aspect field: "The output aspect ratio follows the
+ * start image, else the end image."
  */
-const KLING_V4_ASPECT_RATIOS: AspectRatio[] = ['16:9', '9:16', '1:1', '21:9']
+const KLING_V4_5_ASPECT_RATIOS: AspectRatio[] = ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9']
+
+/** fal `kling/v4.5-preview/text-to-video` weighted prompt ceiling:
+ *  "English characters / 52000 + other characters / 22000 must not exceed 1." */
+export const KLING_V4_5_PROMPT_LIMITS = { ascii: 52000, other: 22000 } as const
+
+/** Fractional weight of a Kling 4.5 prompt against fal's weighted ceiling (> 1 overflows). */
+export function kling45PromptWeight(prompt: string): number {
+  let ascii = 0
+  let other = 0
+  for (const ch of prompt) {
+    if ((ch.codePointAt(0) ?? 0) <= 0x7f) ascii += 1
+    else other += 1
+  }
+  return ascii / KLING_V4_5_PROMPT_LIMITS.ascii + other / KLING_V4_5_PROMPT_LIMITS.other
+}
 
 
 /** Gemini Omni Flash 1.2: two, 16:9 default (fal's v1.2 schemas, all four endpoints, read 2026-11-10). */
@@ -509,6 +517,10 @@ export interface ModelCapability {
   aspectRatios: AspectRatio[]
   /** Provider-keyed overrides. `fal` is the one that matters — see AGENT_ROUTE_PROVIDER. */
   providerAspectRatios?: Record<string, AspectRatio[]>
+  /** Whether a model accepts an empty prompt when a start frame is present, EXCEPT when a last frame is also set (Kling 4.5 Preview fal OpenAPI 2026-12-21: "Required when end_image_url is set, otherwise optional"). */
+  promptRequiredWithLastFrame?: boolean
+  /** Resolutions a completed 480p draft on this seat can finish to. Present ⟺ the seat has Draft Mode → Finish. */
+  draftFinishResolutions?: readonly ('1080p' | '4k')[]
   videoResolution?: VideoResolutionCapability
   duration?: DurationCapability
   /** Mirrors the desktop pricing row while its batch lane is unavailable. */
@@ -712,99 +724,25 @@ export const MODEL_CAPABILITIES: Record<string, ModelCapability> = {
     maxRefImages: 10,
   },
 
-  // ── Kling video ────────────────────────────────────────────────────────────
-
-  // Standard is 720p and Pro is 1080p; 4K is a separate endpoint shared by all
-  // four. Kling's own API: "std: ... The output video resolution is 720P.
-  // pro: ... The output video resolution is 1080P." The fal Standard endpoint
-  // takes no resolution parameter, and every Standard and Omni render we
-  // measured came back 1280x720 (2026-09-29). This row said 1080p until then.
+  // ── Kling 4.5 Preview (fal `kling/v4.5-preview/{text,image,draft}-to-video`) ──
   //
-  // `noReferenceImagesAt: ['4k']` on all four: the 4K seats are sold as
-  // text-to-video and image-to-video only (fal has no 4K reference-to-video).
-  // `aspectRatioWithFirstFrame`: fal's v3 and O3 image-to-video schemas have no
-  // `aspect_ratio` (the frame decides); O3 reference-to-video, where a frame
-  // with reference images lands, takes the three-ratio enum (fal OpenAPI, read
-  // 2026-11-24).
-  'kling-v3.0-std': {
-    soundCanBeDisabled: true,
-    maxPromptLength: 2500,
-    aspectRatios: KLING_DIRECT_ASPECT_RATIOS,
-    providerAspectRatios: { fal: KLING_FAL_ASPECT_RATIOS },
-    videoResolution: { options: ['720p', '4k'] },
-    // 3, not 5. The op claimed "Kling: 5-15" and refused legal 3-4s takes.
-    duration: { min: 3, max: 15, mode: 'continuous' },
-    maxIngredientImages: 4,
-    noReferenceImagesAt: ['4k'],
-  },
-
-  'kling-v3.0-pro': {
-    soundCanBeDisabled: true,
-    maxPromptLength: 2500,
-    aspectRatios: KLING_DIRECT_ASPECT_RATIOS,
-    providerAspectRatios: { fal: KLING_FAL_ASPECT_RATIOS },
-    videoResolution: { options: ['1080p', '4k'] },
-    duration: { min: 3, max: 15, mode: 'continuous' },
-    maxIngredientImages: 4,
-    noReferenceImagesAt: ['4k'],
-  },
-
-  'kling-v3.0-omni': {
-    soundCanBeDisabled: true,
-    maxPromptLength: 2500,
-    aspectRatios: KLING_DIRECT_ASPECT_RATIOS,
-    providerAspectRatios: { fal: KLING_FAL_ASPECT_RATIOS },
-    // O3 Standard: 720p, as Standard above. Omni Pro is the 1080p tier.
-    videoResolution: { options: ['720p', '4k'] },
-    duration: { min: 3, max: 15, mode: 'continuous' },
-    maxIngredientImages: 4,
-    noReferenceImagesAt: ['4k'],
-    aspectRatioWithFirstFrame: 'with-references',
-  },
-
-  'kling-v3.0-omni-pro': {
-    soundCanBeDisabled: true,
-    maxPromptLength: 2500,
-    aspectRatios: KLING_DIRECT_ASPECT_RATIOS,
-    providerAspectRatios: { fal: KLING_FAL_ASPECT_RATIOS },
-    videoResolution: { options: ['1080p', '4k'] },
-    duration: { min: 3, max: 15, mode: 'continuous' },
-    maxIngredientImages: 4,
-    noReferenceImagesAt: ['4k'],
-    aspectRatioWithFirstFrame: 'with-references',
-  },
-
-  // Kling O3 video-to-video edit (fal-only; the source clip is the canvas, so
-  // aspect/resolution/duration all follow it).
-  'kling-v3.0-omni-edit': {
-    maxPromptLength: 2500,
-    aspectRatios: KLING_FAL_ASPECT_RATIOS,
-    videoResolution: { options: ['1080p'], fixed: '1080p' },
-    duration: { min: 3, max: 15, mode: 'continuous' },
-    maxIngredientImages: 4, // elements + style refs combined (fal cap)
-  },
-
-  'kling-v3.0-omni-pro-edit': {
-    maxPromptLength: 2500,
-    aspectRatios: KLING_FAL_ASPECT_RATIOS,
-    videoResolution: { options: ['1080p'], fixed: '1080p' },
-    duration: { min: 3, max: 15, mode: 'continuous' },
-    maxIngredientImages: 4,
-  },
-
-  // Kling 4.0 (fal `kling/v4/{text-to-video,image-to-video}`, added 2026-10-23
-  // beside 3.0, which stays the default Kling). Read off fal's OpenAPI rip:
-  // second-brain/business/projects/slates/provider-docs/fal-kling-4-0-openapi-schemas.md.
-  // `resolution` 720p/1080p, schema default 1080p; ours is 720p, as on Wan 3.0
-  // and Seedance 2.5, because the default is the cheaper tier. `duration` an
-  // integer 3-30. NO reference caps: `kling/v4/reference-to-video` is not sold
-  // (Kling O3, Seedance 2.5 and Omni Flash hold the reference seat), so there is
-  // no transport for an ingredient. Frames are frame slots, not references.
-  'kling-v4.0': {
-    maxPromptLength: 26000,
-    aspectRatios: KLING_V4_ASPECT_RATIOS,
-    videoResolution: { options: ['720p', '1080p'], default: '720p' },
-    duration: { min: 3, max: 30, mode: 'continuous' },
+  // Replaces Kling 3.0 (all 4 generate seats + both O3 Edit seats) and Kling 4.0
+  // on 2026-12-21 (Eric). Every value read off fal's live OpenAPI (re-fetched
+  // 2026-12-21): 3–45s whole seconds (schema default 10; Slates default 5),
+  // 480p Draft Mode (converts to 1080p via draft-to-video before draft_expires_at,
+  // ~1 hour in live responses) or 1080p direct, sound always on, start frame /
+  // end frame / both (`@image_1` / `@image_2`; prompt required whenever end frame
+  // is set, optional with start frame alone), weighted 52k/22k prompt limit, no
+  // reference images/video/audio or edit endpoints in preview.
+  'kling-v4.5': {
+    maxPromptLength: 52000,
+    standaloneLastFrame: true,
+    promptOptionalWithFirstFrame: true,
+    promptRequiredWithLastFrame: true,
+    aspectRatios: KLING_V4_5_ASPECT_RATIOS,
+    videoResolution: { options: ['480p', '1080p'], default: '1080p' },
+    draftFinishResolutions: ['1080p'],
+    duration: { min: 3, max: 45, mode: 'continuous', default: 5 },
   },
 
   // ── Gemini Omni Flash 1.2 ──────────────────────────────────────────────────
@@ -1098,6 +1036,7 @@ export const MODEL_CAPABILITIES: Record<string, ModelCapability> = {
     aspectRatios: SEEDANCE_ASPECT_RATIOS,
     // Keep 720p as the default: a 30s take at 1080p is ~853 credits.
     videoResolution: { options: ['480p', '720p', '1080p', '4k'], default: '720p' },
+    draftFinishResolutions: ['1080p', '4k'],
     duration: { min: 4, max: 30, mode: 'continuous' },
     maxIngredientImages: 30,
     maxReferenceVideos: 10,
@@ -1327,11 +1266,23 @@ export { RETIRED_MODELS, RETIRED_SEATS, HISTORY_MODEL_LABELS, type RetiredSeat }
  * 2.1 at 1K, and `nano-banana-2-1k` is the retired Nano Banana 2 at 1K.
  */
 export function retiredModelOfKey(key: string): string | null {
-  let best = ''
-  for (const id of [...Object.keys(MODEL_CAPABILITIES), ...Object.keys(RETIRED_MODELS)]) {
-    if ((key === id || key.startsWith(`${id}-`)) && id.length > best.length) best = id
+  let bestLen = 0
+  let bestRetired: string | null = null
+  for (const id of Object.keys(MODEL_CAPABILITIES)) {
+    if ((key === id || key.startsWith(`${id}-`)) && id.length > bestLen) {
+      bestLen = id.length
+      bestRetired = null
+    }
   }
-  return best in RETIRED_MODELS ? best : null
+  for (const [id, seat] of Object.entries(RETIRED_SEATS)) {
+    for (const prefix of [id, ...(seat.keyPrefixes ?? [])]) {
+      if ((key === prefix || key.startsWith(`${prefix}-`)) && prefix.length > bestLen) {
+        bestLen = prefix.length
+        bestRetired = id
+      }
+    }
+  }
+  return bestRetired
 }
 
 // ── Queries ──────────────────────────────────────────────────────────────────
@@ -1757,6 +1708,9 @@ export function promptLengthFor(model: string, prompt: string): number {
 const maxLivePromptLength = Math.max(...Object.values(MODEL_CAPABILITIES).map(cap => cap.maxPromptLength ?? cap.maxCharacters ?? 0))
 
 export function promptLengthError(model: string | null | undefined, prompt: string | undefined): string | undefined {
+  if (model === 'kling-v4.5' && prompt && (promptLengthFor(model, prompt) > KLING_V4_5_PROMPT_LIMITS.ascii || kling45PromptWeight(prompt) > 1)) {
+    return `kling-v4.5 exceeds the weighted prompt limit (English characters / ${KLING_V4_5_PROMPT_LIMITS.ascii} + other characters / ${KLING_V4_5_PROMPT_LIMITS.other} must not exceed 1).`
+  }
   const cap = model ? MODEL_CAPABILITIES[model] : undefined
   const limit = cap?.maxPromptLength ?? cap?.maxCharacters ?? (cap?.imageResolutions ? 4000 : maxLivePromptLength)
   if (prompt && promptLengthFor(model ?? '', prompt) > limit) {
@@ -1764,10 +1718,14 @@ export function promptLengthError(model: string | null | undefined, prompt: stri
   }
 }
 
-export function videoPromptError(model: string, prompt: unknown, firstFrame: boolean, hasCuts = false): string | undefined {
+export function videoPromptError(model: string, prompt: unknown, firstFrame: boolean, hasCuts = false, lastFrame = false): string | undefined {
   const cap = MODEL_CAPABILITIES[model]
   if (prompt != null && typeof prompt !== 'string') return 'The prompt must be text.'
-  if (!prompt?.trim() && !hasCuts && !(firstFrame && cap?.promptOptionalWithFirstFrame)) return 'A prompt is required.'
+  const empty = !prompt?.trim()
+  if (empty && lastFrame && cap?.promptRequiredWithLastFrame) {
+    return `${model} requires a prompt when a last frame is attached.`
+  }
+  if (empty && !hasCuts && !(firstFrame && cap?.promptOptionalWithFirstFrame)) return 'A prompt is required.'
   return promptLengthError(model, prompt ?? undefined)
 }
 
@@ -2052,6 +2010,16 @@ export function previsModelIssue(model: string): string | null {
   const cap = getModelCapability(model)
   if (cap?.previsSupport !== 'poor') return null
   return cap.previsUnsupportedReason ?? `${model} does not reliably follow Blender previs/blocking clips; route previs clips to seedance-2.5.`
+}
+
+/** Resolutions a completed 480p draft on this model can finish into. */
+export function draftFinishResolutionsFor(model: string): readonly ('1080p' | '4k')[] {
+  return getModelCapability(model)?.draftFinishResolutions ?? []
+}
+
+/** Whether a video model supports finishable 480p Draft Mode (draft → final). */
+export function supportsFinishableDraft(model: string): boolean {
+  return draftFinishResolutionsFor(model).length > 0
 }
 
 /** Whether a video model supports a lower-cost 480p preview/draft tier. */

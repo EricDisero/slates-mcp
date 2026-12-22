@@ -96,7 +96,7 @@ const specs = [
   },
   {
     output: 'reference-kling.md',
-    source: join(brain, 'slates-prompting-kling-v3.md'),
+    source: join(brain, 'slates-prompting-kling-v4-5.md'),
     kind: 'production-skill',
   },
   {
@@ -138,10 +138,9 @@ const portableModels = [
   { id: 'nano-banana-3', guide: 'reference-nano-banana.md' },
   { id: 'seedance-2.5', guide: 'reference-seedance-2-5.md' },
   { id: 'seedance-2', guide: 'reference-seedance.md' },
-  { id: 'kling-v3', guide: 'reference-kling.md' },
+  { id: 'kling-v4.5', guide: 'reference-kling.md' },
   { id: 'omni-flash-1-2', guide: 'reference-omni-flash.md' },
   { id: 'omni-flash-1-2-edit', guide: 'reference-omni-flash.md' },
-  { id: 'kling-v3-edit', guide: 'reference-kling.md' },
   { id: 'seedance-2.5-edit', guide: 'reference-seedance-2-5.md' },
 ]
 for (const fact of MODEL_FACTS.filter((fact) => fact.tier === 'default' && fact.kind !== 'audio')) {
@@ -168,7 +167,7 @@ const crossRefs = [
   ['slates-prompting-omni-flash', 'reference-omni-flash.md'],
   ['slates-model-selection', 'SKILL.md'],
   ['slates-prompting-nano-banana-3', 'reference-nano-banana.md'],
-  ['slates-prompting-kling-v3', 'reference-kling.md'],
+  ['slates-prompting-kling-v4-5', 'reference-kling.md'],
   ['slates-character-identity', 'reference-character.md'],
   ['slates-prompting-seedance', 'reference-seedance.md'],
   ['slates-content-policy', 'reference-content-policy.md'],
