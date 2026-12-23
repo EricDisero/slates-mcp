@@ -72,6 +72,9 @@ for (const [name, input, method, path, token, body = input] of [
   ['apply_audio_preset', { projectId, timelineId, clipId, presetId: 'Desk mic' }, 'POST', '/agent/timeline/apply-audio-preset', 'saved-voices'],
   ['auto_calibrate_effect', { projectId, timelineId, clipId, effectType: 'dehum' }, 'POST', '/agent/timeline/auto-calibrate-effect', 'audio-tone'],
   ['update_clip', { projectId, clipId, effects: [{ type: 'saturation', params: { character: 'tape' } }] }, 'POST', '/agent/timeline/update-clip', 'audio-tone'],
+  ['update_clip', { projectId, clipId, effects: [{ type: 'eq', bands: [{ type: 'bell', frequency: 300, gain: -3 }] }] }, 'POST', '/agent/timeline/update-clip', 'eq-bands'],
+  ['update_clip', { projectId, clipId, effects: [{ type: 'eq', bands: [{ type: 'bell', range: -6, threshold: -32 }] }] }, 'POST', '/agent/timeline/update-clip', 'eq-list'],
+  ['update_timeline_track', { projectId, trackId, effects: [{ id: 'fx-12', type: 'eq', changeBands: [{ id: 'b2', gain: -4 }, { type: 'bell', frequency: 3200 }], removeBands: ['b1'] }] }, 'POST', '/agent/timeline/update-track', 'eq-list'],
   ['update_clip', { projectId, clipId, effects: [{ type: 'multiband' }] }, 'POST', '/agent/timeline/update-clip', 'audio-bands'],
   ['copy_effects', { projectId, from: { clipId }, to: { clipIds: [other] } }, 'POST', '/agent/timeline/copy-effects', 'effects-copy'],
   ['fit_music', { projectId, clipId, seconds: 30 }, 'POST', '/agent/timeline/fit-music', 'music-fit'],
@@ -98,6 +101,7 @@ for (const [name, input] of [['auto_duck', { projectId, trackId, duckDb: -9 }], 
 for (const [name, input, token] of [
   ['apply_audio_preset', { projectId, timelineId, clipId, presetId: 'podcast-dialogue' }, 'saved-voices'],
   ['auto_calibrate_effect', { projectId, timelineId, clipId, effectType: 'limiter' }, 'audio-tone'],
+  ['update_clip', { projectId, clipId, effects: [{ type: 'eq', bands: [{ band: 'bell3', type: 'bell', gain: -3 }] }] }, 'eq-list'],
   ['save_timeline', { projectId, name: 'Version B' }, 'timeline-copy'],
 ]) assert.equal((await call(name, input, { without: token })).sent.length, 1, `${name} without a new field needs no ${token}`)
 for (const [name, input, why] of [
@@ -115,6 +119,10 @@ for (const [name, input, why] of [
   ['edit_voice', { action: 'restore', voice: 'x' }, /whole voice object/],
   ['edit_voice', { action: 'delete', voice: { id: 'x' } }, /whole voice object/],
   ['copy_effects', { projectId, from: { clipId, trackId }, to: { trackId } }, /from/],
+  ['update_clip', { projectId, clipId, effects: [{ type: 'eq', bands: [{ gain: 3 }] }] }, /new band needs its type/],
+  ['update_clip', { projectId, clipId, effects: [{ type: 'eq', changeBands: [{ id: 'b1', gain: 3 }] }] }, /need the eq's own id/],
+  ['update_clip', { projectId, clipId, effects: [{ id: 'fx-1', type: 'eq', bands: [], removeBands: ['b1'] }] }, /no bands beside them/],
+  ['update_clip', { projectId, clipId, effects: [{ type: 'gate', bands: [] }] }, /only an eq/],
   ['fit_music', { projectId, clipId, seconds: 1 }, /seconds/],
   ['remove_range', { projectId, startSec: 1 }, /exactly one of endFrame or endSec/],
   ['put_back_words', { projectId, clipId, from: 4, to: 3 }, /before from/],
@@ -130,7 +138,7 @@ assert.match((await call('save_voice', { action: 'update', projectId, clipId }))
 assert.match((await call('edit_voice', { action: 'rename', voice: 'x' })).error.message, /rename needs name/)
 
 // ── 2. The timeline read ──
-const lists = { transitionKinds: [{ id: 'dissolve' }], audioEffects: [{ type: 'eq' }], eq: { bands: 10 }, textStyles: [{ id: 'clean' }], textFonts: [{ id: 'geist-bold' }],
+const lists = { transitionKinds: [{ id: 'dissolve' }], audioEffects: [{ type: 'eq' }], eq: { maxBands: 24 }, textStyles: [{ id: 'clean' }], textFonts: [{ id: 'geist-bold' }],
   captionPalette: ['#fff'], safeArea: { '9x16': null }, audioBitrates: [128, 320], speedRampRange: { min: 0.05, max: 20 } }
 const read = {
   success: true, timeline: { id: timelineId, frameRate: 24, width: 1080, height: 1920, taxonomy: null, tracks: [{ id: trackId, muted: false, clips: [{ id: clipId, look: null }] }] },

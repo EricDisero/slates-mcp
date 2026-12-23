@@ -1122,7 +1122,10 @@ function zodDescriptions(op) {
       ['SETTING_PARTS', list(read('src', 'shared', 'clipCopy.ts'), 'SETTING_PARTS'), 'CLIP_SETTING_PARTS', list(opsSrc, 'CLIP_SETTING_PARTS')],
       ['REVERB_SPACES', list(read('src', 'shared', 'audioEffects.ts'), 'REVERB_SPACES'), 'REVERB_SPACES', list(opsSrc, 'REVERB_SPACES')],
       ['MAX_RETURNS', value(read('src', 'shared', 'sends.ts'), 'MAX_RETURNS'), 'SHARED_EFFECTS_MAX', value(opsSrc, 'SHARED_EFFECTS_MAX')],
-      // Sound (batch 3): a saturation's characters, the built-in presets, the effects with an Auto button, a fitted song's length.
+      // Sound (batch 3): the most bands an EQ holds, what one can be and what makes it move, a saturation's characters, the built-in presets, the effects with an Auto button, a fitted song's length.
+      ['EQ_MAX_BANDS', value(read('src', 'shared', 'audioEffects.ts'), 'EQ_MAX_BANDS'), 'EQ_MAX_BANDS', value(opsSrc, 'EQ_MAX_BANDS')],
+      ['EQ_TYPES', list(read('src', 'shared', 'audioEffects.ts'), 'EQ_TYPES'), 'EQ_TYPES', list(opsSrc, 'EQ_TYPES')],
+      ['EQ_MOVE_PARAMS', list(read('src', 'shared', 'audioEffects.ts'), 'EQ_MOVE_PARAMS'), 'EQ_MOVE_PARAMS', list(opsSrc, 'EQ_MOVE_PARAMS')],
       ['SATURATION_CHARACTERS', list(read('src', 'shared', 'audioEffects.ts'), 'SATURATION_CHARACTERS'), 'SATURATION_CHARACTERS', list(opsSrc, 'SATURATION_CHARACTERS')],
       ['AUDIO_PRESETS', [.../const AUDIO_PRESETS\b[^=]*= \[([\s\S]*?)\n\]/.exec(read('src', 'shared', 'audioPresets.ts'))?.[1].matchAll(/\bid: '([^']+)'/g) ?? []].map((x) => x[1]).join(',') || null, 'AUDIO_PRESET_IDS', list(opsSrc, 'AUDIO_PRESET_IDS')],
       ['CALIBRATED_TYPES', list(read('src', 'shared', 'audioPresets.ts'), 'CALIBRATED_TYPES'), 'CALIBRATED_EFFECTS', list(opsSrc, 'CALIBRATED_EFFECTS')],
