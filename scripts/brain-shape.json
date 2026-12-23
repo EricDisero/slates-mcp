@@ -86,12 +86,8 @@
   "duplicates": {
     "shingleWords": 9,
     "failAt": 12,
-    "known": {
-      "slates-prompting-seedance + slates-prompting-seedance-2-5": 101,
-      "slates-blocking-to-prompt + slates-dialogue-blocking": 48,
-      "slates-blocking-to-prompt + slates-restyle-from-blocking": 25
-    },
-    "about": "Pairs of files that shared a passage when the check landed (2026-10-25), with the count of nine-word runs they shared then. Each is a lesson in two homes to merge; a count may only fall, and the lint fails on any new pair at failAt or more."
+    "known": {},
+    "about": "Pairs of files allowed to share a passage, with their count of nine-word runs. The three known on 2026-10-25 were merged on 2026-12-23, so none is allowed now: the lint fails on any pair at failAt or more."
   },
   "sourcesSince": "8da4f09",
   "brainSourcesSince": "f141330"
