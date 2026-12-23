@@ -1405,10 +1405,13 @@ export function upscaledFrom(model: string, resolution: string | undefined): Vid
   return MODEL_CAPABILITIES[model]?.videoResolution?.upscaledFrom?.[resolution as VideoResolution]
 }
 
-export function videoResolutionsFor(model: string): VideoResolution[] {
+/** `face` 'real': the real-person route, which makes fewer sizes on some rows. */
+export function videoResolutionsFor(model: string, face?: boolean | 'real'): VideoResolution[] {
   const vr = MODEL_CAPABILITIES[model]?.videoResolution
   if (!vr) return []
-  return vr.fixed ? [vr.fixed] : vr.options
+  const all = vr.fixed ? [vr.fixed] : vr.options
+  const real = face === 'real' ? SEEDANCE_26[model]?.fal.base : undefined
+  return real ? all.filter((r) => Object.hasOwn(real, r)) : all
 }
 
 /** The resolution a model would actually run at. Fixed wins; else keep a legal
@@ -1903,11 +1906,14 @@ export function checkAspectRatio(
   return `${label} does not accept aspectRatio "${aspectRatio}". It accepts ${legal.join(', ')}. Pick one of those, or switch to a model that takes the shape you want.`
 }
 
-export function checkVideoResolution(model: string, videoResolution: string | undefined, label: string = model): string | null {
+export function checkVideoResolution(model: string, videoResolution: string | undefined, label: string = model, face?: boolean | 'real'): string | null {
   if (!videoResolution) return null
-  const legal = videoResolutionsFor(model)
+  const legal = videoResolutionsFor(model, face)
   if (legal.length === 0) return null
   if (legal.includes(videoResolution as VideoResolution)) return null
+  if (videoResolutionsFor(model).includes(videoResolution as VideoResolution)) {
+    return `${label} with a real person needs ${legal.join(' or ')}, not ${videoResolution}.`
+  }
   const vr = MODEL_CAPABILITIES[model]?.videoResolution
   if (vr?.fixed) {
     return `${label} renders at ${vr.fixed} only: it has no resolution parameter, so videoResolution "${videoResolution}" cannot apply. Drop the param.`
@@ -1935,6 +1941,8 @@ export function checkVideoParams(
     lastFrame?: boolean
     /** Free reference images (ingredients, characters, environments, styles). */
     referenceImages?: number
+    /** The face route the request takes: AI face `true`, a consented real person 'real'. */
+    face?: boolean | 'real'
     label?: string
   }
 ): { field: 'aspectRatio' | 'videoResolution' | 'references' | 'duration'; message: string } | null {
@@ -1944,7 +1952,7 @@ export function checkVideoParams(
     ? checkAspectRatio(model, req.aspectRatio, req.provider, name)
     : null
   if (ratio) return { field: 'aspectRatio', message: ratio }
-  const resolution = checkVideoResolution(model, req.videoResolution, name)
+  const resolution = checkVideoResolution(model, req.videoResolution, name, req.face)
   if (resolution) return { field: 'videoResolution', message: resolution }
   if (refs > 0 && maxIngredientImagesFor(model) > 0 && maxIngredientImagesFor(model, req.videoResolution) === 0) {
     return { field: 'references', message: `${name} takes no reference images at ${req.videoResolution}. Pick a lower resolution, or remove the references.` }
@@ -2109,7 +2117,3 @@ export function supportsFinishableDraft(model: string): boolean {
   return draftFinishResolutionsFor(model).length > 0
 }
 
-/** Whether a video model supports a lower-cost 480p preview/draft tier. */
-export function supportsDraftResolution(model: string): boolean {
-  return getModelCapability(model)?.videoResolution?.options.includes('480p') ?? false
-}

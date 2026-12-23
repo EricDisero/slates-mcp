@@ -418,6 +418,7 @@ await assert.rejects(seedSpeech('a'.repeat(9999) + '漢'), /10000.*characters/, 
       { model: 'happywan-vref-720p-10s', cost_credits: 22 },
       { model: 'happywan-vref-720p-15s', cost_credits: 33 },
       { model: 'magi-2-1080p-5s', cost_credits: 25 },
+      { model: 'seedance-2.6-flash-realface-1080p-30s', cost_credits: 613 },
     ]
     const cloud = {
       get: async (path) => {
@@ -784,6 +785,22 @@ await assert.rejects(seedSpeech('a'.repeat(9999) + '漢'), /10000.*characters/, 
     }), ctx)
     assert.equal(textOnly.data?.advisory?.kind, 'missing-subject-assets', '"Mara under #c8ff00 light" still gets the missing-subject advisory')
     assert.equal(calls.posts.length, 0)
+  }
+
+  // A costly Flash take with a real person quotes: the draft hint never prices a size that route does not make.
+  {
+    const { ctx } = makeMockCtx()
+    const flash = { projectId, prompt: 'She turns to the window.', aspectRatio: '16:9', duration: 30, seedanceRealFace: true, realFaceConsent: true }
+    const ask = (videoResolution) => generateVideo.run(generateVideo.input.parse({ ...flash, model: 'seedance-2.6-flash', videoResolution }), ctx)
+    const quote = await ask('1080p')
+    assert.deepEqual([quote.data.requires_confirm, quote.data.draft_hint], [true, undefined], JSON.stringify(quote.data))
+    const unmade = await ask('480p')
+    assert.match(unmade.data.message, /real person needs 720p or 1080p, not 480p/)
+    assert.deepEqual(unmade.data.missing, ['videoResolution'])
+    assert.equal(unmade.data.estimated_credits, undefined, 'and is never priced')
+    const estimate = await estimateGenerationCost.run(estimateGenerationCost.input.parse({ model: 'seedance-2.6-flash', videoResolution: '480p', duration: 5, seedanceRealFace: true }), ctx)
+      .then((r) => r.data.message, (e) => e.message)
+    assert.match(estimate, /real person needs 720p or 1080p/)
   }
 
   // Interceptor 3: high-cost 1080p Seedance without video ref attaches 1-line 480p draft hint (non-blocking on confirm=true).

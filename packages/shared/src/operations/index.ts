@@ -60,7 +60,7 @@ import {
   aspectRatioUnion, videoResolutionUnion, durationBounds,
   aspectRatioApplies, promptLengthError, promptLengthFor, videoPromptError, aspectRatiosFor, videoResolutionsFor, getModelCapability, defaultVideoResolutionFor,
   maxIngredientImagesFor, maxReferenceVideosFor, frameReferenceSlots, audioCopyLineError, editSourceBounds, editSourceBilledSeconds, editOutputSeconds,
-  previsModelIssue, supportsDraftResolution, draftFinishResolutionsFor, supportsFinishableDraft,
+  previsModelIssue, draftFinishResolutionsFor, supportsFinishableDraft,
   checkAspectRatio, checkVideoResolution,
   describeAspectRatios, describeVideoResolutions, describeDurations,
   describeReferenceImageCaps,
@@ -6105,6 +6105,8 @@ function assertVideoCapabilities(input: {
   characterAssetIds?: string[]
   environmentAssetIds?: string[]
   styleAssetIds?: string[]
+  seedanceFace?: boolean
+  seedanceRealFace?: boolean
 }): { requires_clarification: true; missing: string[]; message: string } | null {
   // `checkVideoParams` is the verdict the desktop's composition check reads too
   // (the prompt bar, the agent route and the handlers), so the op and the app
@@ -6121,6 +6123,7 @@ function assertVideoCapabilities(input: {
       (input.characterAssetIds?.length ?? 0) +
       (input.environmentAssetIds?.length ?? 0) +
       (input.styleAssetIds?.length ?? 0),
+    face: seedanceFaceRoute(input),
   })
   return refusal
     ? { requires_clarification: true, missing: [refusal.field === 'references' ? 'videoResolution' : refusal.field], message: refusal.message }
@@ -6132,6 +6135,11 @@ function assertVideoCapabilities(input: {
 function referenceVideoClips(input: { videoReferenceSecondsEach?: readonly number[]; videoReferenceSeconds?: number; videoRefSeconds?: number }): number[] {
   const single = input.videoReferenceSeconds ?? input.videoRefSeconds
   return [...(input.videoReferenceSecondsEach ?? []), ...(single ? [single] : [])]
+}
+
+/** The face route a request takes, as the shared checks read it. */
+function seedanceFaceRoute(input: { seedanceFace?: boolean; seedanceRealFace?: boolean }): boolean | 'real' {
+  return input.seedanceRealFace ? 'real' : !!input.seedanceFace
 }
 
 /** The reference-seconds gate, on every model: `checkReferenceSeconds` is the
@@ -6230,16 +6238,14 @@ export function videoCostKey(input: {
     // quote a real key at a fraction of the real bill. The ladder itself lives in
     // MODEL_CAPABILITIES; only the per-version DEFAULT is stated below.
     const res = input.videoResolution ?? defaultVideoResolutionFor(input.model) ?? '720p'
-    const modern = SEEDANCE_26[input.model]
-    if (input.seedanceRealFace && modern && !Object.hasOwn(modern.fal.base, res)) {
-      throw new Error('Seedance 2.6 Flash with a real person needs 720p or 1080p.')
-    }
+    const unmade = checkVideoResolution(input.model, res, input.model, seedanceFaceRoute(input))
+    if (unmade) throw new Error(unmade)
     const face = input.seedanceRealFace ? '-realface' : input.seedanceFace ? '-face' : ''
     if (refVideo.billed > 0) {
       // Each rail bills a short reference its own way: seedanceBilledInputSeconds.
       // Never clamped: a total past the last priced key is no price at all, and
       // `referenceSecondsRefusal` has already refused a set outside the row's bounds.
-      const billedIn = seedanceBilledInputSeconds(input.model, input.seedanceRealFace ? 'real' : input.seedanceFace, refVideo.billed, input.duration)
+      const billedIn = seedanceBilledInputSeconds(input.model, seedanceFaceRoute(input), refVideo.billed, input.duration)
       return `${input.model}${face}-vref-${res}-${billedIn + input.duration}s`
     }
     return `${input.model}${face}-${res}-${input.duration}s`
@@ -7552,7 +7558,8 @@ export const generateVideo: Operation<{
       !input.seedanceDraft &&
       videoRefIds.length === 0 &&
       totalCents > CONFIRM_CREDITS &&
-      supportsDraftResolution(input.model)
+      supportsFinishableDraft(input.model) &&
+      videoResolutionsFor(input.model, seedanceFaceRoute(input)).includes('480p')
     ) {
       const draftKey = videoCostKey({
         model: input.model as VideoModel,
@@ -7570,9 +7577,7 @@ export const generateVideo: Operation<{
           draftCredits = candidate
           draftHint =
             `Draft hint: a 480p draft costs ${fmtCredits(candidate)} vs ${fmtCredits(totalCents)} at ${input.videoResolution} (no blocking/motion ref locks motion yet)` +
-            (supportsFinishableDraft(input.model)
-              ? ' — test motion on a draft (seedanceDraft=true) and finish keepers with slates_finish_draft.'
-              : '.')
+            ' — test motion on a draft (seedanceDraft=true) and finish keepers with slates_finish_draft.'
         }
       }
     }
