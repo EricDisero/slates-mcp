@@ -73,7 +73,8 @@ const TOOL_RESULT_CHARS = 6000
 const RUN_TIMEOUT_MS = 15 * 60_000
 // Google's service sometimes takes a request and never answers (measured 2026-12-23). Such a session is stopped and
 // started again, at most RETRIES times, as is one whose gate let a refused tool through; neither is ever scored.
-const STALL_MS = 3 * 60_000
+// Antigravity also prints nothing while its model thinks (over two minutes on a long plan), so the limit sits well past that.
+const STALL_MS = 6 * 60_000
 const RETRIES = 4
 const resume = process.argv.includes('--resume')
 
