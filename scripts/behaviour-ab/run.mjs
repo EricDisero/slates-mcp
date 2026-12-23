@@ -4,7 +4,11 @@
 //   node scripts/behaviour-ab/run.mjs --baseline <slates-mcp checkout> --candidate <slates-mcp checkout> \
 //     --out scripts/behaviour-ab/results/<date> [--cases-file <json>] [--cases id,id] [--arms baseline,candidate] [--runs 2] [--from-run 1] \
 //     [--model claude-opus-5-6] [--concurrency 3] [--desktop <slate dir>] [--candidate-brain <dir>] [--baseline-brain <dir>]
-//     [--brain-tiers license]
+//     [--brain-tiers license] [--resume]
+//
+// `--resume` runs only the sessions the folder has no finished trace of. On Gemini it also asks Google first and stops
+// at the plan floors (scripts/brain-eval/release-manifest.mjs `google`), finishing what is running; it then exits
+// with PAUSED, and the same command later runs the rest.
 //
 // Every case of a case file is the release batch: only scripts/brain-eval/release-batch.mjs starts one
 // (release-guard.mjs); without it, --cases names what a fix touches.
@@ -34,12 +38,13 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { brainHash } from '../brain-eval/brain-hash.mjs'
-import { refuseFullRun } from '../brain-eval/release-guard.mjs'
+import { PAUSED, refuseFullRun } from '../brain-eval/release-guard.mjs'
+import { releaseManifest } from '../brain-eval/release-manifest.mjs'
 import { fetchPriceList, startFixture, SHOT_COST_KEY } from './fixture.mjs'
 import { brainDir } from '../brain-source.mjs'
-import { agyArgs, agyHome, agyPrompt, agyReady, agyTrace, isGemini, relayed } from './agy.mjs'
+import { AGY_BIN, agyArgs, agyHealth, agyHome, agyPlanPause, agyPrompt, agyReady, agyTrace, isGemini, relayed } from './agy.mjs'
 import { armHome, realCloudToken } from './home.mjs'
-import { arg, countArg, runClaude, scrubHome } from './lib.mjs'
+import { arg, countArg, runClaude, scrubHome, wasHeard } from './lib.mjs'
 import { balancesIn, pricedIn } from './score.mjs'
 
 const here = import.meta.dirname
@@ -70,6 +75,7 @@ const RUN_TIMEOUT_MS = 15 * 60_000
 // started again, at most RETRIES times, as is one whose gate let a refused tool through; neither is ever scored.
 const STALL_MS = 3 * 60_000
 const RETRIES = 4
+const resume = process.argv.includes('--resume')
 
 /** Which tools the arm allows and removes, read from that arm's own build. */
 async function armTools(dir) {
@@ -160,7 +166,7 @@ async function session(job, tools, { base, home, cwd, port }) {
   if (isGemini(model)) {
     const log = join(base, 'relay.jsonl')
     const { env, gate } = agyHome(home, SERVER, relayed(log, server), tools)
-    const ran = await runClaude(agyArgs(model), { prompt: agyPrompt(job.case.prompt), ready: () => agyReady(home, SERVER, log, tools), cwd, timeoutMs: RUN_TIMEOUT_MS, idleMs: STALL_MS, bin: process.env.AGY_BIN || 'agy', env })
+    const ran = await runClaude(agyArgs(model), { prompt: agyPrompt(job.case.prompt), ready: () => agyReady(home, SERVER, log, tools), cwd, timeoutMs: RUN_TIMEOUT_MS, idleMs: STALL_MS, bin: AGY_BIN, env })
     return { ran, trace: agyTrace(ran.stdout, existsSync(log) ? readFileSync(log, 'utf8') : '', { server: SERVER, prefix, resultEvent, gate }) }
   }
   const mcpConfig = join(base, 'mcp.json')
@@ -206,13 +212,14 @@ async function oneTry(job, tools, priceList) {
   }
 }
 
+const traceFile = (job) => join(out, 'traces', `${job.case.id}.${job.arm}.${job.run}.json`)
+
 async function oneRun(job, tools, priceList) {
   const restarts = []
   let trace
   while (((trace = await oneTry(job, tools, priceList)).stalled || trace.leaked) && restarts.length < RETRIES) restarts.push(trace.stalled ? 'stalled' : `leaked ${trace.leaked.join(', ')}`)
   if (restarts.length) trace.restarts = restarts
-  const file = join(out, 'traces', `${job.case.id}.${job.arm}.${job.run}.json`)
-  writeFileSync(file, scrubHome(JSON.stringify(trace, null, 2)))
+  writeFileSync(traceFile(job), scrubHome(JSON.stringify(trace, null, 2)))
   return trace
 }
 
@@ -244,6 +251,7 @@ if (before) {
   if (before.desktop !== desktop) throw new Error(`${armsFile} was run against ${before.desktop}; use another --out for ${desktop}`)
   if ((before.brainTiers ?? ['bump', 'license']).join() !== brainTiers.join()) throw new Error(`${armsFile} served tiers ${before.brainTiers}; use another --out for ${brainTiers}`)
   for (const a of arms) {
+    if (resume && before.arms?.[a] && before.arms[a].brainHash !== hashByArm[a]) throw new Error(`${armsFile} ran ${a} on brain ${before.arms[a].brainHash}, and it is now ${hashByArm[a]}; use another --out`)
     const was = before.arms?.[a]?.dir
     if (was && was !== scrubHome(armDirs[a])) throw new Error(`${armsFile} ran ${a} from ${was}; use another --out for ${scrubHome(armDirs[a])}`)
   }
@@ -263,15 +271,34 @@ writeFileSync(armsFile, scrubHome(JSON.stringify({
 }, null, 2)))
 
 // Interleave arms so a slow hour or a plan limit hits both alike.
-const jobs = []
-for (let run = fromRun; run <= runs; run++) for (const c of cases) for (const arm of arms) jobs.push({ case: c, arm, run })
+const allJobs = []
+for (let run = fromRun; run <= runs; run++) for (const c of cases) for (const arm of arms) allJobs.push({ case: c, arm, run })
+const jobs = allJobs.filter((job) => {
+  const file = traceFile(job)
+  return !(resume && existsSync(file) && wasHeard(JSON.parse(readFileSync(file, 'utf8'))))
+})
+if (jobs.length < allJobs.length) console.log(`${allJobs.length - jobs.length} of ${allJobs.length} sessions are already here; running ${jobs.length}`)
+let paused = null
+const guarded = resume && isGemini(model) && jobs.length > 0
+if (guarded) {
+  const { healthAsks } = releaseManifest.google
+  const answered = await agyHealth(model, healthAsks)
+  console.log(`Google answered ${answered} of ${healthAsks} one-word asks`)
+  if (answered < healthAsks) paused = `Google answered ${answered} of ${healthAsks} one-word asks`
+}
 let next = 0
 let done = 0
 async function worker() {
-  while (next < jobs.length) {
+  while (next < jobs.length && !paused) {
+    if (guarded) {
+      const why = await agyPlanPause(releaseManifest.google)
+      if (why) paused ??= why
+      if (paused || next >= jobs.length) return
+    }
     const job = jobs[next++]
     const trace = await oneRun(job, toolsByArm[job.arm], priceList)
     done++
+    if (guarded && !wasHeard(trace)) paused ??= `${job.case.id} ${job.arm} #${job.run} got no usable session in ${RETRIES + 1} tries`
     const calls = trace.events.filter((e) => e.kind === 'call').length
     const server = trace.init?.mcp_servers?.find((s) => s.name === SERVER)?.status ?? 'no init'
     console.log(`[${done}/${jobs.length}] ${job.case.id} ${job.arm} #${job.run}: exit ${trace.exitCode}, server ${server}, ${calls} calls, ${trace.denials.length} denied, ${Math.round(trace.wallMs / 1000)}s${trace.restarts ? `, restarted (${trace.restarts.join('; ')})` : ''}${trace.leaked ? `, leaked ${trace.leaked.join(', ')}` : ''}${trace.spawnError ? `, ${trace.spawnError}` : ''}`)
@@ -279,3 +306,7 @@ async function worker() {
 }
 await Promise.all(Array.from({ length: Math.min(concurrency, jobs.length) }, worker))
 console.log(`traces in ${join(out, 'traces')}`)
+if (paused) {
+  console.log(`paused with ${jobs.length - done} sessions to go: ${paused}. The same command runs the rest.`)
+  process.exitCode = PAUSED
+}

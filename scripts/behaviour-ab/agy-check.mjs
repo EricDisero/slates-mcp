@@ -5,8 +5,8 @@ import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { agyHome, agyReady, agyTrace } from './agy.mjs'
-import { runClaude } from './lib.mjs'
+import { agyHome, agyLeft, agyPause, agyReady, agyTrace } from './agy.mjs'
+import { runClaude, wasHeard } from './lib.mjs'
 
 const base = mkdtempSync(join(tmpdir(), 'slates-agy-check-'))
 try {
@@ -69,6 +69,14 @@ createInterface({ input: process.stdin }).on('line', (l) => { const m = JSON.par
   const quiet = (code, idleMs) => runClaude(['-e', code], { prompt: '', cwd: base, timeoutMs: 20_000, idleMs, bin: process.execPath })
   const [hung, slow] = await Promise.all([quiet('console.log(1); setInterval(() => {}, 1e3)', 1500), quiet('let n = 0; const t = setInterval(() => { console.log(n); if (++n > 8) clearInterval(t) }, 300)', 1500)])
   assert.deepEqual([hung.stalled, slow.stalled, slow.code], [true, false, 0], 'a silent session is stopped, a slow one that talks is not')
+
+  const plan = (week, fiveHour) => agyLeft(JSON.stringify({ command: { data: { groups: [{ buckets: [{ id: 'gemini-weekly', remaining_fraction: week }, { id: 'gemini-5h', remaining_fraction: fiveHour }] }] } } }))
+  const floors = { weekFloor: 0.25, fiveHourFloor: 0.08 }
+  assert.equal(agyPause(plan(0.26, 0.5), floors), null, 'above both floors it goes on')
+  assert.match(agyPause(plan(0.25, 0.5), floors), /week/)
+  assert.match(agyPause(plan(0.5, 0.05), floors), /five-hour/)
+  assert.match(agyPause(agyLeft('Sign in first'), floors), /could not be read/)
+  assert.deepEqual([{ exitCode: 0 }, { exitCode: 1 }, { exitCode: null, timedOut: true }, { exitCode: 1, stalled: true }, { exitCode: 0, leaked: ['x'] }, { exitCode: null }].map(wasHeard), [true, true, true, false, false, false], 'only a session the model never had runs again')
   console.log(`agy-check: the gate refused ${refused.length} calls it should; the relay and the trace hold.`)
 } finally {
   rmSync(base, { recursive: true, force: true, maxRetries: 3 })

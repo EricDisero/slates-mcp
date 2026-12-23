@@ -28,6 +28,12 @@ export const releaseManifest = {
   craftSample: { cases: sampled, model: 'claude-opus-5-6', runs: 2, noise: 0.1 },
   routing: { cases: cases('routing'), model: 'sonnet', runs: 2, floor: 0.9 },
   allowedLostRuns: 1,
+  // The Gemini batch runs every brief once in both arms before any runs twice, starts only when Google answers every
+  // one-word ask, and stops at these shares of the plan. It picks up later with the sessions it still lacks, and nobody
+  // scores it in between. All repetitions run: repeating only the briefs a new brain lost gives its bad luck a second
+  // try and keeps its good luck, and a brain that is 0.1 worse then passes 17 times as often (20,000 draws from the
+  // 2026-11-29 batch, 2026-12-23).
+  google: { healthAsks: 8, weekFloor: 0.25, fiveHourFloor: 0.08 },
 }
 
 export const mean = (values) => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null

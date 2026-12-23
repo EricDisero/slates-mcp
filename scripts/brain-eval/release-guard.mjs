@@ -6,6 +6,9 @@
 // fix is diagnosed. behaviour-ab/run.mjs and routing.mjs call this before they build an arm or spawn a session.
 export const RELEASE_BATCH_ENV = 'SLATES_RELEASE_BATCH'
 
+/** Exit code of a batch that stopped before its last session and can be picked up where it left off. */
+export const PAUSED = 3
+
 /** Ends the process when `selected` cases are the whole set of `total` and release-batch.mjs did not start it. */
 export function refuseFullRun(script, { selected, total }) {
   if (selected < total || process.env[RELEASE_BATCH_ENV]) return

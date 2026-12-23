@@ -6,10 +6,11 @@
 // tool but the arm's read-only Slates ones; the settings refuse the same again, since Antigravity runs a tool whose
 // hook breaks; a session where one ran anyway is thrown out (`leaked`). The brief is sent once the Slates tools are
 // loaded: sent earlier, a session planned from web searches with no Slates tool in sight (2026-12-23). Billable tools and the Blender bridge are switched off in the MCP config.
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { decide } from './agy-gate.mjs'
-import { START_ENV } from './lib.mjs'
+import { runClaude, START_ENV } from './lib.mjs'
 
 /** What Slates Director starts on for an Antigravity customer who never picked a model: `gemini-4-neon` at `high`, the
  *  current values of a fresh private session (slate src/main/studio-agent/hosts/antigravity.ts, read 2026-12-23). */
@@ -18,6 +19,14 @@ export const isGemini = (model) => model.startsWith('gemini-')
 
 const KEEP = new Set(['PATH', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP', 'TMPDIR', 'SYSTEMROOT', 'WINDIR', 'SYSTEMDRIVE', 'COMSPEC', 'PATHEXT', 'USER', 'LOGNAME', 'USERNAME', 'LANG', 'LC_ALL', 'TERM', 'SHELL'])
 const quoted = (path) => `"${path.replaceAll('\\', '/')}"`
+
+export const AGY_BIN = process.env.AGY_BIN || 'agy'
+
+/** The environment a session runs with: `home` for its own, and no key or setting of ours. */
+function agyEnv(home) {
+  const env = Object.fromEntries(Object.entries(START_ENV).filter(([k]) => KEEP.has(k.toUpperCase())))
+  return { ...env, HOME: home, USERPROFILE: home, GEMINI_HOME: join(home, '.gemini'), AGY_CLI_DISABLE_AUTO_UPDATE: 'true' }
+}
 
 /** Write the private profile under `home`; returns the environment the session runs with and its gate's rules. */
 export function agyHome(home, name, server, tools) {
@@ -33,8 +42,51 @@ export function agyHome(home, name, server, tools) {
   const gate = { server: name, allowed: tools.allowed, folder }
   const command = `${quoted(process.execPath)} ${quoted(join(import.meta.dirname, 'agy-gate.mjs'))} ${quoted(write(join(home, 'gate.json'), gate))}`
   write(join(profile, 'config', 'hooks.json'), { gate: { PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command, timeout: 60 }] }] } })
-  const env = Object.fromEntries(Object.entries(START_ENV).filter(([k]) => KEEP.has(k.toUpperCase())))
-  return { gate, env: { ...env, HOME: home, USERPROFILE: home, GEMINI_HOME: profile, AGY_CLI_DISABLE_AUTO_UPDATE: 'true' } }
+  return { gate, env: agyEnv(home) }
+}
+
+/** One short Antigravity command in a throwaway home; its output, or null when it failed or took over a minute. */
+async function agyOnce(args) {
+  const home = mkdtempSync(join(tmpdir(), 'slates-agy-ask-'))
+  try {
+    const { code, stdout } = await runClaude(args, { prompt: '', cwd: home, timeoutMs: 60_000, bin: AGY_BIN, env: agyEnv(home) })
+    return code === 0 ? stdout : null
+  } finally {
+    try { rmSync(home, { recursive: true, force: true, maxRetries: 3 }) } catch {}
+  }
+}
+
+/** What `agy usage --json` says is left of the Google plan, 0 to 1 each, or null when it does not say. */
+export function agyLeft(usageJson) {
+  try {
+    const buckets = JSON.parse(usageJson).command.data.groups.flatMap((g) => g.buckets)
+    const left = (id) => buckets.find((b) => b.id === id)?.remaining_fraction
+    const [week, fiveHour] = [left('gemini-weekly'), left('gemini-5h')]
+    return Number.isFinite(week) && Number.isFinite(fiveHour) ? { week, fiveHour } : null
+  } catch { return null }
+}
+
+/** Why a batch should not start another session, or null. An unreadable plan counts as a reason. */
+export function agyPause(left, { weekFloor, fiveHourFloor }) {
+  if (!left) return "the Google plan's usage could not be read"
+  const low = [['week', left.week, weekFloor], ['five-hour limit', left.fiveHour, fiveHourFloor]].find(([, has, floor]) => has <= floor)
+  return low ? `${(low[1] * 100).toFixed(1)}% of the Google ${low[0]} is left, and the batch stops at ${low[2] * 100}%` : null
+}
+
+/** agyPause on the plan as it stands now, asking twice before it gives up on an answer. */
+export async function agyPlanPause(floors) {
+  const read = async () => agyLeft(await agyOnce(['usage', '--json']))
+  return agyPause((await read()) ?? (await read()), floors)
+}
+
+/** How many of `asks` one-word questions the model answers, four at a time. */
+export async function agyHealth(model, asks) {
+  let started = 0, answered = 0
+  const worker = async () => {
+    while (started++ < asks) if (/ready/i.test((await agyOnce(['--no-server', '--model', model, '-p', 'Reply with the word ready.'])) ?? '')) answered++
+  }
+  await Promise.all(Array.from({ length: 4 }, worker))
+  return answered
 }
 
 export const agyArgs = (model) => ['--no-server', '--disable-slash-commands', '--model', model, '--input-format', 'stream-json', '--output-format', 'stream-json', '-p', '']

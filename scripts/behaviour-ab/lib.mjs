@@ -92,6 +92,12 @@ export function runClaude(args, { prompt, cwd, timeoutMs, idleMs, ready, bin = p
   })
 }
 
+/**
+ * Whether a trace is a session the model really had. One the service never answered, that a leaked tool spoiled or that
+ * never started is not, and runs again; one that ran and failed is a result, and stands.
+ */
+export const wasHeard = (trace) => !trace.stalled && !trace.leaked && !(trace.exitCode == null && !trace.timedOut)
+
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 /**
