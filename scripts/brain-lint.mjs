@@ -26,6 +26,8 @@
 //      or a list with no blank line between its items; a brand-new unstaged file counts as wholly
 //      added) carries a `<!-- src: what it came from, YYYY-MM-DD -->` comment, inline or on the
 //      line right after it (agents never see comments).
+//   9. every tool has a guide that names it, or a line in brain-unnamed-ops.json saying it is
+//      housekeeping: a paid-for tool no guide names is one the Director never offers.
 //
 // A pinned overlap that has since shrunk prints a warning, so the pin gets lowered (Eric's call).
 //
@@ -532,6 +534,33 @@ function sourceCheckInTempRepo() {
   }
 }
 
+/** Tools no guide names. `ops` are the registry's ids; `housekeeping` the ones that need no guide. */
+function unnamedOps(ops, text, housekeeping) {
+  const named = (id) => new RegExp(`${id}(?![a-z0-9_])`).test(text)
+  return [
+    ...ops.filter((id) => !named(id) && !housekeeping.includes(id))
+      .map((id) => `${id}: no guide names it, so the Director never offers it. Name it in the playbook for its job, or list it in scripts/brain-unnamed-ops.json if it is housekeeping`),
+    ...housekeeping.filter((id) => !ops.includes(id) || named(id))
+      .map((id) => `${id}: ${ops.includes(id) ? 'a guide names it now' : 'no such tool'}, so take it out of scripts/brain-unnamed-ops.json`),
+  ]
+}
+
+function toolProblems(skills) {
+  const src = readFileSync(join(REPO, 'packages/shared/src/operations/index.ts'), 'utf8')
+  const ops = [...new Set([...src.matchAll(/^  id: '(slates_[a-z0-9_]+)'/gm)].map((m) => m[1]))]
+  if (ops.length < 200) throw new Error(`found only ${ops.length} tools in operations/index.ts: the pattern no longer matches`)
+  const text = Object.values(skills).join('\n') + readFileSync(join(REPO, 'packages/shared/src/prompts/agent-doctrine.ts'), 'utf8')
+  const { housekeeping } = JSON.parse(readFileSync(join(import.meta.dirname, 'brain-unnamed-ops.json'), 'utf8'))
+  return unnamedOps(ops, text, housekeeping)
+}
+
+function selfTestTools() {
+  const got = (ops, text, list) => unnamedOps(ops, text, list).length
+  if (got(['slates_a', 'slates_a_b'], 'use `slates_a_b`', []) !== 1) throw new Error('self-test: a tool named only inside a longer name was not caught')
+  if (got(['slates_a'], '', ['slates_a']) !== 0) throw new Error('self-test: a listed tool was refused')
+  if (got(['slates_a'], 'slates_a', ['slates_a', 'slates_gone']) !== 2) throw new Error('self-test: a stale list line was not caught')
+}
+
 function measure(skills) {
   const totals = {}
   for (const [name, text] of Object.entries(skills)) {
@@ -555,7 +584,7 @@ function main() {
   const skills = readSkills()
   if (process.argv.includes('--measure')) return measure(skills)
   const added = addedSinceBoth(skills)
-  const failures = lintBrain(skills, { added })
+  const failures = [...lintBrain(skills, { added }), ...toolProblems(skills)]
   for (const warning of pinWarnings(skills)) console.warn(`brain lint warning: ${warning}`)
   if (failures.length) {
     console.error(`brain lint: ${failures.length} problem(s):\n  ${failures.join('\n  ')}`)
@@ -563,12 +592,13 @@ function main() {
   }
   if (process.argv.includes('--self-test')) {
     selfTestServedGuides()
+    selfTestTools()
     selfTest(skills)
   }
   const ops = Object.values(skills).filter((t) => OPERATIVE_RE.test(t)).length
   const cards = Object.values(skills).filter((t) => CARD_START_RE.test(t)).length
   const known = Object.keys(SHAPE.duplicates.known).length
-  console.log(`✓ brain lint: ${Object.keys(skills).length} files in their pinned layers; router ${words(skills[ROUTER].replace(DIRECTOR_RE, ''))} words, Director card ${words(DIRECTOR_RE.exec(skills[ROUTER])[1])}; ${ops} operative summaries, ${cards} craft cards; every file and layer under its cap; no new shared passage (${known} known overlaps pinned); ${added ? `every block added since ${SHAPE.sourcesSince} here and ${SHAPE.brainSourcesSince} in the brain sourced` : 'sources not checked'}`)
+  console.log(`✓ brain lint: ${Object.keys(skills).length} files in their pinned layers; router ${words(skills[ROUTER].replace(DIRECTOR_RE, ''))} words, Director card ${words(DIRECTOR_RE.exec(skills[ROUTER])[1])}; ${ops} operative summaries, ${cards} craft cards; every file and layer under its cap; no new shared passage (${known} known overlaps pinned); every tool named by a guide or listed as housekeeping; ${added ? `every block added since ${SHAPE.sourcesSince} here and ${SHAPE.brainSourcesSince} in the brain sourced` : 'sources not checked'}`)
 }
 
 // Run as a script, not when another check imports the parser.
