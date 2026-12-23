@@ -326,7 +326,7 @@ export const MODEL_FACTS: ModelFact[] = [
     kind: 'video',
     // Takes reference images (subject swaps, location swaps, painted Video Brush masks) on BytePlus and EvoLink.
     ...caps('seedance-2.5-edit'),
-    notes: 'DEFAULT VIDEO EDIT MODEL — the flagship video-to-video edit seat: takes the source clip plus reference images (character swaps, location swaps, painted Video Brush masks), reaches longer clips than the other edit engines, and edits audio on the same row (re-voice, re-accent, translate with re-fitted lips, replace BGM). Set seedanceFace: true when an AI character face is visible. Costs about 1.2x a plain 2.5 generation of the same length: an edit bills at twice the reduced video-reference rate.',
+    notes: 'DEFAULT VIDEO EDIT MODEL — the flagship video-to-video edit seat: takes the source clip plus reference images (character swaps, location swaps, painted Video Brush masks), takes longer clips than Omni Flash, and edits audio on the same row (re-voice, re-accent, translate with re-fitted lips, replace BGM). Set seedanceFace: true when an AI character face is visible. Costs about 1.2x a plain 2.5 generation of the same length: an edit bills at twice the reduced video-reference rate.',
   },
   {
     id: 'kling-v4.5',
@@ -374,7 +374,7 @@ export const MODEL_FACTS: ModelFact[] = [
     // be the only reference input; provide at least one reference image or
     // video with it." Same behavioural rule as Seedance 2.0.
     audioRefNeedsCompanion: true,
-    notes: 'THE AUTHORED-AUDIO SEAT — reach for H3 when the sound is part of the shot rather than a switch on it: synchronised dialogue, scene sound and an audience-only score directed as three separate layers in ONE pass, across eleven languages. Kling and Seedance treat audio as on/off. Only H3 also carries a DECLARED REFERENCE RELATIONSHIP (kept whole, partly kept, transferred, or a loose echo). VIDEO-ONLY. Its top two resolution tiers are UPSCALES of the native render, not larger generations — judge at native and upscale in post. Reference images past the fifth are a PAID key dimension: pass referenceImages when quoting.',
+    notes: 'THE AUTHORED-AUDIO SEAT — reach for H3 when the sound is part of the shot rather than a switch on it: synchronised dialogue, scene sound and an audience-only score directed as three separate layers in ONE pass, across eleven languages. Seedance only switches audio on or off, and Kling is always on. Only H3 also carries a DECLARED REFERENCE RELATIONSHIP (kept whole, partly kept, transferred, or a loose echo). VIDEO-ONLY. Its top two resolution tiers are UPSCALES of the native render, not larger generations — judge at native and upscale in post. Reference images past the fifth are a PAID key dimension: pass referenceImages when quoting.',
   },
   {
     id: 'minimax-h3-max',
@@ -457,7 +457,7 @@ export const MODEL_FACTS: ModelFact[] = [
     kind: 'video',
     // 1080p only; 10 images + 5 videos + 5 audio, each clip 2-30s, 30s per type.
     ...caps('magi-2'),
-    notes: "First on Artificial Analysis image-to-video that day, level with Seedance 2.5 inside the confidence interval, at a small fraction of its price per second. 1080p only, sound on or off. Start frame with an optional end frame, or references across images, videos and audio, each named in the prompt by what it shows; frames and references never mix, and references add nothing to the bill. Route here for small, cheap image-to-video jobs. Seedance 2.5 stays the default and runs the main workflow (draft, edit, upscale), and a Blender previs blocking always goes to Seedance 2.5 (MAGI-2 ignored one in our 2026-11-26 test). VIDEO-ONLY.",
+    notes: "First on Artificial Analysis image-to-video on 2026-11-25, level with Seedance 2.5 inside the confidence interval, at a small fraction of its price per second. 1080p only, sound on or off. Start frame with an optional end frame, or references across images, videos and audio, each named in the prompt by what it shows; frames and references never mix, and references add nothing to the bill. Route here for small, cheap image-to-video jobs. Seedance 2.5 stays the default and runs the main workflow (draft, edit, upscale), and a previs clip always goes to Seedance 2.5 (MAGI-2 ignored one in our 2026-11-26 test). VIDEO-ONLY.",
   },
   {
     id: 'seed-audio-1.5',

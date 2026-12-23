@@ -175,7 +175,7 @@ export const HARD_RULES: ReadonlyArray<Record<AgentSurface, string>> = [
     `- CONTENT POLICY: before writing prompts involving real people/celebrities, minors, brands/logos, weapons, or gore, load slates-content-policy and build the scene safe from the first word. If a provider rejects (e.g. real-face detection), explain in plain language — refunds for provider rejections are automatic.`
   ),
   both(
-    `- PROMPT IS LAW (reference doctrine): references are cited inline by name and image number ("Marcus (images 1 and 2)"); the prompt text leads. Never write role-essays about what each reference is "for".`
+    `- PROMPT IS LAW (reference doctrine): references are cited inline by name and image number ("Marcus (image 1)"); the prompt text leads. Never write role-essays about what each reference is "for".`
   ),
   both(
     `- NAMES AND DESCRIPTIONS ARE THE USER'S UI. Name each project, board or shot after the piece ("Kaiju selfie"). Keep status, process and housekeeping ("shot list", "v2", "Written from IMG-A172 and IMG-A182", "Delete freely", "scratch") in your reply. Leave the description empty unless the user supplied one worth keeping.`

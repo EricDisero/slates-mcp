@@ -106,7 +106,7 @@ const billsInputs = ['character-sheet', 'environment-plate'].some((tool) => {
   const rung = shared.MODEL_CAPABILITIES[model].defaultImageResolution
   return shared.operations.imageCostKey(model, rung, undefined, undefined, 1) !== shared.operations.imageCostKey(model, rung)
 })
-const sheetToolDefaults = `**What the sheet tools render on** (you do not pick these; omit \`model\`):
+const sheetToolDefaults = `**What the sheet tools render on** (omit \`model\`, except for a real person's sheet: pass \`nano-banana-3\`, which held a real face best):
 
 ${sheetLine('character-sheet', 'Character identity sheet')}
 ${sheetLine('environment-plate', 'Establishing image')}
