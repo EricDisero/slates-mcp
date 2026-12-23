@@ -76,6 +76,19 @@ if (unrecordedCases.length > 0) {
   }
   Object.assign(craftData.summary, craftData.arms.candidate)
 }
+// The same for routing asks added since that batch.
+const routingArms = Object.values(release.routing[0].data.arms)
+const recordedAsks = new Set(routingArms[0].results.map((r) => r.case))
+const unrecordedAsks = releaseManifest.routing.cases.filter((c) => !recordedAsks.has(c.id))
+if (unrecordedAsks.length > 0) {
+  assert.match(compareRelease(releaseBoard, { ...release, routing: recordedRelease.routing }, releaseCurrent).fail.join('\n'), /routing.*missing /, 'new routing asks invalidate an older recorded batch')
+  for (const { results } of routingArms) {
+    const sample = results.find((r) => r.hit)
+    for (const c of unrecordedAsks) {
+      for (let run = 1; run <= releaseManifest.routing.runs; run++) results.push({ ...structuredClone(sample), case: c.id, run })
+    }
+  }
+}
 assert.deepEqual(compareRelease(releaseBoard, release, releaseCurrent).fail, [], 'a complete catalog batch passes')
 
 const reuse = { reuseCraft: true }
