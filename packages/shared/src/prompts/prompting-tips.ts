@@ -209,7 +209,7 @@ const SEEDANCE_25: PromptingTipsEntry = {
 
 const SEEDANCE_26_TIPS: PromptingTipsEntry = {
   label: 'Seedance 2.6 and 2.6 Flash',
-  intro: ['Use Flash for everyday takes. Choose 2.6 for the highest-quality take or a native 4K master.'],
+  intro: ['Seedance 2.6 renders up to native 4K (Pro). Flash costs less per second and renders up to 1080p. Neither has Draft Mode: make drafts on Seedance 2.5.'],
   columns: [[
     {
       heading: 'Give each reference a job',
@@ -223,6 +223,10 @@ const SEEDANCE_26_TIPS: PromptingTipsEntry = {
       note: 'Name what visibly changes in each beat. If you supply a start or end frame, let the frame set the shape.',
     },
   ]],
+  footer: [
+    'With Face on and a reference attached, words like add, remove, replace, change, extend or continue can turn a new take into an edit, which then fails. Describe the finished shot instead.',
+    'A reference VIDEO bills its seconds plus the output. A short one counts as at least two thirds of the output, or the full output with Face on: a 2-second reference on a 30-second take bills 50 seconds, or 60 with Face. The Generate button shows the total.',
+  ],
 }
 
 const SEEDANCE_25_EDIT: PromptingTipsEntry = {
