@@ -4802,6 +4802,11 @@ function omniFlashSubstitution(asked: string, sent: string): string {
 /** The Muse Video 2 seats, all gated on the one desktop token `muse-video-2`. */
 const MUSE_VIDEO_2_SEATS = new Set<string>(['muse-video-2', 'muse-video-2-edit', 'muse-video-2-continue'])
 
+/** Seedance 2.6, 2.6 Flash and HappyWan at 4K arrived in one desktop release, on the one token `seedance-2-6`. */
+function needsSeedance26Desktop(model: string | null | undefined, resolution?: unknown): boolean {
+  return !!model && (!!SEEDANCE_26[model] || (model === 'happywan' && resolution === '4k'))
+}
+
 /**
  * A model id an op hands the desktop by name (a generation's, a Shot's or a draft's model), as this desktop knows
  * it: a GPT Image 2.6 seat goes through `gptImageSeatFor`, an Omni Flash 1.2 seat through `omniFlashSeatFor`
@@ -4815,6 +4820,7 @@ async function desktopModelId<M extends string | null | undefined>(
   seconds?: number,
   imageOptions?: NanoBananaOptions
 ): Promise<{ model: M; note: string }> {
+  if (needsSeedance26Desktop(model)) await desktop.requireCapability('seedance-2-6', feature)
   if (model === 'happywan') {
     await desktop.requireCapability('happywan', feature)
     return { model, note: '' }
@@ -7185,6 +7191,9 @@ export const generateVideo: Operation<{
     // param/shape guards and before any desktop transport call.
     if (input.model === 'happywan') {
       await ctx.desktop().requireCapability('happywan', 'HappyWan video generation')
+    }
+    if (needsSeedance26Desktop(input.model, input.videoResolution)) {
+      await ctx.desktop().requireCapability('seedance-2-6', input.model === 'happywan' ? 'HappyWan at 4K' : `${getModelFact(input.model)?.label} video generation`)
     }
     if (input.model === 'muse-video-2') {
       await ctx.desktop().requireCapability('muse-video-2', 'Muse Video 2 video generation')
@@ -14415,6 +14424,7 @@ async function requireDraftShotDesktop(desktop: SlatesDesktopClient, model: stri
   } else if (params?.videoResolution === '4k') {
     const target = model ?? (read ? (await read()).model : undefined)
     if (target === 'seedance-2.5') await desktop.requireCapability('seedance-drafts', 'saving a native 4K Seedance Shot')
+    if (needsSeedance26Desktop(target, '4k')) await desktop.requireCapability('seedance-2-6', 'saving a 4K Shot on this model')
   }
 }
 
@@ -15511,6 +15521,9 @@ export const generateFromShots: Operation<{
     }
     if (!input.draft && details.some((shot) => shot.model === 'kling-v4.5')) {
       await desktop.requireCapability('kling-4-5', 'generating saved Kling 4.5 Preview Shots')
+    }
+    if (!input.draft && details.some((shot) => needsSeedance26Desktop(shot.model, shot.params?.videoResolution))) {
+      await desktop.requireCapability('seedance-2-6', 'generating saved Seedance 2.6 or HappyWan 4K Shots')
     }
     const { draft, note: seatNote } = await desktopDraft(desktop, input.draft)
     const shotIds = [...new Set(details.map((d) => d.id))]

@@ -185,6 +185,28 @@ for (const model of ['seedance-2.5', 'happywan', 'magi-2', 'minimax-h3']) {
   }
 }
 
+// A desktop from before Seedance 2.6 is told to update, before any upload or spend. HappyWan below 4K still runs on it.
+{
+  const old = {
+    desktop: () => ({
+      requireCapability: async (token) => { if (token === 'seedance-2-6') throw new Error('UPDATE SLATES') },
+      get: async () => { throw new Error('went ahead') }, hasCapability: async () => { throw new Error('went ahead') },
+      post: async () => { throw new Error('went ahead') }, quote: async () => { throw new Error('went ahead') },
+    }),
+    cloud: noTransport.cloud,
+  }
+  const base = { projectId, prompt: 'A courier rounds the corner.', aspectRatio: '16:9', duration: 5 }
+  const tried = async (op, extra) => { try { await op.run(op.input.parse(extra), old); return 'ran' } catch (e) { return e.message } }
+  for (const [extra, want] of [
+    [{ model: 'seedance-2.6' }, 'UPDATE SLATES'], [{ model: 'seedance-2.6-flash' }, 'UPDATE SLATES'],
+    [{ model: 'happywan', videoResolution: '4k' }, 'UPDATE SLATES'],
+    [{ model: 'happywan', videoResolution: '1080p' }, 'went ahead'], [{ model: 'seedance-2.5' }, 'went ahead'],
+  ]) assert.equal(await tried(generateVideo, { ...base, ...extra }), want, `generate ${JSON.stringify(extra)}`)
+  for (const [model, params, want] of [
+    ['seedance-2.6', {}, 'UPDATE SLATES'], ['happywan', { videoResolution: '4k' }, 'UPDATE SLATES'], ['happywan', { videoResolution: '1080p' }, 'went ahead'],
+  ]) assert.equal(await tried(createShot, { projectId, name: 'Courier', prompt: base.prompt, model, params }), want, `Shot ${model} ${JSON.stringify(params)}`)
+}
+
 // The Shot path pairs through the same rule.
 const shot = await createShot.run(createShot.input.parse({
   projectId, prompt: 'Two people talk.', refs: { 'audio-reference': ['AUD-S1', 'AUD-S2'] }, audioRefSpokenText: ['one line'],
