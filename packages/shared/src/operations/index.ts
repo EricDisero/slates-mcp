@@ -104,7 +104,7 @@ import {
 // module never hand-sets a hint or a tier per op: `annotate()` derives all four
 // from the id and the lockstep check re-derives them from the transport verbs.
 import {
-  annotate, groupFor, tierFor, toolDefinitions, searchTools, GROUP_SUMMARY, OPERATION_GROUPS,
+  annotate, groupFor, tierFor, toolDefinitions, nearestTools, searchTools, GROUP_SUMMARY, OPERATION_GROUPS,
 } from './surface.js'
 
 export interface OperationContext {
@@ -15729,8 +15729,7 @@ export const loadTools: Operation<{ group?: OperationGroup; query?: string; name
       // Name the real tools a guessed name was reaching for. On 2026-10-07 the
       // agent tried slates_generate_shot, slates_run_shot and slates_get_shots
       // one call at a time before finding slates_generate_from_shots.
-      const near = [...new Set(unknown.flatMap((id) =>
-        searchTools(ALL_OPERATIONS, id.replace(/^slates_/, '').replace(/_/g, ' ')).slice(0, 3).map(({ op }) => op.id)))]
+      const near = [...new Set(unknown.flatMap((id) => nearestTools(ALL_OPERATIONS, id).map((op) => op.id)))]
       throw new Error(`Unknown operation(s): ${unknown.join(', ')}.${near.length ? ` Closest real tools: ${near.join(', ')}.` : ''}`)
     }
     const defs = toolDefinitions(ALL_OPERATIONS.filter((op) => names.includes(op.id)), { surface: 'mcp' })

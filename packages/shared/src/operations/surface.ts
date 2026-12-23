@@ -497,6 +497,28 @@ export function toolDefinitions(
     .map(toolDefinition)
 }
 
+/** How many letters apart two words are. */
+function lettersApart(a: string, b: string): number {
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i)
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i]
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1))
+    row = next
+  }
+  return row[b.length]
+}
+
+/** The real tools a guessed name was reaching for: the ones spelled almost like it, then the ones for its words. */
+export function nearestTools<T extends Pick<SurfaceOp, 'id' | 'description'>>(operations: readonly T[], guess: string): T[] {
+  const bare = (id: string): string => id.toLowerCase().replace(/^slates_/, '')
+  const name = bare(guess)
+  const spelled = operations.map(op => ({ op, apart: lettersApart(name, bare(op.id)) }))
+    .filter(({ apart }) => apart <= Math.max(1, Math.floor(name.length / 4)))
+    .sort((a, b) => a.apart - b.apart || a.op.id.localeCompare(b.op.id)).slice(0, 3).map(({ op }) => op)
+  const worded = searchTools(operations, name.replace(/_/g, ' ')).slice(0, 3).map(({ op }) => op)
+  return [...new Set([...spelled, ...worded])].slice(0, 5)
+}
+
 /** Words that carry no task: how a person asks, not what for. A query made only of these keeps them. */
 const ASK_FILLER = ('how what when where why whose now just really very some any there here one thing stuff bit way so too got get ' +
   'getting give need want like know tell ok okay hey yes no not dont im ive ill its theres heres thats can cant could would should will ' +
