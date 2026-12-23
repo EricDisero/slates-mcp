@@ -156,6 +156,35 @@ for (const model of ['seedance-2.5', 'happywan', 'magi-2', 'minimax-h3']) {
   assert.equal(sent.posts[0]?.body.duration, 8, 'the chosen output length reaches the desktop')
 }
 
+// An edit word with a reference attached: the op asks first wherever the provider reads the task from the
+// prompt, names the model it asked for, and says nothing where the task is sent by name.
+{
+  const imageId = '33333333-3333-4333-8333-333333333333'
+  const ctx = {
+    desktop: () => ({
+      requireCapability: async () => {}, hasCapability: async () => false,
+      get: async () => ({ assets: [{ id: imageId, code: 'IMG-A1', label: 'Bench', type: 'image' }] }),
+    }),
+    cloud: () => ({ get: async (path) => {
+      const key = /[?&]costKey=([^&]+)/.exec(path)
+      return { models: key ? [{ model: decodeURIComponent(key[1]), cost_credits: 80 }] : [] }
+    } }),
+  }
+  const ask = async (model, extra) => (await generateVideo.run(generateVideo.input.parse({
+    model, projectId, prompt: 'Remove the tripod from the bench.', aspectRatio: '16:9', duration: 5, ingredientAssetIds: ['IMG-A1'], ...extra,
+  }), ctx)).data ?? {}
+  for (const [model, label] of [['seedance-2.5', 'Seedance 2.5'], ['seedance-2.6', 'Seedance 2.6'], ['seedance-2.6-flash', 'Seedance 2.6 Flash']]) {
+    const face = await ask(model, { seedanceFace: true })
+    assert.equal(face.confirm_sends_as_written, true, `${model} on the AI-face route warns about an edit word`)
+    assert.ok(face.message.startsWith(`${label} reads "remove"`), face.message)
+  }
+  assert.equal((await ask('seedance-2.5', {})).confirm_sends_as_written, true, 'seedance-2.5 without Face warns too')
+  for (const extra of [{}, { seedanceRealFace: true, realFaceConsent: true }]) {
+    const quiet = await ask('seedance-2.6', extra)
+    assert.ok(quiet.variant && !quiet.confirm_sends_as_written, `seedance-2.6 sends its task by name here: ${JSON.stringify(quiet)}`)
+  }
+}
+
 // The Shot path pairs through the same rule.
 const shot = await createShot.run(createShot.input.parse({
   projectId, prompt: 'Two people talk.', refs: { 'audio-reference': ['AUD-S1', 'AUD-S2'] }, audioRefSpokenText: ['one line'],

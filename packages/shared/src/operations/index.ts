@@ -5,7 +5,7 @@ import { STYLE_LIBRARY, DEFAULT_STYLE_ID } from '../prompts/style-library.js'
 import { discoverGuides, guideCatalog, type GuideCatalogEntry } from '../prompts/guide-discovery.js'
 import { retrieveGuide, servedDepth, type GuideDepth } from '../prompts/guide-retrieval.js'
 import { BRAIN_ROUTER, MY_BRAIN_TOPIC, ROUTER_ALIASES } from '../prompts/brain.js'
-import { MINIMAX_MAX_REFERENCE, minimaxMaxReferenceTokens, MODEL_CAPABILITIES, RETIRED_MODELS, retiredModelOfKey, checkReferenceShape, checkReferenceSeconds, checkFramesWithReferenceMedia, checkVideoParams, checkDuration, EDIT_SECONDS_TOLERANCE, GPT_QUALITY_TIERS, DEFAULT_GPT_QUALITY, GPT_BACKGROUNDS, seedream55CostKey, happyWanCostKey, SEEDANCE_26, seedanceBilledInputSeconds, type GptQuality, type GptBackground } from '../prompts/model-capabilities.js'
+import { MINIMAX_MAX_REFERENCE, minimaxMaxReferenceTokens, MODEL_CAPABILITIES, RETIRED_MODELS, retiredModelOfKey, checkReferenceShape, checkReferenceSeconds, checkFramesWithReferenceMedia, checkVideoParams, checkDuration, EDIT_SECONDS_TOLERANCE, GPT_QUALITY_TIERS, DEFAULT_GPT_QUALITY, GPT_BACKGROUNDS, seedream55CostKey, happyWanCostKey, SEEDANCE_26, seedanceBilledInputSeconds, seedanceReadsTaskFromPrompt, type GptQuality, type GptBackground } from '../prompts/model-capabilities.js'
 // Operations layer — the ONE place every Slates agent tool is defined.
 // Both the MCP server and the CLI register these as their tool / command
 // surface. Every operation:
@@ -7234,14 +7234,14 @@ export const generateVideo: Operation<{
     // A video reference bills combined input+output seconds (the vref key) —
     // the quote needs the clip's length. The server probes the uploaded ref
     // and corrects the key anyway, so this only gates quote accuracy.
-    // 🚨 Seedance 2.5 PROMPT-INTENT PRE-FLIGHT. With references attached, the
+    // 🚨 Seedance PROMPT-INTENT PRE-FLIGHT. With references attached, the
     // provider sorts a request into one of five task types from the roles PLUS
     // the prompt's intent, then fails a mismatch ASYNCHRONOUSLY — after the task
     // queues and credits are reserved. Catch it before the spend, NAME the words,
     // and never rewrite the prompt (the prompt-transparency invariant). The
     // refusal waits for the quote below, because a yes to it sends the job and spends.
     let intentHits: string[] = []
-    if (input.model === 'seedance-2.5') {
+    if (seedanceReadsTaskFromPrompt(input.model, input.seedanceRealFace ? 'real' : input.seedanceFace)) {
       // 🚨 EVERY reference shape counts, singular AND plural. The classifier
       // engages on the presence of reference ROLES, and the plural arrays are
       // the surface new callers use — listing only the deprecated singular ones
@@ -7405,7 +7405,7 @@ export const generateVideo: Operation<{
         estimated_credits: totalCents,
         approvedCredits: quotedCredits,
         message:
-          `Seedance 2.5 reads ${intentHits.map((w) => `"${w}"`).join(', ')} in this prompt as an EDIT or EXTEND instruction and may run it as a video edit, ` +
+          `${getModelFact(input.model)?.label ?? input.model} reads ${intentHits.map((w) => `"${w}"`).join(', ')} in this prompt as an EDIT or EXTEND instruction and may run it as a video edit, ` +
           `which fails after the job has queued. If you mean to edit an existing clip, call slates_edit_video with model "seedance-2.5-edit". ` +
           `If you mean a fresh shot, describe the finished frame instead of an instruction to change one ("the workshop bench, clear and uncluttered" rather than "remove the tripod"). ` +
           `Sending it as written costs ${fmtCredits(totalCents)}. Pass confirm=true, approvedCredits=${quotedCredits} to send it as written.`,

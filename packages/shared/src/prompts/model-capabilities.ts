@@ -670,6 +670,16 @@ export function seedanceBilledInputSeconds(model: string, face: boolean | 'real'
   return input
 }
 
+/**
+ * Whether the provider decides from the prompt's words if a request with
+ * references is a new take or an edit. Seedance 2.5 does. On 2.6 and Flash,
+ * BytePlus is sent the task by name and fal defaults to it, so only the AI-face
+ * route (`face` true, EvoLink) does.
+ */
+export function seedanceReadsTaskFromPrompt(model: string, face: boolean | 'real' | undefined): boolean {
+  return model === 'seedance-2.5' || (!!SEEDANCE_26[model] && face === true)
+}
+
 export const HAPPYWAN_4K_OUTPUT_RATE = 0.51
 export const HAPPYWAN_4K_INPUT_RATE = 0.31
 
