@@ -65,6 +65,7 @@ export type PromptingTipsKey =
   | 'magi-2'
   | 'nano-banana'
   | 'gpt-image-2-6'
+  | 'seedream-5-5'
   | 'seed-audio'
   | 'eleven-sfx'
   | 'seed-tts-3'
@@ -441,6 +442,40 @@ const GPT_IMAGE_26: PromptingTipsEntry = {
         heading: 'Describe the frame, or swap into one you own',
         example: 'Dark hiking trousers. The only things on the rock are the stove and the pan.\nTake image 1 and change only the character to the character in image 2.',
         note: PARTIALS['cinematic-routes-short'],
+      },
+    ],
+  ],
+}
+
+const SEEDREAM_55: PromptingTipsEntry = {
+  label: 'Seedream 5.5',
+  intro: [
+    'The default image model, for anything that must look real: people, places, products, and start and end frames for video. Write full sentences: who is doing what, where, then the light, the colour and the framing.',
+  ],
+  columns: [
+    [
+      {
+        heading: 'Start with someone doing something',
+        example: 'A welder in a scorched leather apron lifts her visor, one bare bulb above the bench, her far cheek in shadow.',
+        note: 'Name one light, where it sits and what stays dark.',
+        critical: true,
+      },
+      {
+        heading: 'Say what each picture gives',
+        example: 'The woman from Image 1 wears the jacket from Image 2.',
+        note: 'Pictures are numbered in the order you attach them. Each one adds to the price, so attach only what the frame needs.',
+      },
+    ],
+    [
+      {
+        heading: 'Edits: the change, then what stays',
+        example: 'Change her coat to green wool. Preserve her face, pose, background and composition.',
+        note: 'The picture you are editing is Image 1. If something moved that should not have, add it to the list by name.',
+      },
+      {
+        heading: 'Transparent cut-outs',
+        example: 'A ceramic mug isolated on a transparent background.',
+        note: 'Set Background to transparent and say it in the prompt too.',
       },
     ],
   ],
@@ -970,6 +1005,7 @@ export const PROMPTING_TIPS: Record<PromptingTipsKey, PromptingTipsEntry> = {
   'magi-2': MAGI_2,
   'nano-banana': NANO_BANANA,
   'gpt-image-2-6': GPT_IMAGE_26,
+  'seedream-5-5': SEEDREAM_55,
 
   'seed-audio': SEED_AUDIO,
   'eleven-sfx': ELEVEN_SFX,

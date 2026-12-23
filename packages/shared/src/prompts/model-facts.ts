@@ -282,7 +282,7 @@ export const MODEL_FACTS: ModelFact[] = [
   },
   {
     id: 'seedream-5-5',
-    tipsKey: null,
+    tipsKey: 'seedream-5-5',
     route: 'generate',
     tier: 'default',
     // ByteDance's Seedream 5.5 on BytePlus ModelArk direct, replacing Seedream
