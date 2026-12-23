@@ -16,6 +16,8 @@
  *
  * Self-contained on purpose: no imports, no Node APIs, so the copy is safe in
  * the renderer and the site bundle.
+ * Nothing here runs when it is loaded, no call and no spread, so a page that
+ * imports one small function leaves the list and the scanner out of its download.
  */
 
 export type AnalyticsSender = 'slates-api' | 'slates-web' | 'slate';
@@ -63,6 +65,8 @@ export const PURCHASE_CARRIED = [
 const API: readonly AnalyticsSender[] = ['slates-api'];
 const WEB: readonly AnalyticsSender[] = ['slates-web'];
 const APP: readonly AnalyticsSender[] = ['slate'];
+const API_WEB: readonly AnalyticsSender[] = ['slates-api', 'slates-web'];
+const APP_API: readonly AnalyticsSender[] = ['slate', 'slates-api'];
 
 export const ANALYTICS_EVENTS: readonly AnalyticsEvent[] = [
   // ── Purchases (slates-api, from the Stripe webhook after the grant) ──
@@ -147,7 +151,7 @@ export const ANALYTICS_EVENTS: readonly AnalyticsEvent[] = [
   { name: 'upsell_charge_processing', senders: API, kind: 'ops', what: 'A one-click upsell returned processing or requires_capture and held the buyer instead of retrying' },
 
   // ── Offers and leads ──
-  { name: 'lead_captured', senders: [...API, ...WEB], kind: 'offer', what: 'An email kept before payment: typed at checkout, left on a phone to send Slates to a computer, or left on a paused sales-page video to finish it later (source finish_video)' },
+  { name: 'lead_captured', senders: API_WEB, kind: 'offer', what: 'An email kept before payment: typed at checkout, left on a phone to send Slates to a computer, or left on a paused sales-page video to finish it later (source finish_video)' },
   { name: 'offer_code_issued', senders: API, kind: 'offer', what: 'A personal offer code minted' },
   { name: 'offer_code_redeemed', senders: API, kind: 'offer', what: 'A personal offer code spent by a payment' },
   { name: 'deal_viewed', senders: WEB, kind: 'offer', what: 'A page showing a live deal seen' },
@@ -167,12 +171,12 @@ export const ANALYTICS_EVENTS: readonly AnalyticsEvent[] = [
   { name: 'generation_charged', senders: API, kind: 'product', what: "A generation's credits debited, from the server" },
   { name: 'agent_brain_turn', senders: API, kind: 'product', what: 'One Studio Agent turn on the server brain' },
   // The app's agent loop sends these through POST /agent/event; the API relays them.
-  { name: 'agent_run_started', senders: [...APP, ...API], kind: 'product', what: 'A Studio Agent run started' },
-  { name: 'agent_run_completed', senders: [...APP, ...API], kind: 'product', what: 'A Studio Agent run finished' },
-  { name: 'agent_run_cancelled', senders: [...APP, ...API], kind: 'product', what: 'A Studio Agent run stopped by the user' },
-  { name: 'agent_run_failed', senders: [...APP, ...API], kind: 'product', what: 'A Studio Agent run failed' },
-  { name: 'agent_plan_approved', senders: [...APP, ...API], kind: 'product', what: "The agent's plan approved" },
-  { name: 'agent_plan_rejected', senders: [...APP, ...API], kind: 'product', what: "The agent's plan rejected or edited" },
+  { name: 'agent_run_started', senders: APP_API, kind: 'product', what: 'A Studio Agent run started' },
+  { name: 'agent_run_completed', senders: APP_API, kind: 'product', what: 'A Studio Agent run finished' },
+  { name: 'agent_run_cancelled', senders: APP_API, kind: 'product', what: 'A Studio Agent run stopped by the user' },
+  { name: 'agent_run_failed', senders: APP_API, kind: 'product', what: 'A Studio Agent run failed' },
+  { name: 'agent_plan_approved', senders: APP_API, kind: 'product', what: "The agent's plan approved" },
+  { name: 'agent_plan_rejected', senders: APP_API, kind: 'product', what: "The agent's plan rejected or edited" },
 
   // ── Account ──
   { name: 'auto_topup_enabled', senders: API, kind: 'account', what: 'Auto top-up switched on' },
@@ -187,7 +191,7 @@ export const ANALYTICS_EVENTS: readonly AnalyticsEvent[] = [
   { name: 'dispute_opened', senders: API, kind: 'account', what: 'A chargeback opened' },
 
   // ── Failures (second-brain plans/2026-10-25-slates-bug-capture.md): crashes as `$exception`, and the failures that throw nothing ──
-  { name: '$exception', senders: [...APP, ...API], kind: 'ops', what: 'An error: posthog-js exception capture in the app, captureException in main and slates-api', library: true },
+  { name: '$exception', senders: APP_API, kind: 'ops', what: 'An error: posthog-js exception capture in the app, captureException in main and slates-api', library: true },
   { name: 'generation_failed', senders: APP, kind: 'ops', what: 'A generation turned failed: its model, error class and provider status, never the prompt' },
   { name: 'export_failed', senders: APP, kind: 'ops', what: 'An export failed: its format (mp4, xml, or batch for several timelines at once) and error class' },
   { name: 'agent_op_failed', senders: APP, kind: 'ops', what: "An outside agent's /agent request failed (reason: missing_id, unknown_id, invalid_input, auth, upstream or internal), or a Studio Agent tool call threw" },
@@ -199,13 +203,8 @@ export const ANALYTICS_EVENTS: readonly AnalyticsEvent[] = [
   { name: 'payment_failed', senders: API, kind: 'ops', what: 'A payment failed at any step (create, confirm, upsell, webhook, grant), on an anonymous distinct id: step, error_code, amount in minor units, currency, payment_intent_id; never card data or the email' },
 ];
 
-const BY_NAME = new Map(ANALYTICS_EVENTS.map((e) => [e.name, e]));
-if (BY_NAME.size !== ANALYTICS_EVENTS.length) {
-  throw new Error('analytics taxonomy: a name is listed twice');
-}
-
 export function analyticsEvent(name: string): AnalyticsEvent | undefined {
-  return BY_NAME.get(name);
+  return ANALYTICS_EVENTS.find((e) => e.name === name);
 }
 
 /**
@@ -529,6 +528,9 @@ export function analyticsReport(
 ): { ok: boolean; lines: string[] } {
   const lines: string[] = [];
   const findings = files.flatMap((f) => checkSource(f.path, f.text, sender, opts));
+  for (const [i, e] of ANALYTICS_EVENTS.entries()) {
+    if (ANALYTICS_EVENTS.findIndex((other) => other.name === e.name) !== i) findings.push({ file: 'taxonomy', line: 0, problem: `\`${e.name}\` is listed twice` });
+  }
   const sent = sentNames(files, opts);
   for (const e of ANALYTICS_EVENTS) {
     if (e.senders.includes(sender) && !e.library && !sent.has(e.name)) {
