@@ -114,6 +114,7 @@ export const ANALYTICS_EVENTS: readonly AnalyticsEvent[] = [
   { name: 'pro_upgrade_declined', senders: WEB, kind: 'funnel', what: 'The success-page Pro offer declined' },
   { name: 'upgrade_page_viewed', senders: WEB, kind: 'funnel', what: 'The /upgrade page seen' },
   { name: 'hdyhau_answered', senders: WEB, kind: 'funnel', what: 'The buyer answered "How did you hear about Slates?" on the success page; sets the person property hdyhau' },
+  { name: 'buyer_ads_answered', senders: WEB, kind: 'funnel', what: 'The buyer tapped their monthly ad spend or how many clients they make ads for on /purchase/success; sets the person property ad_spend or client_accounts' },
   { name: 'buyer_why_answered', senders: WEB, kind: 'funnel', what: 'The buyer optionally answered "What made you buy — or what almost stopped you?" on /purchase/success' },
   { name: 'qualified_visit', senders: WEB, kind: 'funnel', what: 'A human landing session hit 30s active dwell plus 25% scroll or deliberate 25% sales-VSL watch (once per session; forwarded to Meta QualifiedVisit and Google qualified_visit with shared event_id)' },
   { name: 'web_vitals_lcp', senders: WEB, kind: 'funnel', what: 'Landing-page LCP and TTFB by browser shell (meta_iab, ig_iab, safari, chrome, other) and page_version, sent once on leave' },
@@ -188,7 +189,7 @@ export const ANALYTICS_EVENTS: readonly AnalyticsEvent[] = [
   // ── Failures (second-brain plans/2026-10-25-slates-bug-capture.md): crashes as `$exception`, and the failures that throw nothing ──
   { name: '$exception', senders: [...APP, ...API], kind: 'ops', what: 'An error: posthog-js exception capture in the app, captureException in main and slates-api', library: true },
   { name: 'generation_failed', senders: APP, kind: 'ops', what: 'A generation turned failed: its model, error class and provider status, never the prompt' },
-  { name: 'export_failed', senders: APP, kind: 'ops', what: 'An MP4 or XML export failed, by error class' },
+  { name: 'export_failed', senders: APP, kind: 'ops', what: 'An export failed: its format (mp4, xml, or batch for several timelines at once) and error class' },
   { name: 'agent_op_failed', senders: APP, kind: 'ops', what: "An outside agent's /agent request failed (reason: missing_id, unknown_id, invalid_input, auth, upstream or internal), or a Studio Agent tool call threw" },
   { name: 'action_retried', senders: APP, kind: 'ops', what: 'One action (same target, same input) failed three times inside ten minutes' },
   { name: 'session_ended_after_error', senders: APP, kind: 'ops', what: 'The app quit within a minute of one of the failures above' },
