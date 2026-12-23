@@ -40,6 +40,7 @@ export const PLAIN_WORDS: Readonly<Record<string, string>> = {
   slates_get_view: 'what am i looking at on screen see right now where',
   slates_get_selection: 'this one that selected picked clicked on right now',
   slates_create_project: 'start new begin another fresh client job',
+  slates_open_sample_project: 'example demo finished tutorial try first new empty show me how never done before',
   slates_create_folder: 'put in organise organize sort tidy group together keep',
   slates_move_assets_to_folder: 'put in organise organize sort tidy group file',
   slates_set_asset_favorite: 'favourite star like love best keep heart',
@@ -83,6 +84,8 @@ export const PLAIN_WORDS: Readonly<Record<string, string>> = {
   slates_reorder_clips: 'swap move put clip part first last before after order rearrange',
   slates_cut_by_transcript: 'take out part where i say mess up mistake words sentence bit',
   slates_clean_up_dialogue: 'ums uhs um uh filler silence silences pauses gaps dead air stumbles repeated tighten talking',
+  slates_search_spoken: 'supercut quote phrase footage clip where say said every time word find together',
+  slates_place_moments: 'supercut string put together every time say said',
   slates_transcribe_asset: 'type write out what i said words text transcript',
   slates_get_asset_transcript: 'type write out what was said say words text',
   slates_edit_asset_transcript: 'fix wrong word spelling typo caption subtitle misheard',
@@ -117,6 +120,8 @@ export const PLAIN_WORDS: Readonly<Record<string, string>> = {
 
   // Words and pictures on top
   slates_add_captions: 'subtitles subtitle words on screen text what i say caption',
+  slates_export_captions: 'subtitles subtitle file srt vtt youtube separate',
+  slates_import_subtitles: 'srt vtt file caption captions translated',
   slates_add_text_clip: 'title words write put on screen across top name start end',
   slates_update_overlay_clip: 'change words text title caption captions subtitles bigger smaller colour yellow font size move position headline spelling typo says wrong',
   slates_add_image_overlay: 'logo picture watermark sticker corner on top put stick pop up photo show when mention',

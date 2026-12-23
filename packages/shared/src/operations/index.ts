@@ -621,6 +621,10 @@ const IMAGE_FETCH_POINTER =
   'The pixels could not be attached to this result: call slates_get_asset_image on the asset id ' +
   'above before describing how it looks.'
 
+// Last line of every finished picture or video answer, after the asset.
+const LOOK_BEFORE_REPORT =
+  '\nLook at it before you report: name the one thing that still looks AI-made, or say it holds up, and offer one fix at its price. Do not send it without a yes.'
+
 // Early-return shape when a generation route accepted the job in background
 // mode ({ background: true } in the response). No inline-image fetch — the
 // asset doesn't exist yet; the poller delivers it on completion.
@@ -661,6 +665,8 @@ interface WorkspaceProjects {
   activeProjectId?: string | null
   activeProject?: unknown
   activePack?: ActiveDirectorPack | null
+  /** False when the user turned walkthroughs off; absent from an older desktop. */
+  guidedQuestions?: boolean
 }
 
 async function activePackContext(activePack: ActiveDirectorPack | null | undefined, ctx: OperationContext) {
@@ -715,6 +721,9 @@ export const getWorkspaceState: Operation<{ projectId?: string; limit?: number }
       activeProject,
       ...(hasPacks ? { activeProjectId: workspace.activeProjectId } : {}),
       ...await activePackContext(workspace.activePack, ctx),
+      ...(workspace.guidedQuestions === false
+        ? { guided_questions: 'off: the user turned walkthroughs off. Never ask a set of questions: draft from what they gave and say what you guessed.' }
+        : {}),
       generationDefaults: {
         imageModel: defaultModelFor('image'),
         imageResolution: defaultImageResolutionFor(defaultModelFor('image')),
@@ -907,16 +916,20 @@ const exportEncodingShape = {
   fps: z.union([z.literal(24), z.literal(30), z.literal(60)]).nullable().optional().describe("The file's frame rate; null is the timeline's."),
 }
 const exportEncodingInput = z.object(exportEncodingShape).strict()
+const captionFileInput = z.enum(['srt', 'vtt']).nullable().optional()
 const deliveryInput = z.object({
   formats: z.array(deliveryAspectInput).min(1),
   shortSide: z.number().int().positive().optional().describe('Optional short side supported by the desktop delivery settings.'),
   mode: z.enum(['fill', 'fit']).optional().describe('Fill crops around focus; fit pads the frame.'),
   presetId: z.enum(PLATFORM_PRESET_IDS).nullable().optional().describe('The platform the cut is made for: its encoding targets and its safe-area guide.'),
   encoding: exportEncodingInput.nullable().optional().describe("The cut's own encoding over the preset's; every export of it uses it."),
+  captionFile: captionFileInput.describe('A subtitle file written beside every video this cut exports, slates_export_cuts included; null for none.'),
 }).strict()
-/** A delivery naming a preset or an encoding: an older desktop drops both without a word. */
+const SUBTITLE_FILES = 'subtitle files'
+/** A delivery naming a preset, an encoding or a caption file: an older desktop drops them without a word. */
 async function requireDeliveryEncoding(desktop: ReturnType<OperationContext['desktop']>, delivery: z.infer<typeof deliveryInput> | null | undefined): Promise<void> {
   if (delivery && (delivery.presetId != null || delivery.encoding != null)) await desktop.requireCapability('export-encoding', 'platform presets and export encoding')
+  if (delivery?.captionFile != null) await desktop.requireCapability('subtitle-files', SUBTITLE_FILES)
 }
 const taxonomyInput = z.object({
   concept: z.string().min(1), variant: z.string().min(1),
@@ -945,7 +958,9 @@ type CutOptions = { delivery?: z.infer<typeof deliveryInput> | null; taxonomy?: 
 interface ViewShape {
   projectId: string | null
   lens: (typeof VIEW_LENSES)[number]
-  cut: { open: boolean; full: boolean; side: (typeof VIEW_CUT_SIDES)[number]; height: number; width: number; timelineId?: string | null; format?: string; gridSelection?: z.infer<typeof gridSelectionInput> }
+  cut: { open: boolean; full: boolean; side: (typeof VIEW_CUT_SIDES)[number]; height: number; width: number; timelineId?: string | null; format?: string; gridSelection?: z.infer<typeof gridSelectionInput>; automation?: Array<{ trackId: string; line: string }> }
+  /** The mixer under the timeline; it and `cut.automation` are absent from a desktop that has neither. */
+  soundRoom?: { open: boolean; strip: string | null; height: number; soloLanes: string[] }
   /** `folded` is absent from a desktop whose view predates folding. */
   leftDock: { open: boolean; width: number; folded?: DockSection[] }
   studioAgent: { enabled: boolean; open: boolean; width: number }
@@ -1006,6 +1021,9 @@ const describeLooking = (v: ViewShape): string => {
   if (v.media?.folderId) parts.push(`Folder ${v.media.folderId} is chosen: new pictures land in it.`)
   if (v.viewer?.assetId) parts.push(`The picture viewer is open on ${v.viewer.assetId}.`)
   if (v.viewer?.mode === 'source' && v.viewer.sourceAssetId) parts.push(`The timeline's Viewer shows the clip ${v.viewer.sourceAssetId} (Source).`)
+  if (v.soundRoom?.open) parts.push(`The Sound room is open (${v.soundRoom.height}px)${v.soundRoom.strip ? ` on ${v.soundRoom.strip === 'master' ? 'the master' : `lane ${v.soundRoom.strip}`}` : ''}.`)
+  if (v.soundRoom?.soloLanes.length) parts.push(`Only these lanes play in the preview (solo): ${v.soundRoom.soloLanes.join(', ')}.`)
+  if (v.cut.automation?.length) parts.push(`Automation lines show on ${v.cut.automation.map((a) => `lane ${a.trackId} (${a.line})`).join(', ')}.`)
   if (v.compare?.open) parts.push(`Compare is open on ${v.compare.assetIds.length} items.`)
   if (v.animatic?.open) parts.push('The animatic is up.')
   if (v.settings?.open) parts.push('Settings is open.')
@@ -1059,7 +1077,7 @@ const describeView = (v: ViewShape): string => {
 export const getView: Operation<Record<string, never>> = {
   id: 'slates_get_view',
   description:
-    "What the user is looking at in Slates: Home or a project, the tab (Media, Script or Board), the open board and its View and Filter, Media's tab, chosen folder and narrowing, a Library page, the picture viewer, the timeline Viewer's mode and clip, Compare, the animatic, Settings, whether the prompt box is hidden, the timeline and the side panels, and, from a desktop with the one-window layout, the window's layout (Edit, Plan or one the user saved, whether it changed since saved, the landscape or vertical shape, which areas show, the Viewer's Inspector drawer open or shut for want of room), and any dialog or menu open over the page. New desktops also report cut.format and the selected variant grid rows and aspects. Read it before telling the user where to click.",
+    "What the user is looking at in Slates: Home or a project, the tab (Media, Script or Board), the open board and its View and Filter, Media's tab, chosen folder and narrowing, a Library page, the picture viewer, the timeline Viewer's mode and clip, Compare, the animatic, Settings, whether the prompt box is hidden, the timeline, its automation lines, the Sound room and the side panels, and, from a desktop with the one-window layout, the window's layout (Edit, Plan or one the user saved, whether it changed since saved, the landscape or vertical shape, which areas show, the Viewer's Inspector drawer open or shut for want of room), and any dialog or menu open over the page. New desktops also report cut.format and the selected variant grid rows and aspects. Read it before telling the user where to click.",
   input: z.object({}).strict(),
   async run(_input, ctx) {
     await ctx.desktop().requireCapability('view', 'the window layout')
@@ -1089,7 +1107,8 @@ export const getView: Operation<Record<string, never>> = {
 export const setView: Operation<{
   projectId?: string | null
   lens?: (typeof VIEW_LENSES)[number]
-  cut?: { open?: boolean; full?: boolean; side?: (typeof VIEW_CUT_SIDES)[number]; height?: number; width?: number; timelineId?: string; format?: string; gridSelection?: z.infer<typeof gridSelectionInput> }
+  cut?: { open?: boolean; full?: boolean; side?: (typeof VIEW_CUT_SIDES)[number]; height?: number; width?: number; timelineId?: string; format?: string; gridSelection?: z.infer<typeof gridSelectionInput>; automation?: Array<{ trackId: string; line?: string }> }
+  soundRoom?: { open?: boolean; strip?: string; soloLanes?: string[] }
   leftDock?: { open?: boolean; width?: number; folded?: DockSection[] }
   studioAgent?: { open?: boolean; width?: number }
   script?: { details?: boolean; textScale?: number; panelShotId?: string | null }
@@ -1115,7 +1134,7 @@ export const setView: Operation<{
 }> = {
   id: 'slates_set_view',
   description:
-    "Change what the user is looking at, as their own clicks would: open a project or go Home, switch tab, open a board, jump to a scene, set the Board's View and Filter, set Media's tab, folder and narrowing, jump to a card in Media, open a Library page, a picture in the picture viewer or a clip in the timeline's Viewer, Compare, Review mode (review, reviewAssetIds), the animatic or Settings on a pane, show or hide the prompt box, open or park the timeline or switch the cut on it, open a Shot's panel on Script, set the side panels (the project navigator and its folded sections, the Slates Director panel), the Script page's Words or Words + shots and its text size, the Board's card size and linked clips, and on a desktop with the one-window layout the layout (Edit, Plan or one the user saved), its shape and which areas show. Only the fields you name change; the app clamps sizes, answers with what it settled on, and names any field it could not apply. A project change is applied alone (it restores that project's own view). Use it when the user asks you to show or open something, not to answer a question they can see for themselves.",
+    "Change what the user is looking at, as their own clicks would: open a project or go Home, switch tab, open a board, jump to a scene, set the Board's View and Filter, set Media's tab, folder and narrowing, jump to a card in Media, open a Library page, a picture in the picture viewer or a clip in the timeline's Viewer, Compare, Review mode (review, reviewAssetIds), the animatic or Settings on a pane, show or hide the prompt box, open or park the timeline or switch the cut on it, open a Shot's panel on Script, set the side panels (the project navigator and its folded sections, the Slates Director panel), the Script page's Words or Words + shots and its text size, the Board's card size and linked clips, and on a desktop with the one-window layout the layout (Edit, Plan or one the user saved), its shape and which areas show. soundRoom opens the mixer under the timeline and shows one strip's effects large: use it to show the person what you changed in the mix, or before asking them to set a level by ear. cut.automation shows a lane's volume, pan or effect value over time as a line with points: use it after you write keyframes, so the person sees the move and can drag it; it changes nothing in the cut (write points with the lane's or clip's effects and their keyframes). Only the fields you name change; the app clamps sizes, answers with what it settled on, and names any field it could not apply. A project change is applied alone (it restores that project's own view). Use it when the user asks you to show or open something, not to answer a question they can see for themselves.",
   input: z
     .object({
       projectId: z.string().nullable().optional().describe('Open this project, or null for Home. Applied alone.'),
@@ -1135,9 +1154,22 @@ export const setView: Operation<{
           gridSelection: gridSelectionInput.optional().describe('Selected existing grid rows and delivery formats; requires ad-variant-export. Does not export.'),
           playheadFrame: z.number().int().min(0).optional().describe('Move the open timeline playhead to this frame.'),
           play: z.boolean().optional().describe('Start (true) or pause (false) timeline playback.'),
+          automation: z
+            .array(z.object({ trackId: z.string(), line: z.string().optional().describe('volume (default), pan or <effect id>/<parameter>.') }).strict())
+            .optional()
+            .describe('Every sound lane of the open timeline to show a line on; an empty list hides them all. A lane or line that is not there comes back in the notes, with the lines the lane has.'),
         })
         .strict()
         .optional(),
+      soundRoom: z
+        .object({
+          open: z.boolean().optional(),
+          strip: z.string().optional().describe("The strip shown large: a lane's id, or master."),
+          soloLanes: z.array(z.string()).optional().describe('Every lane to solo; an empty list ends solo. Only the preview hears it, never an export.'),
+        })
+        .strict()
+        .optional()
+        .describe('The mixer under the timeline.'),
       leftDock: z
         .object({
           open: z.boolean().optional(),
@@ -1254,13 +1286,21 @@ export const setView: Operation<{
       await ctx.desktop().requireCapability('ad-variant-export', 'delivery preview and variant grid selection')
     }
     if (input.review !== undefined || input.reviewAssetIds !== undefined) await ctx.desktop().requireCapability('view-review', 'Review mode')
-    // A desktop from before the one window has no capability token for it, and refuses a patch holding only
-    // `window` as empty; its view report has no `window`, so read that first.
-    if (input.window !== undefined && Object.entries(input).every(([k, v]) => k === 'window' || v === undefined)) {
-      const current = await ctx.desktop().get<{ view: ViewShape | null }>('/agent/view')
-      if (current.view && current.view.window === undefined) {
-        return { text: 'Nothing was changed: this Slates has no one-window layout; update Slates.', data: { view: current.view } }
-      }
+    // `window`, `soundRoom` and `cut.automation` have no capability token. An older desktop's view report leaves them
+    // out, and it refuses a patch of nothing else as empty or drops them without a word, so read the report first.
+    const onlyWindow = input.window !== undefined && Object.entries(input).every(([k, v]) => k === 'window' || v === undefined)
+    if (onlyWindow || input.soundRoom !== undefined || input.cut?.automation !== undefined) {
+      const { view } = await ctx.desktop().get<{ view: ViewShape | null }>('/agent/view')
+      const lacks = !view
+        ? null
+        : input.soundRoom !== undefined && view.soundRoom === undefined
+          ? 'Sound room'
+          : input.cut?.automation !== undefined && view.cut.automation === undefined
+            ? 'automation lines'
+            : onlyWindow && view.window === undefined
+              ? 'one-window layout'
+              : null
+      if (lacks) return { text: `Nothing was changed: this Slates has no ${lacks}; update Slates.`, data: { view } }
     }
     const r = await ctx.desktop().post<{ view: ViewShape | null; reason?: string }>('/agent/view', input)
     if (!r.view) {
@@ -1550,7 +1590,7 @@ export const getUsage: Operation<{ period?: 'week' | 'month' | 'all' }> = {
 export const getAppSettings: Operation<Record<string, never>> = {
   id: 'slates_get_app_settings',
   description:
-    "The app's own settings an agent may read: the app version, the projects folder, which tab a never-opened project lands on (newProjectLens), whether ChatGPT Images and Antigravity Images are enabled, which host runs Slates Director (slates, codex or claude) with each host's model and thinking level ('' is its default), and makeProxiesAtImport (off by default) with proxies: what the clips' proxies take on disk, per project. Keys and sign-in are private.",
+    "The app's own settings an agent may read: the app version, the projects folder, which tab a never-opened project lands on (newProjectLens), whether ChatGPT Images and Antigravity Images are enabled, whether vague requests are offered a walkthrough (guidedQuestions), which host runs Slates Director (slates, codex or claude) with each host's model and thinking level ('' is its default), importWithoutCopy (their own drops and picks are used where they are, with no second copy), and makeProxiesAtImport (off by default) with proxies: what the clips' proxies take on disk, per project. Keys and sign-in are private.",
   input: z.object({}).strict(),
   async run(_input, ctx) {
     await ctx.desktop().requireCapability('app-settings', 'app settings')
@@ -1562,12 +1602,14 @@ type AppSettingsPatch = {
   newProjectLens?: 'media' | 'script' | 'board'
   chatGptImagesEnabled?: boolean
   antigravityImagesEnabled?: boolean
+  guidedQuestions?: boolean
   studioAgentHost?: 'slates' | 'codex' | 'claude'
   studioAgentCodexModel?: string
   studioAgentCodexEffort?: string
   studioAgentClaudeModel?: string
   studioAgentClaudeEffort?: string
   makeProxiesAtImport?: boolean
+  importWithoutCopy?: boolean
   clearProxies?: string
 }
 
@@ -1576,18 +1618,20 @@ const HOST_KEYS = ['studioAgentHost', 'studioAgentCodexModel', 'studioAgentCodex
 export const setAppSettings: Operation<AppSettingsPatch> = {
   id: 'slates_set_app_settings',
   description:
-    "Change an app setting the user asked you to: newProjectLens (the first tab: media, script or board), chatGptImagesEnabled and antigravityImagesEnabled (Settings → AI tools), or who runs Slates Director: studioAgentHost (slates, codex on the user's ChatGPT plan, claude on their Claude plan) and each host's model and thinking level, using ids from that host or '' for its default. makeProxiesAtImport starts off. clearProxies ('all', or a project id) deletes those proxies, and clips use their original files until proxies are made again. The projects folder, keys and sign-in are the user's to change.",
+    "Change an app setting the user asked you to: newProjectLens (the first tab: media, script or board), chatGptImagesEnabled and antigravityImagesEnabled (Settings → AI tools), guidedQuestions (Offer a walkthrough on vague requests), or who runs Slates Director: studioAgentHost (slates, codex on the user's ChatGPT plan, claude on their Claude plan) and each host's model and thinking level, using ids from that host or '' for its default. makeProxiesAtImport starts off. importWithoutCopy is Import without a second copy (Settings → Storage), for the user's own drops and picks. clearProxies ('all', or a project id) deletes those proxies, and clips use their original files until proxies are made again. The projects folder, keys and sign-in are the user's to change.",
   input: z
     .object({
       newProjectLens: z.enum(['media', 'script', 'board']).optional(),
       chatGptImagesEnabled: z.boolean().optional(),
       antigravityImagesEnabled: z.boolean().optional(),
+      guidedQuestions: z.boolean().optional(),
       studioAgentHost: z.enum(['slates', 'codex', 'claude']).optional(),
       studioAgentCodexModel: z.string().max(120).optional(),
       studioAgentCodexEffort: z.string().max(120).optional(),
       studioAgentClaudeModel: z.string().max(120).optional(),
       studioAgentClaudeEffort: z.string().max(120).optional(),
       makeProxiesAtImport: z.boolean().optional().describe('Only when the user asked: on, every camera file that needs a proxy gets one at import.'),
+      importWithoutCopy: z.boolean().optional().describe('Turn it on only when the user asked.'),
       clearProxies: z.union([z.literal('all'), z.string().uuid()]).optional().describe("'all', or one project's id: deletes its proxies."),
     })
     .strict(),
@@ -1597,6 +1641,8 @@ export const setAppSettings: Operation<AppSettingsPatch> = {
       await ctx.desktop().requireCapability('antigravity-images-v1', 'Antigravity Images settings')
     }
     // An older desktop has the route but not these keys: ask it by capability, so it says "update Slates".
+    if (input.guidedQuestions !== undefined) await ctx.desktop().requireCapability('look-check', 'turning walkthroughs on or off')
+    if (input.importWithoutCopy !== undefined) await ctx.desktop().requireCapability('import-without-copy', 'importing without a second copy')
     if (HOST_KEYS.some((key) => input[key] !== undefined)) {
       await ctx.desktop().requireCapability('agent-host', "choosing who does Slates Director's thinking")
     }
@@ -2199,7 +2245,7 @@ export const joinOnWhip: Operation<{
   id: 'slates_join_on_whip',
   billable: false,
   description:
-    "Join two shots on their whip pans, as Join on whip in the clip's menu does: the outgoing clip is trimmed to end on its whip's peak and the incoming one to start on its own, so the frame at the cut shows both peaks, then a short blend is centred on the cut and the cut hides inside the blur. The two clips must meet on one picture lane, and both files need whips (slates_find_whip_pans, or slates_edit_whip_pans to mark one). It uses the outgoing whip nearest the clip's out point and the incoming whip nearest its in point; fromPeak and toPeak (file frames) pick others. blend dissolve (default), whip (the whip-pan transition, turned to sweep the way the outgoing whip turns) or none; blendFrames 2 to 12, default 4. One edit; the trims ripple the lane. Answers the clips written, cutFrame, aligned (both peaks land on the cut), shown (the file frames at the cut), directionMatch, speedRatio, brightnessGap and warnings: a mismatch is reported, never hidden, so tell the user. whoosh.atFrame is where a whoosh's loudest moment goes; making one with Sound Effects costs credits, so ask first. Requires whip-pans; update Slates on capability refusal.",
+    "Join two shots on their whip pans, as Join on whip in the clip's menu does: the outgoing clip is trimmed to end on its whip's peak and the incoming one to start on its own, so the frame at the cut shows both peaks, then a short blend is centred on the cut and the cut hides inside the blur. The two clips must meet on one picture lane, and both files need whips (slates_find_whip_pans, or slates_edit_whip_pans to mark one). It uses the outgoing whip nearest the clip's out point and the incoming whip nearest its in point; fromPeak and toPeak (file frames) pick others. blend dissolve (default), whip (the whip-pan transition, turned to sweep the way the outgoing whip turns) or none; blendFrames 2 to 12, default 4. One edit; the trims ripple the lane. Answers the clips written, cutFrame, aligned (both peaks land on the cut), shown (the file frames at the cut), directionMatch, speedRatio, brightnessGap and warnings: a mismatch is reported, never hidden, so tell the user. whoosh.atFrame is where a whoosh's loudest moment goes: a free stock whoosh comes first (slates_list_stock_sfx), its attack landed on that frame; making one with Sound Effects costs credits, so ask first. Requires whip-pans; update Slates on capability refusal.",
   input: z
     .object({
       projectId: z.string().uuid(),
@@ -2477,6 +2523,22 @@ const BATCH_DESCRIBE = 'magi-2 only: costs less, can take up to 24 hours, no sta
  *  edit prices move with resolution; the Kling rows follow the source. */
 const EDIT_VIDEO_RESOLUTIONS = videoResolutionUnion(['seedance-2.5-edit', 'omni-flash-1-2-edit'])
 
+/** A quote waits this long for the desktop's look check, then goes out without it. */
+const LOOK_CHECK_WAIT_MS = 3_000
+
+/** What `ask` answers, or undefined when it fails or takes longer than `ms`: for an extra an answer must never depend on. */
+async function answerWithin<T>(ms: number, ask: () => Promise<T | undefined>): Promise<T | undefined> {
+  let timer: NodeJS.Timeout | undefined
+  const late = new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), ms) })
+  try {
+    return await Promise.race([ask(), late])
+  } catch {
+    return undefined
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 export const estimateGenerationCost: Operation<{
   model: string
   prompt?: string
@@ -2502,13 +2564,15 @@ export const estimateGenerationCost: Operation<{
   videoReferenceSecondsEach?: number[]
   videoRefSeconds?: number
   audioRefSeconds?: number
+  lit?: boolean
 }> = {
   id: 'slates_estimate_generation_cost',
   description:
-    'Quote credits before generating. For saved Shots, boards and scenes use slates_get_board_quote. Pass a model id and settings or an exact cost key (required for video edits). Show the total and wait for approval. Returns the model card and requires_confirm above the threshold.',
+    'Quote credits before generating. For saved Shots, boards and scenes use slates_get_board_quote. Pass a model id and settings; only the Muse Video 2 edit and continue seats need an exact cost key. Show the total and wait for approval. Returns the model card and requires_confirm above the threshold. Pass prompt and the answer also names one thing that would make the result look AI-made, with its fix; offer it once with the price.',
   input: z.object({
     model: z.string().describe('Generation model id (e.g. "seedance-2") or exact cost key (e.g. "seedance-2-1080p-8s").'),
-    prompt: z.string().optional().describe('Check prompt length before quoting.'),
+    prompt: z.string().optional().describe('The words you would send: checks their length and their look before you quote.'),
+    lit: z.boolean().optional().describe('Pass true when a start frame, a reference clip, a location or a look already sets the light.'),
     quantity: z.number().int().min(1).max(10).optional().describe('Number of generations (default 1)'),
     // Video windows and resolutions GENERATED from MODEL_CAPABILITIES. The
     // hand-typed "Video 3-15" here was wrong the day seedance-2.5 (4-30s)
@@ -2543,7 +2607,7 @@ export const estimateGenerationCost: Operation<{
     videoRefSeconds: z.number().nonnegative().optional().describe('DEPRECATED: one clip.'),
     audioRefSeconds: z.number().nonnegative().optional().describe('Combined reference-audio seconds, attached voices too.'),
     referenceImages: z.number().int().min(0).optional().describe(
-      `MiniMax H3 and seedream-5-5: how many reference IMAGES the generation carries. A paid dimension of the cost key: a quote without it UNDER-REPORTS a reference-heavy job. seedream-5-5 pays for every input image, @mention pictures included, and an edit's source picture counts as one. minimax-h3 gives ${MINIMAX_FREE_REF_IMAGES_BY_MODEL['minimax-h3']} free, minimax-h3-max ${MINIMAX_FREE_REF_IMAGES_BY_MODEL['minimax-h3-max']}; start/end frames are free and are not reference images. Ignored by every other model.`
+      `MiniMax H3 and seedream-5-5: how many reference images the generation carries; without it the quote is too low. seedream-5-5 pays for every input image, @mention pictures and an edit's source included. minimax-h3 gives ${MINIMAX_FREE_REF_IMAGES_BY_MODEL['minimax-h3']} free, minimax-h3-max ${MINIMAX_FREE_REF_IMAGES_BY_MODEL['minimax-h3-max']}; start/end frames are free and not counted. Other models ignore it.`
     ),
   }),
   async run(input, ctx) {
@@ -2782,6 +2846,23 @@ export const estimateGenerationCost: Operation<{
           return `${o.model} ${fmtCredits(o.credits)}${settings.length ? ` (${settings.join(', ')})` : ''}`
         }).join('; ') + `.${unpricedNote}`
       : unpricedNote ? `\n${unpricedNote.trim()}` : ''
+    // The base id the quote is for, off the key it priced: a pasted cost key names its model too.
+    const seatIn = <T extends string>(models: readonly T[]): T | undefined => models.find((m) => key === m || key?.startsWith(`${m}-`))
+    const videoSeat = seatIn(AUDIO_MODELS) ? undefined : seatIn(EDIT_VIDEO_MODELS) ?? video?.model
+    const lookSeat = videoSeat ?? seatIn(IMAGE_MODELS)
+    const checked = input.prompt?.trim() && lookSeat
+      ? await answerWithin(LOOK_CHECK_WAIT_MS, async () => {
+          const desktop = ctx.desktop()
+          if (!(await desktop.hasCapability('look-check'))) return undefined
+          return desktop.post<{ look: unknown; lookNote: string | null }>('/agent/look-check', { prompt: input.prompt, model: lookSeat, lit: input.lit })
+        })
+      : undefined
+    // Before the card, like the cheaper line: the desktop cuts a repeated card at its heading.
+    const lookLine = checked?.lookNote
+      ? `\n${checked.lookNote}`
+      : videoSeat && qty >= 3 && !input.prompt
+        ? '\nShots on a list: when three in a row are the same size (all wides, all close-ups), say so once and offer one change at the same price.'
+        : ''
     const isBatchedImage = ownImage != null || isBatchedImageCostKey(key)
     // Image calls accept `count` in one call, so their ceiling is the batch list total; every other surface
     // (video, audio, edit, studio/upsample, tools) runs one generation per call, so passing a multi-unit sum
@@ -2808,10 +2889,12 @@ export const estimateGenerationCost: Operation<{
       ...(discounted ? { list_credits: totalListCredits, ...(qty > 1 ? { list_credits_per_generation: perList } : {}) } : {}),
       requires_confirm: totalCredits > CONFIRM_CREDITS,
       ...(cheaper?.shown.length ? { cheaper_options: cheaper.shown } : {}),
+      ...(checked ? { look: checked.look } : {}),
       ...(card ? { craft_card: card, craft_card_skill: skill } : {}),
       ...(banned ? { banned_tokens: banned } : {}),
     }, `${input.model}${qty > 1 ? ` ×${qty}` : ''}: ${fmtCredits(totalCredits)} (${key}${listNote}).` +
       cheaperLine +
+      lookLine +
       (card ? `\n\n--- HOW TO PROMPT ${input.model} ---\n${card}` : '') +
       (banned ? `\n\n${banned}` : ''))
   },
@@ -2836,6 +2919,21 @@ export const createProject: Operation<{ name: string }> = {
   async run(input, ctx) {
     const r = await ctx.desktop().post<{ project: unknown }>('/agent/projects', { name: input.name })
     return ok(r)
+  },
+}
+
+export const openSampleProject: Operation<{ fresh?: boolean }> = {
+  id: 'slates_open_sample_project',
+  billable: false,
+  description:
+    "Get the finished sample project: a short video already cut on a timeline with its sound, titles and music, to look at, change and export. Use it for a new person with nothing made yet, or anyone who wants to see a finished timeline. It is the sample made earlier, just as they left it, or a new one when there is none (a few seconds). 0 credits. Show it with slates_set_view (projectId).",
+  input: z
+    .object({ fresh: z.boolean().optional().describe('true makes a clean copy beside the earlier one. Only when they ask for one.') })
+    .strict(),
+  async run(input, ctx) {
+    await ctx.desktop().requireCapability('sample-project', 'the sample project')
+    const r = await ctx.desktop().post<{ projectId: string; timelineId: string; created: boolean }>('/agent/projects/sample', input)
+    return ok(r, `${r.created ? 'Made the sample project' : 'The sample project made earlier, as they left it'}: projectId ${r.projectId}, timelineId ${r.timelineId}.`)
   },
 }
 
@@ -3490,7 +3588,7 @@ export const generateChatGptImage: Operation<{
     const result = await desktop.post<Record<string, unknown>>('/agent/generation/chatgpt-image', {
       ...input, referenceAssetIds: (input.referenceAssetIds ?? []).map(id => refs.id(id)),
     })
-    return ok(result, JSON.stringify(result) + '\n' + describeResolvedRefs((input.referenceAssetIds ?? []).map(ref => ({ ref, role: 'reference image' })), refs))
+    return ok(result, JSON.stringify(result) + '\n' + describeResolvedRefs((input.referenceAssetIds ?? []).map(ref => ({ ref, role: 'reference image' })), refs) + (input.background ? '' : LOOK_BEFORE_REPORT))
   },
 }
 
@@ -3520,7 +3618,7 @@ export const generateAntigravityImage: Operation<z.infer<typeof antigravityImage
       throw new Error(`${error instanceof Error ? error.message : String(error)} Retry with requestId=${requestId}.`, { cause: error })
     })
     const echo = describeResolvedRefs(references.map(ref => ({ ref, role: 'reference image' })), refs)
-    return ok({ ...result, requestId }, [JSON.stringify({ ...result, requestId }), echo].filter(Boolean).join('\n'))
+    return ok({ ...result, requestId }, [JSON.stringify({ ...result, requestId }), echo].filter(Boolean).join('\n') + LOOK_BEFORE_REPORT)
   },
 }
 
@@ -3577,6 +3675,7 @@ export const uploadReferenceImage: Operation<{
   folderId?: string | null
   label?: string
   note?: string
+  withoutCopy?: boolean
 }> = {
   id: 'slates_upload_reference_image',
   description:
@@ -3593,10 +3692,15 @@ export const uploadReferenceImage: Operation<{
       folderId: folderIdField,
       label: assetLabelField.optional(),
       note: assetNoteField.optional(),
+      withoutCopy: z
+        .boolean()
+        .optional()
+        .describe('filePath only. true for footage the user already keeps on this computer: Slates uses that file itself, so it takes no extra space. On another drive than the projects it is copied, and the answer says copied: true. Never for a file you made and may write again at the same path: that would change the earlier take.'),
     })
     .refine((d) => !!d.filePath !== !!d.dataUrl, {
       message: 'Pass exactly one of filePath or dataUrl',
     })
+    .refine((d) => !d.withoutCopy || !!d.filePath, { message: 'withoutCopy needs filePath', path: ['withoutCopy'] })
     .superRefine((d, issues) => {
       if (!d.filePath) return
       const parsed = localFile('filePath', UPLOAD_EXTENSIONS[d.type ?? 'image']).safeParse(d.filePath)
@@ -3608,14 +3712,17 @@ export const uploadReferenceImage: Operation<{
     if (input.folderId !== undefined) await desktop.requireCapability('media-folder', 'choosing the folder a result lands in')
     // A desktop before the name ignores label and note and imports it as "Imported file".
     if (input.label !== undefined || input.note !== undefined) await desktop.requireCapability('asset-naming', 'naming an upload')
+    // A desktop before this ignores withoutCopy and copies the file.
+    if (input.withoutCopy) await desktop.requireCapability('import-without-copy', 'using a file where it is, without a second copy')
     const naming = { ...(input.label !== undefined ? { label: input.label } : {}), ...(input.note !== undefined ? { note: input.note } : {}) }
     if (input.filePath) {
-      const r = await desktop.post<{ asset: unknown }>('/agent/assets/upload', {
+      const r = await desktop.post<{ asset: unknown; copied?: boolean }>('/agent/assets/upload', {
         projectId: input.projectId,
         filePath: input.filePath,
         type: input.type ?? 'image',
         ...folderBody(input.folderId),
         ...naming,
+        ...(input.withoutCopy ? { withoutCopy: true } : {}),
       })
       return ok(r)
     }
@@ -3994,7 +4101,7 @@ export const generateCharacterIdentity: Operation<{
     model: z
       .enum(['nano-banana-3', 'gpt-image-2-6-flare', 'gpt-image-2-6-sunburst', 'seedream-5-5'])
       .optional()
-      .describe(`Image model for the sheet. Omit for the sheet tool's seat (${toolModelFor('character-sheet')}), which is what the app's own button uses. Pass another only to compare seats side by side.`),
+      .describe(`Image model for the sheet. Omit for the sheet tool's seat (${toolModelFor('character-sheet')}), which is what the app's own button uses. A real person's sheet goes on nano-banana-3; otherwise pass another only to compare seats side by side.`),
     confirm: z.boolean().optional().describe(CONFIRM_PARAM),
   }),
   async run(input, ctx) {
@@ -4024,7 +4131,7 @@ export const generateCharacterIdentity: Operation<{
       model: sentModel,
     })
     const substitution = desktopSeat.note || seat.note
-    return ok(made, substitution ? `${substitution} ${JSON.stringify(made)}` : undefined)
+    return ok(made, `${substitution ? `${substitution} ` : ''}${JSON.stringify(made)}${LOOK_BEFORE_REPORT}`)
   },
 }
 
@@ -4066,7 +4173,7 @@ export const generateEnvironmentPlate: Operation<{
       baseAssetIds: input.baseAssetId ? [input.baseAssetId] : [],
       userNotes: input.userNotes,
     })
-    return ok(made, seat.note ? `${seat.note} ${JSON.stringify(made)}` : undefined)
+    return ok(made, `${seat.note ? `${seat.note} ` : ''}${JSON.stringify(made)}${LOOK_BEFORE_REPORT}`)
   },
 }
 
@@ -5273,7 +5380,8 @@ export const generateImage: Operation<{
             `for ${fmtCredits(totalCents)}. ` +
             `Prompt: "${input.prompt.slice(0, 60)}${input.prompt.length > 60 ? '...' : ''}"` +
             (refEcho ? ` ${refEcho}` : '')) +
-          (substitution ? ` ${substitution}` : ''),
+          (substitution ? ` ${substitution}` : '') +
+          LOOK_BEFORE_REPORT,
         images,
         data: {
           model: imageModel,
@@ -5397,7 +5505,8 @@ export const generateImage: Operation<{
         (notInlined.length > 0
           ? `${notInlined.length} of them could not be attached here; they are paid for and at data.urls (${notInlined.join(' ')}). Open those links before describing them, and do not generate them again. `
           : '') +
-        `Prompt: "${input.prompt.slice(0, 60)}${input.prompt.length > 60 ? '...' : ''}"`,
+        `Prompt: "${input.prompt.slice(0, 60)}${input.prompt.length > 60 ? '...' : ''}"` +
+        LOOK_BEFORE_REPORT,
       images,
       data: {
         urls,
@@ -5661,7 +5770,8 @@ export const editImage: Operation<{
         `Edit: "${input.prompt.slice(0, 60)}${input.prompt.length > 60 ? '...' : ''}"` +
         (result.note ? ` ${result.note}.` : '') +
         (substitution ? ` ${substitution}` : '') +
-        (maskEcho ? ` ${maskEcho}` : ''),
+        (maskEcho ? ` ${maskEcho}` : '') +
+        LOOK_BEFORE_REPORT,
       images,
       data: {
         editModel,
@@ -5806,7 +5916,8 @@ export const extractGridCells: Operation<{
     return {
       text:
         `Extracted ${assets.length} cell${assets.length === 1 ? '' : 's'} (${quote.cells.join(', ')}) of ${gridName} as ${codes} via ${quote.modelLabel} at ${quote.resolution}, ${fmtCredits(quote.credits)}.${partial} ` +
-        BACKGROUND_REVIEW_POINTER,
+        BACKGROUND_REVIEW_POINTER +
+        LOOK_BEFORE_REPORT,
       data: {
         projectId: input.projectId,
         gridAssetId: grid.id,
@@ -6863,7 +6974,7 @@ export const generateVideo: Operation<{
           requires_clarification: true,
           missing: [],
           message:
-            `${input.model} takes a prompt and up to two frames (start and/or end) — it has no reference endpoint at all, so reference images, video and audio cannot be sent. Drop them, or switch to minimax-h3, which reads ${getModelCapability('minimax-h3')?.maxIngredientImages ?? 9} images plus reference video and audio.`,
+            `${input.model} takes a prompt with, if you like, a start frame, or a start and an end frame. It has no reference endpoint at all, so reference images, video and audio cannot be sent. Drop them, or switch to minimax-h3, which reads ${getModelCapability('minimax-h3')?.maxIngredientImages ?? 9} images plus reference video and audio.`,
         })
       }
       if ((refImages > 0 || refMedia > 0) && (input.firstFrameAssetId || input.lastFrameAssetId)) {
@@ -7481,7 +7592,8 @@ export const generateVideo: Operation<{
         (refEcho ? ` ${refEcho}` : '') +
         (seat.note ? ` ${seat.note}` : '') +
         (warnings.length ? ` ${warnings.join(' ')}` : '') +
-        (draftExpiresAt ? ` Draft expires ${draftExpiresAt}.` : ''),
+        (draftExpiresAt ? ` Draft expires ${draftExpiresAt}.` : '') +
+        LOOK_BEFORE_REPORT,
       data: {
         model: input.model,
         ...(seat.note ? { ranOn: seat.model } : {}),
@@ -8236,7 +8348,8 @@ export const editVideo: Operation<{
         `Edit: "${input.prompt.slice(0, 60)}${input.prompt.length > 60 ? '...' : ''}"` +
         (refEcho ? ` ${refEcho}` : '') +
         (seat.note ? ` ${seat.note}` : '') +
-        (continueNote ? ` ${continueNote}` : ''),
+        (continueNote ? ` ${continueNote}` : '') +
+        LOOK_BEFORE_REPORT,
       data: {
         model,
         ...(seat.note ? { ranOn: seat.model } : {}),
@@ -8330,7 +8443,7 @@ export const trimVideo: Operation<{
 export const getGenerationStatus: Operation<{ generationId: string; waitSeconds?: number }> = {
   id: 'slates_get_generation_status',
   description:
-    'Poll one generation by id after a background=true submit. Returns status (pending/processing/completed/failed/cancelled), the error message on failure, and the finished asset record (with id, code, filePath) on completion. Pass waitSeconds 45: the call long-polls and returns the moment the generation ends, so one call replaces many quick polls, each of which re-reads your whole context. A video commonly takes a few long-poll calls. Generations survive app restarts (the desktop resumes in-flight provider jobs on boot).',
+    'Poll one generation by id after a background=true submit. Returns status (pending/processing/completed/failed/cancelled), the error on failure, and the finished asset (id, code, filePath). Pass waitSeconds 45: the call returns the moment the generation ends, so one call replaces many quick polls, each of which re-reads your whole context. A video commonly takes a few calls. Generations survive app restarts.',
   input: z.object({
     generationId: z.string().uuid(),
     waitSeconds: z
@@ -8339,7 +8452,7 @@ export const getGenerationStatus: Operation<{ generationId: string; waitSeconds?
       .min(0)
       .max(50)
       .optional()
-      .describe('Long-poll: block up to N seconds, returning early on completion/failure. Use 45.'),
+      .describe('Wait up to this many seconds, returning early when it ends. Use 45.'),
   }),
   async run(input, ctx) {
     const desktop = ctx.desktop()
@@ -8365,7 +8478,7 @@ export const getGenerationStatus: Operation<{ generationId: string; waitSeconds?
         // Slim the payload: the raw generation row (full prompt/settings)
         // and full asset row are context bloat — return the fields the
         // agent acts on, with the EXACT billed cost front and center.
-        return ok({
+        const answer = {
           status,
           cost_credits: typeof g.draftFinishCredits === 'number'
             ? g.draftFinishCredits
@@ -8377,7 +8490,9 @@ export const getGenerationStatus: Operation<{ generationId: string; waitSeconds?
           asset: r.asset
             ? { ...compactAsset(r.asset), file_path: (r.asset as { filePath?: string }).filePath }
             : null,
-        })
+        }
+        const seen = status === 'completed' && (r.asset?.type === 'image' || r.asset?.type === 'video')
+        return ok(answer, seen ? JSON.stringify(answer) + LOOK_BEFORE_REPORT : undefined)
       }
       await new Promise((resolve) => setTimeout(resolve, Math.min(3000, deadline - Date.now())))
     }
@@ -10500,11 +10615,16 @@ const KEYFRAME_PROPERTY_IDS = ['positionX', 'positionY', 'scale', 'rotation', 'o
   'saturation', 'grain', 'exposure', 'contrast', 'temperature', 'tint', 'highlights', 'shadows',
   'lutIntensity', 'matteFeather', 'chromaTolerance', 'chromaSoftness', 'chromaSpill',
   'pitch', 'yaw', 'perspective', 'radius', 'shadowX', 'shadowY', 'shadowBlur', 'shadowOpacity', 'borderWidth', 'borderOpacity',
-  'shadowRed', 'shadowGreen', 'shadowBlue', 'borderRed', 'borderGreen', 'borderBlue', 'blur', 'shakeIntensity'] as const
+  'shadowRed', 'shadowGreen', 'shadowBlue', 'borderRed', 'borderGreen', 'borderBlue', 'blur', 'shakeIntensity',
+  'liftRed', 'liftGreen', 'liftBlue', 'gammaRed', 'gammaGreen', 'gammaBlue', 'gainRed', 'gainGreen', 'gainBlue', 'offsetRed', 'offsetGreen', 'offsetBlue',
+  'logShadowRed', 'logShadowGreen', 'logShadowBlue', 'logMidtoneRed', 'logMidtoneGreen', 'logMidtoneBlue', 'logHighlightRed', 'logHighlightGreen', 'logHighlightBlue',
+  'gradeStrength'] as const
 /** The keys a desktop before layers and panels refuses. */
 const PANEL_KEY_IDS = new Set<string>(KEYFRAME_PROPERTY_IDS.slice(KEYFRAME_PROPERTY_IDS.indexOf('saturation')))
 /** A panel colour's channels, which a desktop before panel colour keys refuses. */
 const PANEL_COLOUR_KEY_IDS = new Set<string>(['shadowRed', 'shadowGreen', 'shadowBlue', 'borderRed', 'borderGreen', 'borderBlue'])
+/** The colour wheels' channels and the grade's strength, which a desktop before the Colour room refuses. */
+const COLOUR_WHEEL_KEY_IDS = new Set<string>(KEYFRAME_PROPERTY_IDS.slice(KEYFRAME_PROPERTY_IDS.indexOf('liftRed')))
 /** Mirrors the grade, LUT and mask ranges in slate's KEYFRAME_PROPERTIES (lockstep check 12). */
 const GRADE_MASK_KEY_RANGES = {
   contrast: { min: -1, max: 1 },
@@ -10517,6 +10637,28 @@ const GRADE_MASK_KEY_RANGES = {
   chromaTolerance: { min: 0, max: 1 },
   chromaSoftness: { min: 0, max: 1 },
   chromaSpill: { min: 0, max: 1 },
+  liftRed: { min: -1, max: 1 },
+  liftGreen: { min: -1, max: 1 },
+  liftBlue: { min: -1, max: 1 },
+  gammaRed: { min: 0.1, max: 10 },
+  gammaGreen: { min: 0.1, max: 10 },
+  gammaBlue: { min: 0.1, max: 10 },
+  gainRed: { min: 0, max: 4 },
+  gainGreen: { min: 0, max: 4 },
+  gainBlue: { min: 0, max: 4 },
+  offsetRed: { min: -1, max: 1 },
+  offsetGreen: { min: -1, max: 1 },
+  offsetBlue: { min: -1, max: 1 },
+  logShadowRed: { min: -0.3, max: 0.3 },
+  logShadowGreen: { min: -0.3, max: 0.3 },
+  logShadowBlue: { min: -0.3, max: 0.3 },
+  logMidtoneRed: { min: -0.3, max: 0.3 },
+  logMidtoneGreen: { min: -0.3, max: 0.3 },
+  logMidtoneBlue: { min: -0.3, max: 0.3 },
+  logHighlightRed: { min: -0.3, max: 0.3 },
+  logHighlightGreen: { min: -0.3, max: 0.3 },
+  logHighlightBlue: { min: -0.3, max: 0.3 },
+  gradeStrength: { min: 0, max: 1 },
 } satisfies Partial<Record<(typeof KEYFRAME_PROPERTY_IDS)[number], { min: number; max: number }>>
 const GRADE_MASK_KEY_IDS = new Set(Object.keys(GRADE_MASK_KEY_RANGES))
 const GRADE_MASK_KEY_LIMITS = Object.entries(GRADE_MASK_KEY_RANGES).map(([id, { min, max }]) => `${id} ${min}..${max}`).join(', ')
@@ -10527,14 +10669,14 @@ export const setClipKeyframes: Operation<{
 }> = {
   id: 'slates_set_clip_keyframes',
   description:
-    "Animate or set a timeline clip's transform with keyframes: a punch-in, a slow push, a Ken Burns move, a slide, a spin, a fade, a crop, or an exact output-space frame box (pane). Each property you name gets exactly the keys you send ([] clears it back to its static value); properties you leave out keep theirs, and all of them land in one transaction. One key holds a value for the whole clip. Frames count from the clip's start and may fall between frames (110.4), read at that exact time. Units: positionX/positionY move the picture's centre in frame widths/heights (0.1 = a tenth of the frame right or down, -4..4); scale multiplies the framed size about the frame's centre (1 = as framed, 0.01..20); rotation is degrees clockwise; opacity 0..1; cropLeft/Top/Right/Bottom remove that fraction of the source from its side (0..0.99); frameLeft/Top/Right/Bottom (0..1) clip the drawn quad in output screen fractions so split-screen panes and animated boxes move linearly with zero quadratic crop*scale drift while scale/position zoom inside; focusX/focusY (0..1) and zoom (1..20) animate the clip's reframe for the aspect being exported. The look and the panel key too, each key replacing the clip's own value: saturation 0..2 (1 as shot), grain 0..1, exposure -4..4 stops; pitch and yaw -85..85 degrees, perspective 0..1; radius 0..0.5, shadowX and shadowY -0.5..0.5, shadowBlur 0..0.25 and borderWidth 0..0.05, all in frame heights; shadowOpacity and borderOpacity 0..1 (a key above 0 draws a shadow or border the clip has none of); a shadow or border colour keys as its red, green and blue, each 0..1 (shadowRed, shadowGreen, shadowBlue; borderRed, borderGreen, borderBlue), keyed on the same frames so the colour eases from key to key; blur 0..1; shakeIntensity 0..1 (how hard a clip's slates_set_camera_shake shakes it). Drawn by the timeline's monitor and its export alike, both the timeline engine. Returns the clip's keys; slates_get_timeline lists every clip's keys in timeline.keyframes. Requires timeline-keyframes; update Slates on capability refusal.",
+    "Animate or set a timeline clip's transform with keyframes: a punch-in, a slow push, a Ken Burns move, a slide, a spin, a fade, a crop, or an exact output-space frame box (pane). Each property you name gets exactly the keys you send ([] clears it back to its static value); properties you leave out keep theirs, and all of them land in one transaction. One key holds a value for the whole clip. Frames count from the clip's start and may fall between frames (110.4), read at that exact time. Units: positionX/positionY move the picture's centre in frame widths/heights (0.1 = a tenth of the frame right or down, -4..4); scale multiplies the framed size about the frame's centre (1 = as framed, 0.01..20); rotation is degrees clockwise; opacity 0..1; cropLeft/Top/Right/Bottom remove that fraction of the source from its side (0..0.99); frameLeft/Top/Right/Bottom (0..1) clip the drawn quad in output screen fractions so split-screen panes and animated boxes move linearly with zero quadratic crop*scale drift while scale/position zoom inside; focusX/focusY (0..1) and zoom (1..20) animate the clip's reframe for the aspect being exported. The look and the panel key too, each key replacing the clip's own value: saturation 0..2 (1 as shot), grain 0..1, exposure -4..4 stops; pitch and yaw -85..85 degrees, perspective 0..1; radius 0..0.5, shadowX and shadowY -0.5..0.5, shadowBlur 0..0.25 and borderWidth 0..0.05, all in frame heights; shadowOpacity and borderOpacity 0..1 (a key above 0 draws a shadow or border the clip has none of); a shadow or border colour keys as its red, green and blue, each 0..1 (shadowRed, shadowGreen, shadowBlue; borderRed, borderGreen, borderBlue), keyed on the same frames so the colour eases from key to key; blur 0..1; shakeIntensity 0..1 (how hard a clip's slates_set_camera_shake shakes it). A colour wheel keys as its three channels on the same frames, in the ranges under properties: lift, offset and the log wheels rest at 0, gamma and gain at 1; gradeStrength fades the clip's wheels, curves and part changes together (1 is all of it). Drawn by the timeline's monitor and its export alike, both the timeline engine. Returns the clip's keys; slates_get_timeline lists every clip's keys in timeline.keyframes. Requires timeline-keyframes; update Slates on capability refusal.",
   input: z.object({
     projectId: z.string().uuid(),
     timelineId: z.string().uuid(),
     clipId: z.string().uuid().describe('A clip on that timeline (slates_get_timeline).'),
     properties: z
-      .object(Object.fromEntries(KEYFRAME_PROPERTY_IDS.map((id) => [id, keyframeList.optional()])) as Record<(typeof KEYFRAME_PROPERTY_IDS)[number], z.ZodOptional<typeof keyframeList>>)
-      .strict()
+      // A record, not an object of every id: the object repeated the key list's schema once per property.
+      .record(z.enum(KEYFRAME_PROPERTY_IDS), keyframeList)
       .refine((p) => Object.keys(p).length > 0, { message: 'name at least one property' })
       .describe(`Each property to set, with its keys. Grade, LUT and mask ranges: ${GRADE_MASK_KEY_LIMITS}. LUT and mask keys apply only while the corresponding LUT or mask is present. matteFeather is for subject or shape masks. Example punch-in over one second at 24 fps: {"scale":[{"frame":0,"value":1,"easing":"ease-in-out"},{"frame":24,"value":1.25}]}.`),
   }),
@@ -10545,8 +10687,76 @@ export const setClipKeyframes: Operation<{
     if (Object.keys(input.properties).some((id) => PANEL_COLOUR_KEY_IDS.has(id))) await desktop.requireCapability('panel-colour-keys', "keys on a panel's shadow and border colours")
     if (input.properties.shakeIntensity) await desktop.requireCapability('motion-effects', MOTION_EFFECTS)
     if (Object.keys(input.properties).some((id) => GRADE_MASK_KEY_IDS.has(id))) await desktop.requireCapability('grade-mask-keys', 'keys on grade, LUT strength and mask amounts')
+    if (Object.keys(input.properties).some((id) => COLOUR_WHEEL_KEY_IDS.has(id))) await desktop.requireCapability('colour-grade', "keys on a clip's colour wheels and grade strength")
     await requireKeysBetweenFrames(desktop, ...Object.values(input.properties))
     return ok(await desktop.post('/agent/timeline/keyframes', input))
+  },
+}
+
+const SPOKEN_SEARCH = 'finding footage by what is said in it'
+/** Mirrors MAX_SPOKEN_HITS in slate's src/shared/spokenSearch.ts: the most one search returns and one call places. */
+const SPOKEN_MOMENTS_MAX = 500
+
+export const searchSpoken: Operation<{ projectId: string; query: string; unit?: 'word' | 'sentence' }> = {
+  id: 'slates_search_spoken',
+  billable: false,
+  description:
+    "Find every second somebody says these words, in every video and sound of the project that has a transcript. Whole words, in order; capitals, accents and punctuation do not matter. Pass each hit's assetId, startSec and endSec to slates_place_moments to build a supercut, or to slates_add_clip_to_timeline for one. `unheard` lists files it could not search: when the answer matters, say how many and offer to run slates_transcribe_asset on them, which is free and runs on the user's computer.",
+  input: z
+    .object({
+      projectId: z.string().uuid(),
+      query: z
+        .string()
+        .refine((q) => (q.match(/[\p{L}\p{N}]/gu) ?? []).length >= 2, { message: 'query needs at least 2 letters or digits' })
+        .describe('The words to find.'),
+      unit: z.enum(['word', 'sentence']).optional().describe('What each moment plays: only the words (word, the default) or the sentence they sit in (at most 15 s).'),
+    })
+    .strict(),
+  async run(input, ctx) {
+    await ctx.desktop().requireCapability('spoken-search', SPOKEN_SEARCH)
+    const r = await ctx.desktop().post<{ files: unknown[]; total: number; moments: number; heard: number; unheard: string[] }>('/agent/assets/search-spoken', input)
+    const more = r.moments > SPOKEN_MOMENTS_MAX ? ` The first ${SPOKEN_MOMENTS_MAX} moments of ${r.moments} are here.` : ''
+    const unheard = r.unheard.length ? ` Not searched, because nobody has transcribed them: ${r.unheard.length}.` : ''
+    return ok(r, `Matches: ${r.total}, in ${r.files.length} of ${r.heard} transcribed files.${more}${unheard} ${JSON.stringify(r)}`)
+  },
+}
+
+export const placeMoments: Operation<{
+  projectId: string; timelineId: string; moments: Array<{ assetId: string; startSec: number; endSec: number }>; startFrame?: number
+}> = {
+  id: 'slates_place_moments',
+  billable: false,
+  description:
+    "Lay stretches of files end to end on a timeline, in the order you give them, as one undo step for the user. Videos go on a video lane with their own sound and sounds on an audio lane, on one clock. The files are never cut: each clip's edges can be pulled out again. Nothing lands when any moment is wrong.",
+  input: z
+    .object({
+      projectId: z.string().uuid(),
+      timelineId: z.string().uuid().describe('The cut (slates_get_timeline or slates_list_timelines).'),
+      moments: z
+        .array(
+          z
+            .object({
+              assetId: z.string().min(1).describe('A video or a sound of this project: its code (VID-V3) or id.'),
+              startSec: z.number().min(0),
+              endSec: z.number().positive(),
+            })
+            .strict()
+            .refine((m) => m.endSec > m.startSec, { message: 'endSec must be after startSec' })
+        )
+        .min(1)
+        .max(SPOKEN_MOMENTS_MAX)
+        .describe("Each stretch in the file's own seconds, as slates_search_spoken returns them."),
+      startFrame: z.number().int().min(0).optional().describe('Where the first one starts. Default: after everything on the timeline.'),
+    })
+    .strict(),
+  async run(input, ctx) {
+    await ctx.desktop().requireCapability('spoken-search', SPOKEN_SEARCH)
+    const refs = await resolveAssetRefs(ctx, input.projectId, input.moments.map((m) => m.assetId))
+    const r = await ctx.desktop().post<{ clipIds: string[]; startFrame: number; endFrame: number }>('/agent/timeline/place-moments', {
+      ...input,
+      moments: input.moments.map((m) => ({ ...m, assetId: refs.id(m.assetId) })),
+    })
+    return ok(r, `Placed ${r.clipIds.length} clip${r.clipIds.length === 1 ? '' : 's'}, frames ${r.startFrame} to ${r.endFrame}. ${JSON.stringify(r)}`)
   },
 }
 
@@ -10605,7 +10815,7 @@ export const addCaptions: Operation<{
       tiers: z
         .record(z.string().regex(/^\d+$/, 'a word index'), z.enum(CAPTION_TIERS))
         .optional()
-        .describe('Emphasis by word index (the same count as phrases). Unnamed words are regular. Drawn only by components: caption-editorial-emphasis sets italic and emphasis (slam draws as emphasis); kinetic-slam, clip-wipe, particle-burst, neon-glow and neon-accent colour emphasis and slam words as keywords. The text styles show regular.'),
+        .describe('Emphasis by word index (the same count as phrases). Unnamed words are regular. Drawn by components and by your own html layer, never by the text styles, which show regular. An html layer gets the emphasis and slam words as KEYWORDS; caption-editorial-emphasis sets italic and emphasis (slam draws as emphasis); kinetic-slam, clip-wipe, particle-burst, neon-glow and neon-accent colour emphasis and slam words as keywords.'),
       trackId: z.string().uuid().optional().describe('An overlay track to use. Default: a new Captions track on top.'),
       component: z.enum(CAPTION_COMPONENTS).optional().describe("A caption component instead of text clips: one HTML clip animating every word in that component's look (style does not apply). Preview them with slates_list_motion_blocks (query: caption, type: component)."),
       html: htmlCompositionInput.optional().describe("Your own caption layer instead of a component or text clips: a composition that reads var WORDS = [{ text, start, end }], RAW_GROUPS (phrases as [first, last] word indexes), KEYWORDS (a Set of emphasis word indexes) and DURATION, which Slates fills from the words, phrases and tiers. The slates-layer-brand-captions guide is one ready to use and adapt. Its declared values become the clip's Inspector controls. Not with component or style."),
@@ -10635,6 +10845,52 @@ export const addCaptions: Operation<{
   },
 }
 
+export const importSubtitles: Operation<{
+  projectId?: string; timelineId: string; path?: string; text?: string; style?: (typeof TEXT_STYLE_IDS)[number]; offsetSec?: number; name?: string
+}> = {
+  id: 'slates_import_subtitles',
+  billable: false,
+  description:
+    "Put a subtitle file on a new lane as text clips the user can edit and restyle, at the file's own times. Use it for a translated subtitle file or captions made elsewhere; for captions from speech use slates_add_captions. Tell the user what was left out when `skipped` is not empty.",
+  input: z
+    .object({
+      projectId: z.string().uuid().optional().describe("Refused when the timeline is another project's."),
+      timelineId: z.string().uuid().describe('The cut (slates_get_timeline or slates_list_timelines).'),
+      path: localFile('path', ['srt', 'vtt']).optional().describe('A .srt or .vtt on this computer. path or text, not both.'),
+      text: z.string().min(1).optional().describe("The file's contents, times included."),
+      style: z.enum(TEXT_STYLE_IDS).optional().describe('A text style, as in slates_add_captions. Default: subtitle.'),
+      offsetSec: z.number().finite().optional().describe('Seconds added to every time (negative: earlier). Without it, a file that counts from an hour is moved to the start.'),
+      name: z.string().min(1).optional().describe("The new lane's name. Default: Subtitles."),
+    })
+    .strict()
+    .refine((d) => (d.path === undefined) !== (d.text === undefined), { message: 'Pass exactly one of path or text' }),
+  async run(input, ctx) {
+    await ctx.desktop().requireCapability('subtitle-files', SUBTITLE_FILES)
+    const r = await ctx.desktop().post<{ trackId: string; subtitles: number; skipped: Array<{ line: number; reason: string }> }>('/agent/timeline/import-subtitles', input)
+    const left = r.skipped.length ? ` Left out: ${r.skipped.map((s) => `line ${s.line} (${s.reason})`).join('; ')}.` : ''
+    return ok(r, `Added ${r.subtitles} subtitle${r.subtitles === 1 ? '' : 's'} on a new track ${r.trackId}.${left} ${JSON.stringify(r)}`)
+  },
+}
+
+export const exportCaptions: Operation<{ timelineId: string; outputPath: string; overwrite?: boolean }> = {
+  id: 'slates_export_captions',
+  billable: false,
+  description:
+    "Save a timeline's captions alone as a .srt or .vtt, for YouTube, Meta or a web page. Titles are left out when the timeline has captions. Fails if the file exists unless overwrite is true. For a caption file beside an exported video, pass captionFile to slates_export_video.",
+  input: z
+    .object({
+      timelineId: z.string().uuid().describe('The cut (slates_get_timeline or slates_list_timelines).'),
+      outputPath: localFile('outputPath', ['srt', 'vtt']).describe('Absolute path ending in .srt or .vtt.'),
+      overwrite: z.boolean().optional(),
+    })
+    .strict(),
+  async run(input, ctx) {
+    await ctx.desktop().requireCapability('subtitle-files', SUBTITLE_FILES)
+    const r = await ctx.desktop().post<{ outputPath: string; cues: number; from: 'captions' | 'text' }>('/agent/timeline/export-captions', input)
+    return ok(r, `Saved ${r.cues} caption${r.cues === 1 ? '' : 's'} to ${r.outputPath}${r.from === 'text' ? ' from the text clips: the timeline has no captions' : ''}.`)
+  },
+}
+
 /** What HyperFrames' check found in a composition, returned by the check and on every add and update. */
 type CompositionFinding = { code: string; message: string; selector?: string; fixHint?: string }
 type CompositionFindings = { ok: boolean; errors: CompositionFinding[]; warnings: CompositionFinding[] }
@@ -10654,7 +10910,7 @@ export const addHtmlClip: Operation<{
 }> = {
   id: 'slates_add_html_clip',
   description:
-    "Put an HTML motion layer on the timeline: an animated caption, lower third, end card, title, logo sting or background plate, drawn on an overlay track in preview and export. An HTML clip is a composition, an HTML document with a GSAP timeline registered on window.__timelines. Pass your own html, or block with the name of a registry block (slates_list_motion_blocks) and its variables; html with block replaces the block's document and keeps its files. It loads the project's own pictures, SVGs, fonts, stylesheets and scripts by their path in the project's folder (images/logo.svg, fonts/Brand.woff2, css/brand.css, js/library.js; the folder is projectsFolder from slates_get_app_settings, then the project id) and no other file; an export fails, naming the font, when a declared font does not load. Write data-motion-blur='on' on the root (Slates adds it when missing; 'off' opts out): HTML elements moved with x, y, scale or rotation blur by their real speed; parts inside an SVG, 3D turns and canvas do not. Slates' composition check runs before the clip lands, then Slates draws the layer and checks how it moves; both sets of findings come back here: fix every error with slates_update_html_clip, look at the frames each motion_ warning names with slates_render_timeline_frames, and fix what you see there or say why it stays; the same warning after two fixes calls for a different design. Keep a transparent foreground and a background plate on separate tracks. Free. Read slates_get_timeline first for the frame rate and where clips sit. Craft: slates_get_prompting_guide (topic: slates-motion).",
+    "Put an HTML motion layer on the timeline: an animated caption, lower third, end card, title, logo sting or background plate, drawn on an overlay track in preview and export. An HTML clip is a composition, an HTML document with a GSAP timeline registered on window.__timelines. Pass your own html, or block with the name of a registry block (slates_list_motion_blocks) and its variables; html with block replaces the block's document and keeps its files. It loads the project's own pictures, SVGs, fonts, stylesheets and scripts by their path in the project's folder (images/logo.svg, fonts/Brand.woff2, css/brand.css, js/library.js; slates_get_project_directory gives the folder) and no other file; an export fails, naming the font, when a declared font does not load. Write data-motion-blur='on' on the root (Slates adds it when missing; 'off' opts out): HTML elements moved with x, y, scale or rotation blur by their real speed; parts inside an SVG, 3D turns and canvas do not. Slates' composition check runs before the clip lands, then Slates draws the layer and checks how it moves; both sets of findings come back here: fix every error with slates_update_html_clip, look at the frames each motion_ warning names with slates_render_timeline_frames, and fix what you see there or say why it stays; the same warning after two fixes calls for a different design. Keep a transparent foreground and a background plate on separate tracks. Free. Read slates_get_timeline first for the frame rate and where clips sit. Craft: slates_get_prompting_guide (topic: slates-motion).",
   input: z
     .object({
       projectId: z.string().uuid(),
@@ -10888,6 +11144,7 @@ export const exportVideo: Operation<{
   verify?: boolean
   verifyIncludeFrames?: boolean
   headless?: boolean
+  captionFile?: z.infer<typeof captionFileInput>
 } & z.infer<typeof exportEncodingInput>> = {
   id: 'slates_export_video',
   billable: false,
@@ -10905,6 +11162,7 @@ export const exportVideo: Operation<{
       verify: z.boolean().optional().describe('When true, inspects the rendered file for its length, LUFS loudness, silence, A/V drift, and unreadable, black or frozen frames. Requires editor-superpowers.'),
       verifyIncludeFrames: z.boolean().optional().describe('Also returns sampled output frames inline as images; turns verify on.'),
       headless: z.boolean().optional().describe('true renders out of sight: the window keeps the project and timeline it shows. Requires retiming-and-headless.'),
+      captionFile: captionFileInput.describe("The captions as a file beside the video, under its name; null for none. Omit for the timeline's own setting. captionPath in the answer is that file, or null when the timeline has no captions."),
       ...exportEncodingShape,
     })
     .refine((d) => !!d.projectId !== !!d.timelineId, {
@@ -10925,6 +11183,7 @@ export const exportVideo: Operation<{
     }
     if (input.aspect !== undefined) await desktop.requireCapability('ad-variant-export', 'single video delivery export')
     if (input.audioBitrate !== undefined) await requireSoundPrecision(desktop)
+    if (input.captionFile != null) await desktop.requireCapability('subtitle-files', SUBTITLE_FILES)
     // An older desktop ignores headless and would move the window.
     if (input.headless) await desktop.requireCapability('retiming-and-headless', RETIMING_AND_HEADLESS)
     const r = await desktop.post<{
@@ -10936,6 +11195,8 @@ export const exportVideo: Operation<{
       height?: number
       frameRate?: number
       clipCount?: number
+      captionPath?: string | null
+      captionKept?: string
       verification?: { passed?: boolean; issues?: Array<{ severity?: string; message?: string }>; frames?: Array<{ sec: number; data?: string; mimeType?: string }> } | null
     }>('/agent/timeline/export-video', {
       projectId: input.projectId,
@@ -10951,12 +11212,13 @@ export const exportVideo: Operation<{
       verify,
       verifyIncludeFrames: input.verifyIncludeFrames,
       headless: input.headless,
+      captionFile: input.captionFile,
     })
     const mb = r.fileSizeBytes != null ? (r.fileSizeBytes / (1024 * 1024)).toFixed(1) : '?'
     const images = (r.verification?.frames ?? [])
       .filter((f): f is { sec: number; data: string; mimeType: string } => typeof f.data === 'string' && typeof f.mimeType === 'string')
       .map((f) => ({ data: f.data, mimeType: f.mimeType }))
-    const summary = `Exported ${r.durationSec ?? '?'}s ${/\.mov$/i.test(input.outputPath) ? 'MOV' : 'MP4'} (${mb} MB) to ${r.outputPath ?? input.outputPath}.${verify ? exportVerificationText(r.verification) : ''}`
+    const summary = `Exported ${r.durationSec ?? '?'}s ${/\.mov$/i.test(input.outputPath) ? 'MOV' : 'MP4'} (${mb} MB) to ${r.outputPath ?? input.outputPath}.${r.captionPath ? ` Captions: ${r.captionPath}.${r.captionKept ? ` ${r.captionKept} was already there and not ours, so it was left as it was.` : ''}` : r.captionPath === null ? ' No caption file: the timeline has no captions.' : ''}${verify ? exportVerificationText(r.verification) : ''}`
     if (images.length > 0) {
       const clean = {
         ...r,
@@ -12077,7 +12339,8 @@ const previsPatchInput = z.object({
 })
 
 type PrevisRecordOut = Record<string, unknown> & { scene?: unknown; scenes?: Record<string, unknown>[] }
-const previsSummary = ({ scene: _scene, humanPaths: _paths, ...rest }: Record<string, unknown>) => rest
+const previsSummary = ({ scene: _scene, humanPaths: _paths, look, ...rest }: Record<string, unknown>) =>
+  look ? { ...rest, look: { note: (look as { note: unknown }).note } } : rest
 
 function previsRef(input: { previsId?: string; code?: string }): string {
   const ref = input.previsId ?? input.code
@@ -12089,7 +12352,7 @@ export const previsCreate: Operation<{ projectId?: string; name?: string; scene?
   id: 'slates_previs_create',
   billable: false,
   description:
-    'Create an editable 3D previs scene (PRV-) for free on this computer. Use program for custom geometry, animated groups, curved camera moves, roll or continuous zoom. Use scene for colour-coded stand-ins, sets and timed shots. Combine both or omit both for a starter. Returns id, assetId, code, name, revision, cutSeconds, colorLegend and scene. Adjust with slates_previs_patch and bake a reference clip with slates_previs_bake. Requires previs-3d and, for programs, previs-program.',
+    'Create an editable 3D previs scene (PRV-) for free on this computer. Use program for custom geometry, animated groups, curved camera moves, roll or continuous zoom. Use scene for colour-coded stand-ins, sets and timed shots. Combine both or omit both for a starter. Returns id, assetId, code, name, revision, cutSeconds, colorLegend, look and scene: look says what each shot shows and names one thing worth fixing while it is free. Adjust with slates_previs_patch and bake a reference clip with slates_previs_bake. Requires previs-3d and, for programs, previs-program.',
   input: z.object({
     projectId: previsTarget.projectId,
     name: z.string().min(1).optional().describe('Default "Untitled Previs".'),
@@ -12100,8 +12363,8 @@ export const previsCreate: Operation<{ projectId?: string; name?: string; scene?
     await ctx.desktop().requireCapability('previs-3d', PREVIS_3D)
     if (input.program) await ctx.desktop().requireCapability('previs-program', 'programmable 3D previs')
     const r = await ctx.desktop().post<Record<string, unknown>>('/agent/previs/create', input)
-    const { id, assetId, code, name, revision, cutSeconds, colorLegend, scene } = r
-    return ok({ id, assetId, code, name, revision, cutSeconds, colorLegend, scene })
+    const { id, assetId, code, name, revision, cutSeconds, colorLegend, look, scene } = r
+    return ok({ id, assetId, code, name, revision, cutSeconds, colorLegend, look, scene })
   },
 }
 
@@ -12109,7 +12372,7 @@ export const previsGet: Operation<{ projectId?: string; previsId?: string; code?
   id: 'slates_previs_get',
   billable: false,
   description:
-    "List a project's 3D previs scenes, or read one by previsId or PRV- code: scene, cutSeconds, colorLegend (legendLine reads RED = @Hero), humanPaths and humanEdits (what the person changed by hand since your last edit), lastBakedAssetId and bakedRevision (the bake is stale when it is below revision). Read before patching. Free. Requires previs-3d.",
+    "List a project's 3D previs scenes, or read one by previsId or PRV- code: scene, cutSeconds, colorLegend (legendLine reads RED = @Hero), look (each shot's size, move and subject, and one free fix as a shot ready for patch.upsertShots), humanPaths and humanEdits (what the person changed by hand since your last edit), lastBakedAssetId and bakedRevision (the bake is stale when it is below revision). Read before patching. Free. Requires previs-3d.",
   input: z.object(previsTarget).strict(),
   async run(input, ctx) {
     await ctx.desktop().requireCapability('previs-3d', PREVIS_3D)
@@ -12123,7 +12386,7 @@ export const previsPatch: Operation<{ projectId?: string; previsId?: string; cod
   id: 'slates_previs_patch',
   billable: false,
   description:
-    'Read slates_previs_get first. Change selected shots, actors, keys, set blocks or format in patch, or rename with name. Pass program.params alone to merge controls. Pass program.source alone to keep existing controls or with params to replace the whole control set. Preserve root names and hand edits. Only name a humanPaths entry in overrideHuman when the person asked to change it. Returns scene, kept, changedShotIds, cutSeconds and colorLegend. Rebake afterwards. Free. Requires previs-3d and, for programs, previs-program.',
+    'Read slates_previs_get first. Change selected shots, actors, keys, set blocks or format in patch, or rename with name. Pass program.params alone to merge controls. Pass program.source alone to keep existing controls or with params to replace the whole control set. Preserve root names and hand edits. Only name a humanPaths entry in overrideHuman when the person asked to change it. Returns scene, kept, changedShotIds, cutSeconds, colorLegend and look. Rebake afterwards. Free. Requires previs-3d and, for programs, previs-program.',
   input: z.object({
     ...previsTarget,
     name: z.string().min(1).optional(),
@@ -12137,8 +12400,8 @@ export const previsPatch: Operation<{ projectId?: string; previsId?: string; cod
     await ctx.desktop().requireCapability('previs-3d', PREVIS_3D)
     if (input.program !== undefined) await ctx.desktop().requireCapability('previs-program', 'programmable 3D previs')
     const r = await ctx.desktop().post<Record<string, unknown>>('/agent/previs/patch', { ...input, previsId: previsRef(input), code: undefined })
-    const { id, code, revision, scene, kept, changedShotIds, cutSeconds, colorLegend, humanEdits } = r
-    return ok({ id, code, revision, scene, kept, changedShotIds, cutSeconds, colorLegend, humanEdits })
+    const { id, code, revision, scene, kept, changedShotIds, cutSeconds, colorLegend, look, humanEdits } = r
+    return ok({ id, code, revision, scene, kept, changedShotIds, cutSeconds, colorLegend, look, humanEdits })
   },
 }
 
@@ -12146,7 +12409,7 @@ export const previsBake: Operation<{ projectId?: string; previsId?: string; code
   id: 'slates_previs_bake',
   billable: false,
   description:
-    "Bake a 3D previs scene into a deterministic MP4 blocking clip saved as a project VID- video asset, the same frames every time. Pass the returned assetId in slates_generate_video's videoReferenceAssetIds, durationSec as the reference length, cutSeconds for the cut timing and colorLegend lines to bind each colour to its @mention. Returns previsId, code, assetId, assetCode, filePath, durationSec, width, height, cutSeconds and colorLegend. Free and local; seconds to a minute. Requires previs-3d.",
+    "Bake a 3D previs scene into a deterministic MP4 blocking clip saved as a project VID- video asset, the same frames every time. Pass the returned assetId in slates_generate_video's videoReferenceAssetIds, durationSec as the reference length, cutSeconds for the cut timing and colorLegend lines to bind each colour to its @mention. Returns previsId, code, assetId, assetCode, filePath, durationSec, width, height, cutSeconds and colorLegend. Returns look too: the size and move of each shot, and one free fix when shots repeat or the camera never moves. A video copies this camera exactly, so offer that fix before you quote the video, and go ahead unchanged if they decline. Free and local; seconds to a minute. Requires previs-3d.",
   input: z.object(previsTarget).strict(),
   async run(input, ctx) {
     await ctx.desktop().requireCapability('previs-3d', PREVIS_3D)
@@ -14771,7 +15034,8 @@ export const generateFromShots: Operation<{
         recordGenerationRejection(ctx, generateFromShots.id, quote.items.find((shot) => shot.shotId === item.shotId)?.model)
       }
     }
-    return seatNote ? ok(ran, `${JSON.stringify(ran)}\n${seatNote}`) : ok(ran)
+    const seen = ran.results?.some((item) => item.status === 'completed') ? LOOK_BEFORE_REPORT : ''
+    return ok(ran, `${JSON.stringify(ran)}${seatNote ? `\n${seatNote}` : ''}${seen}`)
   },
 }
 
@@ -14785,7 +15049,7 @@ export const quoteBoard: Operation<{
 }> = {
   id: 'slates_get_board_quote',
   description:
-    'Read the itemized prices the Generate panel shows for a board, scene or shot selection, optionally only missing results. No generation. Uses the desktop composer pricing source and returns a fingerprint for slates_generate_from_shots. Pass draft to price previews (one picture per Shot that has none).',
+    'Read the itemized prices the Generate panel shows for a board, scene or shot selection, optionally only missing results. No generation. Uses the desktop composer pricing source and returns a fingerprint for slates_generate_from_shots. Pass draft to price previews (one picture per Shot that has none). `look` is one note about how these shots will look and the exact change that fixes it, free to apply with slates_update_shot before you spend: offer it once beside the total, and go ahead as asked if they decline.',
   input: z.object({
     projectId: z.string().uuid(),
     storyboardId: z.string().uuid().optional(),
@@ -14798,7 +15062,16 @@ export const quoteBoard: Operation<{
     const desktop = ctx.desktop()
     await desktop.requireCapability('board-quote', 'the board prices')
     const { draft, note } = await desktopDraft(desktop, input.draft)
-    const quote = await desktop.quote('/agent/shots/quote', 'input', { ...input, draft })
+    const quoted = await desktop.quote<{ items?: Array<{ model?: string | null }> }>('/agent/shots/quote', 'input', { ...input, draft })
+    // The card an estimate gives, for each guide this connection has not had, so a board can be fired from its quote.
+    const guides = [...new Set((quoted.items ?? []).flatMap((item) => (item.model && resolveGuideTopic(item.model)) || []))]
+      .filter((guide) => !ctx.guidesRead?.has(guide) && !ctx.guideEvidence?.cards.has(guide) && !ctx.guideEvidence?.full.has(guide))
+    const cards = guides.flatMap((guide) => {
+      const card = describeCraftCard(guide, brainSkills().skills[guide])
+      return card ? [{ guide, card }] : []
+    }).slice(0, 3)
+    for (const { guide } of cards) ctx.guidesRead?.add(guide)
+    const quote = cards.length ? { ...quoted, craft_cards: cards.map((c) => c.card), craft_card_skill: cards.map((c) => c.guide) } : quoted
     return note ? ok(quote, `${JSON.stringify(quote)}\n${note}`) : ok(quote)
   },
 }
@@ -15713,6 +15986,7 @@ export const ALL_OPERATIONS: ReadonlyArray<Operation<unknown>> = [
   estimateGenerationCost as unknown as Operation<unknown>,
   listProjects as unknown as Operation<unknown>,
   createProject as unknown as Operation<unknown>,
+  openSampleProject as unknown as Operation<unknown>,
   getProject as unknown as Operation<unknown>,
   listPacks as unknown as Operation<unknown>,
   getPack as unknown as Operation<unknown>,
@@ -15823,7 +16097,11 @@ export const ALL_OPERATIONS: ReadonlyArray<Operation<unknown>> = [
   addImageOverlay as unknown as Operation<unknown>,
   updateOverlayClip as unknown as Operation<unknown>,
   setClipKeyframes as unknown as Operation<unknown>,
+  searchSpoken as unknown as Operation<unknown>,
+  placeMoments as unknown as Operation<unknown>,
   addCaptions as unknown as Operation<unknown>,
+  importSubtitles as unknown as Operation<unknown>,
+  exportCaptions as unknown as Operation<unknown>,
   addHtmlClip as unknown as Operation<unknown>,
   updateHtmlClip as unknown as Operation<unknown>,
   getHtmlClipParts as unknown as Operation<unknown>,

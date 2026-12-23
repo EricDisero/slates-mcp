@@ -70,6 +70,8 @@ const READ_ONLY_PREFIXES = [
   // Renders timeline frames for inspection; POSTs because frames/timesSec arrays are payload, writes nothing.
   'slates_render_timeline_frames',
   'slates_probe_timeline',
+  // Reads the stored transcripts; it POSTs because the words are the payload.
+  'slates_search_spoken',
 ]
 
 /**
@@ -246,6 +248,11 @@ export const OPERATION_GROUPS: Record<OperationGroup, readonly string[]> = {
     'slates_update_overlay_clip',
     'slates_set_clip_keyframes',
     'slates_add_captions',
+    'slates_import_subtitles',
+    'slates_export_captions',
+    'slates_search_spoken',
+    'slates_place_moments',
+    'slates_open_sample_project',
     'slates_transcribe_asset',
     'slates_get_asset_transcript',
     'slates_edit_asset_transcript',
@@ -397,7 +404,7 @@ export function tierFor(id: string): OperationTier {
 export const GROUP_SUMMARY: Record<OperationGroup, string> = {
   library: 'folders, favorites, pins, the Library (user-named categories of saved references: characters, locations, products, looks) and styles, templates (list, export, import), exporting original asset files, moving and copying assets and Library items between projects, moving a project into the current projects folder, revealing files on disk',
   script: 'rich script documents, anchored sections and their saved versions, reusable passages, variations and take input history',
-  timeline: 'named cuts and exporting several at once, what made an exported ad (its recipe ID); the timeline (tracks, clips, markers, settings), free Stock SFX and My SFX placed by their attack, text, picture and HTML motion layers, captions, video export and FCP7 XML export for DaVinci Resolve or Premiere, clip trimming',
+  timeline: 'named cuts and exporting several at once, what made an exported ad (its recipe ID); the timeline (tracks, clips, markers, settings), free Stock SFX and My SFX placed by their attack, text, picture and HTML motion layers, captions and subtitle files, finding what is said, the sample project, video export and FCP7 XML export for DaVinci Resolve or Premiere, clip trimming',
   ads: 'ad accounts, Google Ads Editor CSV export, split tests and winning ads',
   admin: 'rename / delete / reorder for projects, characters, locations, looks, boards, scenes and frames; shot duplicate, split and merge; spend limits',
   previs: 'built-in 3D previs: programmable scenes, custom geometry, animation and camera paths, colour-coded stand-ins, editable controls and reference clips',
