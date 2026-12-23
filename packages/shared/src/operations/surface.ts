@@ -30,6 +30,7 @@
 // ============================================================
 
 import { searchTerms } from '../prompts/search-terms.js'
+import { PLAIN_WORDS } from './plain-words.js'
 import { zodToJsonSchema } from 'zod-to-json-schema'
 import type { z } from 'zod/v3'
 import type { OperationAnnotations, OperationGroup, OperationTier } from './index.js'
@@ -489,36 +490,28 @@ export function toolDefinitions(
     .map(toolDefinition)
 }
 
-// Natural brief words for capabilities whose API names use technical terms.
-const TASK_ALIASES: Readonly<Record<string, string>> = {
-  slates_generate_video: 'create animate photo picture film movie ad advert advertisement',
-  slates_generate_from_shots: 'create make film movie ad advert advertisement',
-  slates_generate_image: 'photo picture illustration',
-  slates_edit_image: 'photo picture',
-  slates_use_pictures_as_first_frames: 'photo animate',
-  slates_generate_audio: 'voiceover narration speech ambience sound effect',
-  slates_break_down_reference: 'remake recreate winning ad advert advertisement storyboard scene shot list link url meta facebook ad library',
-  slates_get_product_page: 'product page link url shop store shopify brand logo colours price',
-  slates_import_product: 'product page link url shop store shopify brand logo colours palette add library item',
-  slates_get_variants: 'ad variants hooks body end card slots combinations shared body seam grid matrix how many files missing takes price',
-  slates_edit_variant_slots: 'ad variants hook body end card slot alternative collapse clips shared body bed music',
-  slates_edit_variants: 'ad variants combinations hooks seam j-cut l-cut crossfade rebuild ab test',
-  slates_export_cuts: 'ad variants grid hooks body end card formats every combination batch files render all',
-}
+/** Words that carry no task: how a person asks, not what for. A query made only of these keeps them. */
+const ASK_FILLER = ('how what when where why whose now just really very some any there here one thing stuff bit way so too got get ' +
+  'getting give need want like know tell ok okay hey yes no not dont im ive ill its theres heres thats can cant could would should will ' +
+  'wont am been being did does doing if but then than also actually still lot help us bring let lets').split(' ')
 
-/** Rank exact task words by rarity across the current registry, returning at most ten. */
+/** What a match is worth by where the word sits. A long description mentions everything, so its body counts least. */
+const NAME = 3, PLAIN = 2.5, FIRST_SENTENCE = 1.2, BODY = 0.3
+
+/** Rank tools for a task said in a person's words, returning at most ten. Rarer words count for more. */
 export function searchTools<T extends Pick<SurfaceOp, 'id' | 'description'>>(operations: readonly T[], query: string): Array<{ op: T; score: number }> {
-  const terms = searchTerms(query)
-  const documents = operations.map(op => ({
-    op,
-    name: new Set(searchTerms(op.id)),
-    words: new Set(searchTerms(`${op.description} ${TASK_ALIASES[op.id] ?? ''}`)),
-  }))
-  const frequency = new Map(terms.map(term => [term, documents.filter(doc => doc.name.has(term) || doc.words.has(term)).length]))
-  return documents.map(doc => ({
-    op: doc.op,
-    score: terms.reduce((sum, term) => sum + (doc.name.has(term) || doc.words.has(term)
-      ? Math.log(1 + documents.length / (1 + (frequency.get(term) ?? 0))) * (doc.name.has(term) ? 2 : 1)
-      : 0), 0),
-  })).filter(match => match.score > 0).sort((a, b) => b.score - a.score || a.op.id.localeCompare(b.op.id)).slice(0, 10)
+  const asked = searchTerms(query, ASK_FILLER)
+  const terms = asked.length ? asked : searchTerms(query)
+  const documents = operations.map(op => {
+    const first = op.description.split(/(?<=[.:])\s/, 1)[0]
+    return { op, fields: [[NAME, op.id], [PLAIN, PLAIN_WORDS[op.id] ?? ''], [FIRST_SENTENCE, first], [BODY, op.description]]
+      .map(([worth, text]) => ({ worth: worth as number, words: new Set(searchTerms(text as string)) })) }
+  })
+  /** The best place each word was found in this tool, 0 when nowhere. */
+  const worth = (doc: (typeof documents)[number], term: string): number => doc.fields.find(field => field.words.has(term))?.worth ?? 0
+  const rarity = new Map(terms.map(term =>
+    [term, Math.log(1 + documents.length / (1 + documents.filter(doc => worth(doc, term) > BODY).length))]))
+  return documents
+    .map(doc => ({ op: doc.op, score: terms.reduce((sum, term) => sum + worth(doc, term) * rarity.get(term)!, 0) }))
+    .filter(match => match.score > 0).sort((a, b) => b.score - a.score || a.op.id.localeCompare(b.op.id)).slice(0, 10)
 }

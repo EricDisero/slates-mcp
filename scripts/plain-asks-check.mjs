@@ -1,0 +1,36 @@
+/**
+ * An agent finds a tool by the person's own words. The Director starts with nine tools and searches for the
+ * rest, so this scores `searchTools` on real asks: restaurant owners, editors, YouTubers, film makers.
+ *
+ * On 2026-12-23 a right tool was in the first three for 41% of these, now 96%. Below the floors, give the tool named
+ * under "Missed" its missing word in `operations/plain-words.ts`, or a plainer first sentence.
+ */
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { loadTypeScriptModule } from './load-typescript.mjs'
+
+const operations = new URL('../packages/shared/src/operations/', import.meta.url)
+const { ALL_OPERATIONS } = loadTypeScriptModule(new URL('index.ts', operations))
+const { searchTools } = loadTypeScriptModule(new URL('surface.ts', operations))
+const { PLAIN_WORDS } = loadTypeScriptModule(new URL('plain-words.ts', operations))
+/** Ask to the tools that do the job, any one of them, without the `slates_`. */
+const asks = Object.entries(JSON.parse(readFileSync(new URL('./plain-asks.json', import.meta.url), 'utf8')))
+const real = new Set(ALL_OPERATIONS.map((op) => op.id))
+
+const gone = [...new Set([...Object.keys(PLAIN_WORDS), ...asks.flatMap(([, tools]) => tools.split(' ').map((t) => `slates_${t}`))])].filter((id) => !real.has(id))
+assert.deepEqual(gone, [], 'plain-words.ts and plain-asks.json name only tools that exist: rename or remove these')
+
+const missed = []
+let three = 0, ten = 0
+for (const [ask, tools] of asks) {
+  const right = new Set(tools.split(' ').map((t) => `slates_${t}`))
+  const found = searchTools(ALL_OPERATIONS, ask).map(({ op }) => op.id)
+  const at = found.findIndex((id) => right.has(id))
+  if (at >= 0) ten++
+  if (at >= 0 && at < 3) three++
+  else missed.push(`  ${at < 0 ? 'not in ten' : `number ${at + 1}`}: "${ask}" wants ${tools}; first is ${found[0] ?? 'nothing'}`)
+}
+const share = (n) => n / asks.length
+const line = `${asks.length} asks: a right tool in the first three for ${three}, in ten for ${ten}`
+assert.ok(share(three) >= 0.93 && share(ten) >= 0.97, `${line} (floors 93% and 97%). Missed:\n${missed.join('\n')}`)
+console.log(`plain-asks: ${line}`)
