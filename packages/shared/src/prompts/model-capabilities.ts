@@ -627,6 +627,59 @@ export const AGENT_ROUTE_PROVIDER = 'fal'
 // 2026-08-16. A relocation, not a re-derivation — the three slates-api checkers
 // prove it (see the header).
 
+// Provider list rates per billed second at 16:9. See slates-api/PRICING.md.
+export const SEEDANCE_26: Readonly<Record<string, {
+  byteplusId: string
+  falRoot: string
+  byteplus: { base: Record<string, number>; vref: Record<string, number> }
+  evolink: { base: Record<string, number>; vref: Record<string, number> }
+  fal: { base: Record<string, number>; vref: Record<string, number> }
+} | undefined>> = {
+  'seedance-2.6': {
+    byteplusId: 'dreamina-seedance-2-6-261215',
+    falRoot: 'bytedance/seedance-2.6',
+    byteplus: { base: { '720p': 0.253, '1080p': 0.622, '4k': 1.011 }, vref: { '720p': 0.1512, '1080p': 0.374, '4k': 0.6221 } },
+    evolink: { base: { '720p': 0.293 * 1.1, '1080p': 0.721 * 1.1, '4k': 1.164 * 1.1 }, vref: { '720p': 0.176 * 1.1, '1080p': 0.434 * 1.1, '4k': 0.716 * 1.1 } },
+    fal: { base: { '720p': 0.50544, '1080p': 1.24416, '4k': 2.02176 }, vref: { '720p': 0.3024, '1080p': 0.74844, '4k': 1.24416 } },
+  },
+  'seedance-2.6-flash': {
+    byteplusId: 'dreamina-seedance-2-6-flash-261215',
+    falRoot: 'bytedance/seedance-2.6/flash',
+    byteplus: { base: { '480p': 0.050, '720p': 0.102, '1080p': 0.204 }, vref: { '480p': 0.03072, '720p': 0.06048, '1080p': 0.1215 } },
+    evolink: {
+      base: { '480p': 0.059 / 0.8 * 1.1, '720p': 0.115 / 0.8 * 1.1, '1080p': 0.232 / 0.8 * 1.1 },
+      vref: { '480p': 0.037 / 0.8 * 1.1, '720p': 0.069 / 0.8 * 1.1, '1080p': 0.138 / 0.8 * 1.1 },
+    },
+    fal: { base: { '720p': 0.20304, '1080p': 0.40824 }, vref: { '720p': 0.12096, '1080p': 0.243 } },
+  },
+}
+
+export function seedanceBilledInputSeconds(model: string, face: boolean | 'real' | undefined, input: number, output: number): number {
+  if (input <= 0) return 0
+  if (face === true && model !== 'seedance-2.5-edit') return Math.max(input, output)
+  if (SEEDANCE_26[model] && !face) return Math.max(input, 4)
+  return input
+}
+
+export const HAPPYWAN_4K_OUTPUT_RATE = 0.51
+export const HAPPYWAN_4K_INPUT_RATE = 0.31
+
+export function happyWanCostKey(resolution: string, output: number, input = 0): string {
+  if (input <= 0) return `happywan-${resolution}-${output}s`
+  if (resolution === '4k') return `happywan-vref-4k-${output}s-in${input}s`
+  return `happywan-vref-${resolution}-${input + output}s`
+}
+
+const SEEDANCE_26_COMMON: ModelCapability = {
+  maxPromptLength: 4000,
+  aspectRatios: SEEDANCE_ASPECT_RATIOS,
+  duration: { min: 4, max: 30, mode: 'continuous' },
+  maxReferenceVideoSeconds: 30,
+  maxReferenceAudioSeconds: 30,
+  referenceVideoSecondsBasis: 'billed',
+  minReferenceVideoSeconds: 2,
+}
+
 export const MODEL_CAPABILITIES: Record<string, ModelCapability> = {
   // ── Image models ───────────────────────────────────────────────────────────
 
@@ -828,9 +881,8 @@ export const MODEL_CAPABILITIES: Record<string, ModelCapability> = {
     standaloneLastFrame: true,
     maxPromptLength: 20000,
     aspectRatios: HAPPYWAN_ASPECT_RATIOS,
-    // fal enum 480p / 720p / 1080p, schema default 1080p. Default 720p so a 45s
-    // take does not surprise at 450 credits.
-    videoResolution: { options: ['480p', '720p', '1080p'], default: '720p' },
+    // 4K uses HappyWan Prime. All lower resolutions use HappyWan Standard.
+    videoResolution: { options: ['480p', '720p', '1080p', '4k'], default: '720p' },
     // integer 2-45, or null ("smart duration", refused server-side).
     duration: { min: 2, max: 45, mode: 'continuous' },
     // fal reference-to-video OpenAPI: maxItems 50 images, 10 videos (2-45s each,
@@ -1050,6 +1102,22 @@ export const MODEL_CAPABILITIES: Record<string, ModelCapability> = {
     previsSupport: 'supported',
   },
 
+  'seedance-2.6': {
+    ...SEEDANCE_26_COMMON,
+    videoResolution: { options: ['720p', '1080p', '4k'], default: '720p' },
+    maxIngredientImages: 30,
+    maxReferenceVideos: 10,
+    maxReferenceAudio: 10,
+    maxReferenceFilesTotal: 50,
+  },
+  'seedance-2.6-flash': {
+    ...SEEDANCE_26_COMMON,
+    videoResolution: { options: ['480p', '720p', '1080p'], default: '720p' },
+    maxIngredientImages: 10,
+    maxReferenceVideos: 5,
+    maxReferenceAudio: 5,
+    maxReferenceFilesTotal: 20,
+  },
   'seedance-2.5-edit': {
     maxPromptLength: 4000,
     aspectRatios: SEEDANCE_ASPECT_RATIOS,

@@ -5,7 +5,7 @@ import { STYLE_LIBRARY, DEFAULT_STYLE_ID } from '../prompts/style-library.js'
 import { discoverGuides, guideCatalog, type GuideCatalogEntry } from '../prompts/guide-discovery.js'
 import { retrieveGuide, servedDepth, type GuideDepth } from '../prompts/guide-retrieval.js'
 import { BRAIN_ROUTER, MY_BRAIN_TOPIC, ROUTER_ALIASES } from '../prompts/brain.js'
-import { MINIMAX_MAX_REFERENCE, minimaxMaxReferenceTokens, MODEL_CAPABILITIES, RETIRED_MODELS, retiredModelOfKey, checkReferenceShape, checkReferenceSeconds, checkFramesWithReferenceMedia, checkVideoParams, checkDuration, EDIT_SECONDS_TOLERANCE, GPT_QUALITY_TIERS, DEFAULT_GPT_QUALITY, GPT_BACKGROUNDS, seedream55CostKey, type GptQuality, type GptBackground } from '../prompts/model-capabilities.js'
+import { MINIMAX_MAX_REFERENCE, minimaxMaxReferenceTokens, MODEL_CAPABILITIES, RETIRED_MODELS, retiredModelOfKey, checkReferenceShape, checkReferenceSeconds, checkFramesWithReferenceMedia, checkVideoParams, checkDuration, EDIT_SECONDS_TOLERANCE, GPT_QUALITY_TIERS, DEFAULT_GPT_QUALITY, GPT_BACKGROUNDS, seedream55CostKey, happyWanCostKey, SEEDANCE_26, seedanceBilledInputSeconds, type GptQuality, type GptBackground } from '../prompts/model-capabilities.js'
 // Operations layer — the ONE place every Slates agent tool is defined.
 // Both the MCP server and the CLI register these as their tool / command
 // surface. Every operation:
@@ -2476,6 +2476,8 @@ export const VIDEO_MODELS = [
   // beside it as the 4K seat, cheaper at every shared tier. 2.5's EDIT row is
   // not here; edit models live on slates_edit_video, same as the Omni Flash ones.
   'seedance-2.5',
+  'seedance-2.6',
+  'seedance-2.6-flash',
   // Kling 4.5 Preview (2026-12-21, replaces Kling 3.0 & 4.0): 3-45s takes at
   // 480p Draft Mode (convertible to 1080p within its live expiry window) or
   // 1080p direct, sound always on, start/end/both boundary frames, no refs.
@@ -6221,15 +6223,18 @@ export function videoCostKey(input: {
     // reaches 60, DOUBLE 2.0's ceiling of 30. Clamping a 2.5 quote at 30 would
     // quote a real key at a fraction of the real bill. The ladder itself lives in
     // MODEL_CAPABILITIES; only the per-version DEFAULT is stated below.
-    const v25 = input.model.startsWith('seedance-2.5')
-    const res = input.videoResolution ?? (v25 ? '720p' : '1080p')
+    const res = input.videoResolution ?? defaultVideoResolutionFor(input.model) ?? '720p'
+    const modern = SEEDANCE_26[input.model]
+    if (input.seedanceRealFace && modern && !Object.hasOwn(modern.fal.base, res)) {
+      throw new Error('Seedance 2.6 Flash with a real person needs 720p or 1080p.')
+    }
     const face = input.seedanceRealFace ? '-realface' : input.seedanceFace ? '-face' : ''
     if (refVideo.billed > 0) {
       // EvoLink (the AI-face rail) bills a reference on max(input, output) +
       // output on 2.0 and 2.5. Mirrors seedanceBilledRefSeconds in slate pricing.ts.
       // Never clamped: a total past the last priced key is no price at all, and
       // `referenceSecondsRefusal` has already refused a set outside the row's bounds.
-      const billedIn = face === '-face' ? Math.max(refVideo.billed, input.duration) : refVideo.billed
+      const billedIn = seedanceBilledInputSeconds(input.model, input.seedanceRealFace ? 'real' : input.seedanceFace, refVideo.billed, input.duration)
       return `${input.model}${face}-vref-${res}-${billedIn + input.duration}s`
     }
     return `${input.model}${face}-${res}-${input.duration}s`
@@ -6256,12 +6261,8 @@ export function videoCostKey(input: {
     // addition to output duration", fal) and flips to `-vref-{res}-{T}s`,
     // T = in + out. Sound on or off, reference images and reference audio do
     // not move the price.
-    const res = input.videoResolution ?? defaultVideoResolutionFor(input.model)
-    if (refVideo.billed > 0) {
-      // Never clamped: a clamp bills a longer clip at a shorter one's price.
-      return `happywan-vref-${res}-${refVideo.billed + input.duration}s`
-    }
-    return `happywan-${res}-${input.duration}s`
+    const res = input.videoResolution ?? defaultVideoResolutionFor(input.model) ?? '720p'
+    return happyWanCostKey(res, input.duration, refVideo.billed)
   }
   if (input.model === 'muse-video-2') {
     // Mirrors the desktop's Muse Video 2 credit key. One rate per second at its
@@ -6470,6 +6471,8 @@ function resolveVideoModel(raw: string): {
   batch?: boolean
 } | null {
   let s = raw.trim().toLowerCase()
+  const prime = /^happywan-vref-4k-(\d+)s-in(\d+)s$/.exec(s)
+  if (prime) return { model: 'happywan', videoResolution: '4k', duration: Number(prime[1]) }
   const vref = /^happywan-vref-(\d+p)-(\d+)s$/.exec(s)
   if (vref && MODEL_CAPABILITIES.happywan.videoResolution?.options.includes(vref[1] as VideoResolution)) {
     return { model: 'happywan', videoResolution: vref[1] as VideoResolution, billedSeconds: Number(vref[2]) }
@@ -16082,6 +16085,7 @@ export function resolveGuideTopic(topic: string): string | null {
   ) {
     return 'slates-prompting-seedance-2-5'
   }
+  if (/^seedance-2[.\-]6(?:\b|$)/.test(t)) return 'slates-prompting-seedance-2-6'
   if (t.startsWith('seedance')) return 'slates-prompting-seedance'
   // Style names → the per-style prompting guide (photoreal/anime/painterly/
   // 3d-render across Seedance/Kling/Nano Banana). Matches the style-library ids plus

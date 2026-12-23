@@ -56,6 +56,7 @@ export type PromptingTipsKey =
   | 'seedance'
   | 'seedance-2-5'
   | 'seedance-2-5-edit'
+  | 'seedance-2-6'
   | 'kling-4-5'
   | 'omni-flash'
   | 'omni-flash-edit'
@@ -204,6 +205,24 @@ const SEEDANCE_25: PromptingTipsEntry = {
     ...(SEEDANCE.footer ?? []).slice(0, 2),
     'Frames and reference images stay mutually exclusive, and on a first/last-frame generation Seedance 2.5 chooses the aspect ratio itself — the ratio control shows "Adaptive" because the start frame decides the shape.',
   ],
+}
+
+const SEEDANCE_26_TIPS: PromptingTipsEntry = {
+  label: 'Seedance 2.6 and 2.6 Flash',
+  intro: ['Use Flash for everyday takes. Choose 2.6 for the highest-quality take or a native 4K master.'],
+  columns: [[
+    {
+      heading: 'Give each reference a job',
+      example: 'Use Image 1 for the courier, Video 1 for the dolly move, and Audio 1 for her voice.',
+      note: 'Number images, videos and audio separately. Spell out which subject or property each reference controls.',
+    },
+  ], [
+    {
+      heading: 'Block the action in whole-second beats',
+      example: '0–2 seconds: the courier rounds the corner. 2–5 seconds: the camera catches up as she stops.',
+      note: 'Name what visibly changes in each beat. If you supply a start or end frame, let the frame set the shape.',
+    },
+  ]],
 }
 
 const SEEDANCE_25_EDIT: PromptingTipsEntry = {
@@ -996,6 +1015,7 @@ export const PROMPTING_TIPS: Record<PromptingTipsKey, PromptingTipsEntry> = {
   seedance: SEEDANCE,
   'seedance-2-5': SEEDANCE_25,
   'seedance-2-5-edit': SEEDANCE_25_EDIT,
+  'seedance-2-6': SEEDANCE_26_TIPS,
   'kling-4-5': KLING_4_5,
   'omni-flash': OMNI_FLASH,
   'omni-flash-edit': OMNI_FLASH_EDIT,

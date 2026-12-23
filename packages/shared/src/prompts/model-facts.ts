@@ -315,7 +315,27 @@ export const MODEL_FACTS: ModelFact[] = [
     ...caps('seedance-2.5'),
     // No companion requirement — audio-only references are one of the things
     // the second seat actually buys.
-    notes: 'DEFAULT VIDEO MODEL — the strongest seat for physics, effects, scale and hero shots, and the only Seedance that takes long single takes, many references, audio-only references and integer-second timestamps. Generate directly through native 4K (Pro), or finish a selected 480p draft at 1080p or 4K. The final is billed separately at full duration. LENGTH is the price dial — quote long takes first. VIDEO-ONLY. Timestamp grammar and the edit/extend words that make the provider reclassify and fail a generation are in slates-prompting-seedance-2-5.',
+    notes: 'DEFAULT VIDEO MODEL. Use for timed action, mixed references or a finishable preview. Quote the finish separately. VIDEO-ONLY.',
+  },
+  {
+    id: 'seedance-2.6',
+    tipsKey: 'seedance-2-6',
+    route: 'generate',
+    tier: 'specialist',
+    label: 'Seedance 2.6',
+    kind: 'video',
+    ...caps('seedance-2.6'),
+    notes: 'Highest-quality Seedance for 4K or reference-heavy takes. VIDEO-ONLY.'
+  },
+  {
+    id: 'seedance-2.6-flash',
+    tipsKey: 'seedance-2-6',
+    route: 'generate',
+    tier: 'specialist',
+    label: 'Seedance 2.6 Flash',
+    kind: 'video',
+    ...caps('seedance-2.6-flash'),
+    notes: 'Pick for everyday Seedance shots and fast iterations. VIDEO-ONLY.',
   },
   {
     id: 'seedance-2.5-edit',
