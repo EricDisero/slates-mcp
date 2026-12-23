@@ -10,6 +10,7 @@
     "slates_get_usage",
     "slates_link_asset_source",
     "slates_get_me",
+    "slates_edit_voice",
     "slates_create_project",
     "slates_get_project",
     "slates_list_packs",

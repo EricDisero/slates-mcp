@@ -4,6 +4,7 @@
 //   2  slates_get_timeline leaves out the pick lists and the empty fields unless asked, and names what it left out
 //   3  slates_get_selection's text alone tells two clips of the same footage apart
 //   4  a call that lacks only its projectId is told where to read it
+//   5  the list of timelines, a new overlay and a first cut answer short; a project tool takes projectId as its id
 // Runs against the built package (npm run build -w packages/shared first).
 import assert from 'node:assert/strict'
 import { ALL_OPERATIONS } from '../packages/shared/dist/index.js'
@@ -64,10 +65,28 @@ for (const [name, input, method, path, token, body = input] of [
   ['update_timeline_settings', { projectId, returns: [{ name: 'Room', effects: reverb }] }, 'POST', '/agent/timeline/update-settings', 'shared-effects'],
   ['update_timeline_settings', { projectId, returns: [{ name: 'Room', effects: reverb }] }, 'POST', '/agent/timeline/update-settings', 'audio-space'],
   ['set_view', { colourRoom: { open: true } }, 'POST', '/agent/view', 'colour-grade'],
+  ['list_saved_voices', {}, 'GET', '/agent/voices/saved', 'saved-voices', undefined],
+  ['save_voice', { action: 'save', projectId, clipId, name: 'Desk mic' }, 'POST', '/agent/voices', 'saved-voices'],
+  ['apply_voice', { projectId, voice: 'Desk mic', clipIds: [clipId, other] }, 'POST', '/agent/voices', 'saved-voices', { action: 'apply', projectId, voice: 'Desk mic', clipIds: [clipId, other] }],
+  ['edit_voice', { action: 'rename', voice: 'Desk mic', name: 'Studio' }, 'POST', '/agent/voices', 'saved-voices'],
+  ['apply_audio_preset', { projectId, timelineId, clipId, presetId: 'Desk mic' }, 'POST', '/agent/timeline/apply-audio-preset', 'saved-voices'],
+  ['auto_calibrate_effect', { projectId, timelineId, clipId, effectType: 'dehum' }, 'POST', '/agent/timeline/auto-calibrate-effect', 'audio-tone'],
+  ['update_clip', { projectId, clipId, effects: [{ type: 'saturation', params: { character: 'tape' } }] }, 'POST', '/agent/timeline/update-clip', 'audio-tone'],
+  ['update_clip', { projectId, clipId, effects: [{ type: 'multiband' }] }, 'POST', '/agent/timeline/update-clip', 'audio-bands'],
+  ['copy_effects', { projectId, from: { clipId }, to: { clipIds: [other] } }, 'POST', '/agent/timeline/copy-effects', 'effects-copy'],
+  ['fit_music', { projectId, clipId, seconds: 30 }, 'POST', '/agent/timeline/fit-music', 'music-fit'],
+  ['remove_range', { projectId, startSec: 10, endSec: 15 }, 'POST', '/agent/timeline/remove-range', 'remove-range'],
+  ['make_first_cut', { projectId, assetIds: ['IMG-A8'] }, 'POST', '/agent/timeline/first-cut', 'first-cut', { projectId, assetIds: [assetId] }],
+  ['put_back_words', { projectId, clipId, from: 4, to: 9 }, 'POST', '/agent/timeline/put-back-words', 'put-back-words'],
+  ['cover_words', { projectId, clipId, assetId: 'IMG-A8', words: { from: 4, to: 9 } }, 'POST', '/agent/timeline/cover-words', 'cover-words', { projectId, clipId, assetId, words: { from: 4, to: 9 } }],
+  ['check_shot_take', { takes: ['gen-1'], action: 'check' }, 'POST', '/agent/shots/take', 'unreached-takes'],
+  ['save_timeline', { projectId, copyFrom: timelineId, name: 'Version B' }, 'POST', '/agent/timelines', 'timeline-copy'],
+  ['timeline_changes', { projectId, checkpointId: other }, 'GET', '/agent/timeline/changes', 'timeline-changes'],
+  ['timeline_put_back', { projectId, checkpointId: other, changeId: 'trim:1' }, 'POST', '/agent/timeline/put-back', 'timeline-changes'],
 ]) {
   const now = await call(name, input)
   assert.ifError(now.error)
-  assert.deepEqual(now.sent, [{ method, path, body: name === 'list_looks' ? undefined : body }], `${name} sends its route what the route reads`)
+  assert.deepEqual(now.sent, [{ method, path, body: Object.keys(input).length ? body : undefined }], `${name} sends its route what the route reads`)
   const older = await call(name, input, { without: token })
   assert.match(older.error?.message ?? '', /Update Slates/, `${name} says a desktop without ${token} needs updating`)
   assert.deepEqual(older.sent, [], `${name} sends nothing to a desktop without ${token}`)
@@ -76,6 +95,11 @@ for (const [name, input, method, path, token, body = input] of [
 for (const [name, input] of [['auto_duck', { projectId, trackId, duckDb: -9 }], ['match_loudness', { projectId }], ['get_timeline_loudness', { projectId }]]) {
   assert.equal((await call(name, input, { without: 'audio-mix' })).sent.length, 1, `${name} without a new field needs no new desktop`)
 }
+for (const [name, input, token] of [
+  ['apply_audio_preset', { projectId, timelineId, clipId, presetId: 'podcast-dialogue' }, 'saved-voices'],
+  ['auto_calibrate_effect', { projectId, timelineId, clipId, effectType: 'limiter' }, 'audio-tone'],
+  ['save_timeline', { projectId, name: 'Version B' }, 'timeline-copy'],
+]) assert.equal((await call(name, input, { without: token })).sent.length, 1, `${name} without a new field needs no ${token}`)
 for (const [name, input, why] of [
   ['read_colour', { projectId }, /Pass clipId/],
   ['get_auto_duck', { projectId }, /not both/],
@@ -86,11 +110,24 @@ for (const [name, input, why] of [
   ['update_clip', { projectId, clipId, grade: { parts: [{ exposure: 1 }] } }, /needs a key, a shape or a maskId/],
   ['update_clip', { projectId, clipId, grade: { wheels: { lift: [2, 0, 0] } } }, /lift/],
   ['update_timeline_settings', { projectId, returns: [{ sends: { a: 1 } }] }, /sends/],
+  ['save_voice', { action: 'save', projectId, name: 'x' }, /clipId/],
+  ['apply_voice', { projectId, voice: 'x', clipId, trackId }, /exactly one/],
+  ['edit_voice', { action: 'restore', voice: 'x' }, /whole voice object/],
+  ['edit_voice', { action: 'delete', voice: { id: 'x' } }, /whole voice object/],
+  ['copy_effects', { projectId, from: { clipId, trackId }, to: { trackId } }, /from/],
+  ['fit_music', { projectId, clipId, seconds: 1 }, /seconds/],
+  ['remove_range', { projectId, startSec: 1 }, /exactly one of endFrame or endSec/],
+  ['put_back_words', { projectId, clipId, from: 4, to: 3 }, /before from/],
+  ['cover_words', { projectId, clipId, assetId }, /Pass words, or both/],
+  ['cover_words', { projectId, clipId, assetId, startFrame: 4 }, /Pass words, or both/],
+  ['save_timeline', { projectId, timelineId, copyFrom: other, name: 'x' }, /leave timelineId out/],
 ]) {
   const parsed = parseOperationInput(opOf(name), input)
   assert.ok(!parsed.ok && why.test(parsed.message), `${name} refuses ${JSON.stringify(input)}: ${parsed.message}`)
 }
 assert.match((await call('manage_look', { action: 'apply', projectId })).error.message, /apply needs lookId and clipIds/)
+assert.match((await call('save_voice', { action: 'update', projectId, clipId })).error.message, /update needs voice/)
+assert.match((await call('edit_voice', { action: 'rename', voice: 'x' })).error.message, /rename needs name/)
 
 // ── 2. The timeline read ──
 const lists = { transitionKinds: [{ id: 'dissolve' }], audioEffects: [{ type: 'eq' }], eq: { bands: 10 }, textStyles: [{ id: 'clean' }], textFonts: [{ id: 'geist-bold' }],
@@ -129,4 +166,26 @@ assert.match(missing({}), /projectId: Required\. slates_get_workspace_state give
 assert.doesNotMatch(missing({ projectId: 'x' }), /workspace_state/)
 assert.doesNotMatch(parseOperationInput(opOf('update_clip'), {}).message, /workspace_state/, 'only when it is the one thing missing')
 
-console.log('timeline-ops: colour, copy and mix tools send what their routes read and refuse an older desktop; a timeline read carries its lists only when asked; the selection reads from its text')
+// ── 5. Short answers, and the project's own id ──
+const listed = (n, clips) => ({ id: id(n), name: `Cut ${n}`, width: 1080, height: 1920, frameRate: 24, durationFrames: 240, tracks: [{ id: trackId, clips }], delivery: null, taxonomy: null })
+const cuts = await call('list_timelines', { projectId }, { answers: {
+  '/agent/timelines': { timelines: [listed(4, [{ id: clipId }, { id: other }]), listed(7, [])] }, '/agent/selection': { timeline: { timelineId } } } })
+const cut = { name: 'Cut 4', width: 1080, height: 1920, frameRate: 24, durationSec: 10 }
+assert.deepEqual(cuts.data.timelines, [{ id: timelineId, ...cut, clips: 2, onScreen: true }, { id: id(7), ...cut, name: 'Cut 7', clips: 0 }], 'one short row per timeline, and which is on screen')
+
+const photo = (fill) => call('add_image_overlay', { projectId, timelineId, items: [{ assetId: 'IMG-A8', startSec: 0, durationSec: 3, fill: true }] },
+  { answers: { '/agent/timeline/add-image-overlay': { clips: [{ clip: { id: clipId, overlay: { fill } } }], timeline: { id: timelineId, durationFrames: 72, frameRate: 24, tracks: [] } } } })
+const [filled, dropped] = [await photo(true), await photo()]
+assert.ifError(filled.error)
+assert.ok(!('timeline' in filled.data) && filled.data.durationFrames === 72, 'a new overlay answers with its clips, not the whole timeline')
+assert.doesNotMatch(filled.text, /update Slates/)
+assert.match(dropped.text, /cannot fill the frame.*update Slates/, 'a desktop that dropped fill is named')
+
+const first = await call('make_first_cut', { projectId, assetIds: ['IMG-A8'] }, { answers: { '/agent/timeline/first-cut': { name: 'First cut', timelineId, filmed: 100.4, length: 60.2, leftOut: [] } } })
+assert.match(first.text, /^Made "First cut": 100 s filmed, 60 s kept\./)
+
+assert.equal(parse('get_project', { projectId }).id, projectId, 'a project tool takes projectId as its id')
+assert.equal(parse('delete_asset', { assetId }).id, assetId, 'an asset tool takes assetId as its id')
+assert.ok(!parseOperationInput(opOf('get_project'), { assetId }).ok, 'and only its own')
+
+console.log('timeline-ops: colour, copy and mix tools send what their routes read and refuse an older desktop; a timeline read carries its lists only when asked; the selection reads from its text; lists and overlays answer short')

@@ -1,4 +1,4 @@
-import type { z } from 'zod/v3'
+import { z } from 'zod/v3'
 import type { Operation, OperationContext, OperationResult } from './index.js'
 
 /**
@@ -81,11 +81,28 @@ function repairScalars(value: unknown, err: z.ZodError): unknown | null {
   return changed ? copy : null
 }
 
+/** The fields a schema names at its top, under any refinement. */
+function fieldsOf(schema: z.ZodTypeAny): Record<string, unknown> {
+  if (schema instanceof z.ZodEffects) return fieldsOf(schema.innerType())
+  return schema instanceof z.ZodObject ? (schema.shape as Record<string, unknown>) : {}
+}
+
+/** A project or asset tool that calls its own thing `id` takes `projectId` or `assetId` too, the name nearly every other tool uses. */
+function withOwnId(opId: string, schema: z.ZodTypeAny, raw: unknown): unknown {
+  const named = `${/_(project|asset)(?:_|$)/.exec(opId)?.[1]}Id`
+  if (typeof raw !== 'object' || raw === null || 'id' in raw || !(named in raw)) return raw
+  const fields = fieldsOf(schema)
+  if (!('id' in fields) || named in fields) return raw
+  const { [named]: id, ...rest } = raw as Record<string, unknown>
+  return { ...rest, id }
+}
+
 /** Parse raw arguments against the op's schema, repairing stringified scalars once. */
 export function parseOperationInput<I>(op: Operation<I>, raw: unknown): ParsedInput<I> {
-  const first = op.input.safeParse(raw ?? {})
+  const asked = withOwnId(op.id, op.input, raw ?? {})
+  const first = op.input.safeParse(asked)
   if (first.success) return { ok: true, input: first.data }
-  const repaired = repairScalars(raw ?? {}, first.error)
+  const repaired = repairScalars(asked, first.error)
   const second = repaired ? op.input.safeParse(repaired) : first
   if (second.success) return { ok: true, input: second.data }
   const { issues } = second.error

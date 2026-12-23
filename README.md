@@ -12,7 +12,7 @@ Agent-side recipe markdown ("skills") lives in `packages/shared/skills/` and is 
 
 ## What it does
 
-The MCP/CLI lets an AI agent control your Slates workspace end to end: create projects, build characters and boards, generate images and videos (blocking or in the background), surgically edit images, assemble clips on the editing timeline, export the result as an MP4 (or FCP7 XML for DaVinci Resolve), and watch the desktop app populate live as the agent works. <!-- gen:tool-count -->300<!-- /gen:tool-count --> tools total.
+The MCP/CLI lets an AI agent control your Slates workspace end to end: create projects, build characters and boards, generate images and videos (blocking or in the background), surgically edit images, assemble clips on the editing timeline, export the result as an MP4 (or FCP7 XML for DaVinci Resolve), and watch the desktop app populate live as the agent works. <!-- gen:tool-count -->313<!-- /gen:tool-count --> tools total.
 
 Both surfaces share one operations layer (`@slatesvideo/shared`) and one config file (`~/.slates/agent-connection.json`). The CLI keeps its `slates use` default project in `~/.slates/cli.json`.
 
@@ -78,7 +78,7 @@ slates run --list             # list every operation
 slates run slates_create_project --name "neon samurai"
 ```
 
-In Codex or Claude Code, the agent shells out to `slates run <op> --key value` instead of loading <!-- gen:tool-count -->300<!-- /gen:tool-count --> tool schemas into context — `slates run <op> --help` prints one op's flags, and `--input '<json>'` carries the nested objects flags cannot.
+In Codex or Claude Code, the agent shells out to `slates run <op> --key value` instead of loading <!-- gen:tool-count -->313<!-- /gen:tool-count --> tool schemas into context — `slates run <op> --help` prints one op's flags, and `--input '<json>'` carries the nested objects flags cannot.
 
 The <!-- gen:skill-count -->60<!-- /gen:skill-count --> skills that come with a Slates account provide higher-level recipes: <!-- gen:workflow-skill-count -->44<!-- /gen:workflow-skill-count --> workflow guides (<!-- gen:workflow-skills -->start-here, ad-variants, blocking-to-prompt, camera-language, captions, character-identity, chatgpt-images, cinematic-advertisement, cinematic-look, content-policy, cost-discipline, cuts, dialogue-blocking, direct-response-ad, edit-and-iterate, launch-video, layer-brand-captions, layer-kinetic-type, layer-liquid-glass, layer-lower-third, layer-orbit, layer-papercraft, layer-particles, layer-title, layer-ui-launch, layered-effects, matte-transitions, model-selection, motion, object-wipes, one-prompt-film, previs-blocking, project-organization, restyle-from-blocking, script-craft, shot-variety, signature-points-of-light, storyboard-from-script, style-prompting, transitions, ugc-advertisement, ugc-influencer-ad, vision-feedback-loop, whip-pans<!-- /gen:workflow-skills -->) and <!-- gen:per-model-skill-count -->16<!-- /gen:per-model-skill-count --> per-model prompting guides covering <!-- gen:video-roster -->Seedance 2.0, Seedance 2.5, Kling 4.5 Preview, Gemini Omni Flash 1.2, HappyWan, Muse Video 2, MAGI-2, MiniMax H3, MiniMax H3 Max, MiniMax H3 Max Turbo<!-- /gen:video-roster --> for video, <!-- gen:image-roster -->Nano Banana 3, GPT Image 2.6 Flare, GPT Image 2.6 Sunburst, FLUX 3 Image, Seedream 5.5<!-- /gen:image-roster --> for images, and <!-- gen:audio-roster -->Seed Audio 1.5, ElevenLabs Sound Effects v2, Seed TTS 3.0, Inworld Realtime TTS-2<!-- /gen:audio-roster --> for audio.
 

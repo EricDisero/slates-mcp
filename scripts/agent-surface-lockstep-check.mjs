@@ -1045,6 +1045,7 @@ function zodDescriptions(op) {
     }
     const styles = read('src', 'shared', 'textStyles.ts')
     const sharedOverlays = read('src', 'shared', 'overlays.ts')
+    const overlayPatch = read('src', 'shared', 'overlayPatch.ts')
     // Every quoted member, across lines: `type X = 'a' | 'b'` or one member per `|` line. Line comments
     // are dropped first, so one between members neither ends the union nor adds a quoted word.
     const union = (src, name) => {
@@ -1083,8 +1084,8 @@ function zodDescriptions(op) {
       ['TextStyleId', union(styles, 'TextStyleId'), 'TEXT_STYLE_IDS', list(opsSrc, 'TEXT_STYLE_IDS')],
       ['DEFAULT_TEXT_STYLE', value(styles, 'DEFAULT_TEXT_STYLE'), 'TEXT_STYLE_DEFAULT', value(opsSrc, 'TEXT_STYLE_DEFAULT')],
       ['MAX_TEXT_LENGTH', value(sharedOverlays, 'MAX_TEXT_LENGTH'), 'OVERLAY_TEXT_MAX', value(opsSrc, 'OVERLAY_TEXT_MAX')],
-      ['MAX_WORDS', value(sharedOverlays, 'MAX_WORDS'), 'OVERLAY_WORDS_MAX', value(opsSrc, 'OVERLAY_WORDS_MAX')],
-      ['MAX_WORD_LENGTH', value(sharedOverlays, 'MAX_WORD_LENGTH'), 'OVERLAY_WORD_TEXT_MAX', value(opsSrc, 'OVERLAY_WORD_TEXT_MAX')],
+      ['MAX_WORDS', value(overlayPatch, 'MAX_WORDS'), 'OVERLAY_WORDS_MAX', value(opsSrc, 'OVERLAY_WORDS_MAX')],
+      ['MAX_WORD_LENGTH', value(overlayPatch, 'MAX_WORD_LENGTH'), 'OVERLAY_WORD_TEXT_MAX', value(opsSrc, 'OVERLAY_WORD_TEXT_MAX')],
       ["fraction(…, 'size')", deskRange('size'), 'OVERLAY_SIZE_RANGE', myRange('OVERLAY_SIZE_RANGE')],
       ["fraction(…, 'width')", deskRange('width'), 'OVERLAY_WIDTH_RANGE', myRange('OVERLAY_WIDTH_RANGE')],
       // A text clip set exactly (slate 1.6.x): the fonts Slates carries, the exact size, the picture and the line.
@@ -1121,6 +1122,11 @@ function zodDescriptions(op) {
       ['SETTING_PARTS', list(read('src', 'shared', 'clipCopy.ts'), 'SETTING_PARTS'), 'CLIP_SETTING_PARTS', list(opsSrc, 'CLIP_SETTING_PARTS')],
       ['REVERB_SPACES', list(read('src', 'shared', 'audioEffects.ts'), 'REVERB_SPACES'), 'REVERB_SPACES', list(opsSrc, 'REVERB_SPACES')],
       ['MAX_RETURNS', value(read('src', 'shared', 'sends.ts'), 'MAX_RETURNS'), 'SHARED_EFFECTS_MAX', value(opsSrc, 'SHARED_EFFECTS_MAX')],
+      // Sound (batch 3): a saturation's characters, the built-in presets, the effects with an Auto button, a fitted song's length.
+      ['SATURATION_CHARACTERS', list(read('src', 'shared', 'audioEffects.ts'), 'SATURATION_CHARACTERS'), 'SATURATION_CHARACTERS', list(opsSrc, 'SATURATION_CHARACTERS')],
+      ['AUDIO_PRESETS', [.../const AUDIO_PRESETS\b[^=]*= \[([\s\S]*?)\n\]/.exec(read('src', 'shared', 'audioPresets.ts'))?.[1].matchAll(/\bid: '([^']+)'/g) ?? []].map((x) => x[1]).join(',') || null, 'AUDIO_PRESET_IDS', list(opsSrc, 'AUDIO_PRESET_IDS')],
+      ['CALIBRATED_TYPES', list(read('src', 'shared', 'audioPresets.ts'), 'CALIBRATED_TYPES'), 'CALIBRATED_EFFECTS', list(opsSrc, 'CALIBRATED_EFFECTS')],
+      ['FIT_RANGE', namedRange(read('src', 'shared', 'musicFit.ts'), 'FIT_RANGE'), 'FIT_RANGE', myRange('FIT_RANGE')],
       ['LOUDNESS_TARGETS', targets(/id: '([\w-]+)',.*?integratedLufs: (-?\d+), truePeakDbtp: (-?\d+)/g, read('src', 'shared', 'loudness.ts')), 'LOUDNESS_TARGETS', targets(/'?([\w-]+)'?: \[(-?\d+), (-?\d+)\]/g, opsSrc)],
       ['Easing', union(read('src', 'shared', 'keyframes.ts'), 'Easing'), 'keyframeEasing', /const keyframeEasing = z\.union\(\[\s*z\.enum\(\[([^\]]*)\]/.exec(opsSrc)?.[1].match(/'[^']+'/g)?.map((x) => x.slice(1, -1)).join(',') ?? null],
     ]

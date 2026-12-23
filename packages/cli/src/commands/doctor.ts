@@ -192,6 +192,18 @@ const REQUIRED_CAPABILITIES: Array<[token: string, what: string, fallback?: stri
   ['shared-effects', 'shared effects'],
   ['shot-orders', 'asking again for a board batch without paying twice', 'after a timeout, look at the running generations and do not send the batch again'],
   ['import-without-copy', 'importing without a second copy'],
+  ['audio-tone', 'the gate, saturation and the hum remover'],
+  ['audio-bands', 'the multiband compressor'],
+  ['saved-voices', 'saved voices'],
+  ['effects-copy', 'copying sound effects from one place to others'],
+  ['music-fit', 'fitting music to a length'],
+  ['remove-range', 'taking a stretch of time out of a timeline'],
+  ['first-cut', 'a first cut of raw footage'],
+  ['put-back-words', 'bringing back words a cut took out'],
+  ['unreached-takes', 'asking about a take Slates cannot reach'],
+  ['cover-words', 'covering words with a picture or a video'],
+  ['timeline-copy', 'copying a whole timeline'],
+  ['timeline-changes', 'what changed since a version'],
 ]
 
 export async function runDoctor(): Promise<void> {

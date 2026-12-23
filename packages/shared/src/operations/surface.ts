@@ -73,10 +73,11 @@ const READ_ONLY_PREFIXES = [
   // Reads the stored transcripts; it POSTs because the words are the payload.
   'slates_search_spoken',
   'slates_read_colour',
+  'slates_timeline_changes',
 ]
 
 /**
- * Ops whose effect a user cannot undo from inside Slates.
+ * Ops whose effect a user cannot undo from inside Slates, beside every `slates_delete_`, which `annotate` marks by its name.
  *
  * Moves are here on purpose: `slates_move_assets_to_project` relocates files on
  * disk, and an agent that guessed the wrong project has no "put it back"
@@ -90,16 +91,6 @@ const READ_ONLY_PREFIXES = [
  * `overwrite: true`, and `slates_export_assets` renames on a clash.
  */
 const DESTRUCTIVE_IDS = new Set([
-  'slates_delete_project',
-  'slates_delete_asset',
-  'slates_delete_folder',
-  'slates_delete_character',
-  'slates_delete_environment',
-  'slates_delete_style',
-  'slates_delete_library_item',
-  'slates_delete_storyboard',
-  'slates_delete_scene',
-  'slates_delete_frame',
   'slates_move_assets_to_folder',
   'slates_move_assets_to_project',
   'slates_move_entity_to_project',
@@ -108,6 +99,8 @@ const DESTRUCTIVE_IDS = new Set([
   'slates_merge_shots',
   'slates_split_shot',
   'slates_edit_asset_transcript',
+  // make-anyway lets go of a take that may be paid for.
+  'slates_check_shot_take',
   'slates_blender_execute',
   'slates_export_template',
   'slates_timeline_restore',
@@ -115,6 +108,8 @@ const DESTRUCTIVE_IDS = new Set([
   'slates_sync_audio_waveform',
   // Its delete takes a saved look out of every project, and Undo does not bring it back.
   'slates_manage_look',
+  // Its delete is the same, and only the object it answers brings the voice back.
+  'slates_edit_voice',
 ])
 
 /** Same input, same end state — `update`/`set`/`reorder`/`rename` all overwrite
@@ -154,7 +149,7 @@ export function annotate(id: string, billable: boolean | undefined): OperationAn
   return {
     readOnlyHint,
     // A read is never destructive, whatever the id looks like.
-    destructiveHint: !readOnlyHint && DESTRUCTIVE_IDS.has(id),
+    destructiveHint: !readOnlyHint && (id.startsWith('slates_delete_') || DESTRUCTIVE_IDS.has(id)),
     idempotentHint: readOnlyHint || startsWithAny(id, IDEMPOTENT_PREFIXES),
     openWorldHint: !!billable || id.startsWith('slates_blender_') || REGISTRY_IDS.has(id) || WEB_PAGE_IDS.has(id) || CONNECTED_IMAGE_IDS.has(id),
   }
@@ -232,7 +227,10 @@ export const OPERATION_GROUPS: Record<OperationGroup, readonly string[]> = {
     'slates_freeze_frame', 'slates_stabilize_clip', 'slates_slide_clip', 'slates_punch_in', 'slates_clean_up_dialogue',
     'slates_auto_colour_clip', 'slates_auto_duck', 'slates_get_auto_duck', 'slates_match_loudness',
     'slates_read_colour', 'slates_match_colour', 'slates_list_looks', 'slates_manage_look', 'slates_export_look',
-    'slates_copy_clips', 'slates_paste_clip_settings',
+    'slates_copy_clips', 'slates_paste_clip_settings', 'slates_copy_effects',
+    'slates_list_saved_voices', 'slates_save_voice', 'slates_apply_voice', 'slates_edit_voice',
+    'slates_make_first_cut', 'slates_put_back_words', 'slates_cover_words', 'slates_remove_range', 'slates_fit_music',
+    'slates_timeline_changes', 'slates_timeline_put_back',
     'slates_get_timeline',
     'slates_get_timeline_loudness',
     'slates_add_clip_to_timeline',
@@ -407,12 +405,12 @@ export function tierFor(id: string): OperationTier {
 
 /** One-line summary of each group, for `slates_load_tools`' own description. */
 export const GROUP_SUMMARY: Record<OperationGroup, string> = {
-  library: 'folders, favorites, pins, the Library (user-named categories of saved references: characters, locations, products, looks) and styles, templates (list, export, import), exporting original asset files, moving and copying assets and Library items between projects, moving a project into the current projects folder, revealing files on disk',
-  script: 'rich script documents, anchored sections and their saved versions, reusable passages, variations and take input history',
-  timeline: 'named cuts and exporting several at once, what made an exported ad (its recipe ID); the timeline (tracks, clips, markers, settings), free Stock SFX and My SFX, text, picture and HTML motion layers, captions and subtitle files, finding what is said, the sample project, colour, saved looks, LUTs, copying clips, video export and XML for DaVinci Resolve or Premiere, trimming',
+  library: "folders, favorites, pins, the Library (user-named categories of saved references: characters, locations, products, looks) and styles, templates, exporting original asset files, moving and copying assets and Library items between projects, moving a project's folder, revealing files on disk",
+  script: 'script documents, anchored sections and their saved versions, reusable passages, variations and take history',
+  timeline: 'named cuts and exporting several, what made an exported ad (its recipe ID); the timeline (tracks, clips, markers, settings), free Stock SFX and My SFX, text, picture and HTML motion layers, captions and subtitle files, finding what is said, the sample project, colour, looks, LUTs, copying clips, a first cut, saved voices, fitting music, what changed, video export and XML for DaVinci Resolve or Premiere, trimming',
   ads: 'ad accounts, Google Ads Editor CSV export, split tests and winning ads',
   admin: 'rename / delete / reorder for projects, characters, locations, looks, boards, scenes and frames; shot duplicate, split and merge; spend limits',
-  previs: 'built-in 3D previs: programmable scenes, custom geometry, animation and camera paths, colour-coded stand-ins, editable controls and reference clips',
+  previs: 'built-in 3D previs: programmable scenes, camera paths, stand-ins and reference clips',
   blender: 'the Blender previs bridge — scene inspection, bpy execution, API docs, grey-box render',
 }
 
