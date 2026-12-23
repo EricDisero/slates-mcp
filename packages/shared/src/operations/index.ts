@@ -147,10 +147,21 @@ export interface OperationContext {
   spend?: { approvedCredits?: number; quoteFingerprint?: string; approved: () => boolean }
 }
 
+/** Thrown to an outside agent's call made from inside Slates Director, whose own tools show the user the plan card. */
+export class InsideDirectorError extends Error {
+  code = 'INSIDE_DIRECTOR'
+  constructor() {
+    super('You are inside Slates: use the tool of the same name on the "slates" server in this chat, which shows the user the plan card. Nothing ran.')
+  }
+}
+
 // One factory for every default context, so per-connection caches can key on it.
 const defaultCloud = (): SlatesCloudClient => new SlatesCloudClient()
 
+/** The context of an agent outside Slates (the MCP server, the CLI). Slates sets `SLATES_DIRECTOR` on the user's own
+ *  Claude Code when it runs the Director, and everything that session starts inherits it. */
 export function defaultContext(): OperationContext {
+  if (process.env.SLATES_DIRECTOR === '1') throw new InsideDirectorError()
   return {
     cloud: defaultCloud,
     desktop: () => new SlatesDesktopClient(),
