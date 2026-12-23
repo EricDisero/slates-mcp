@@ -26,7 +26,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { desktopSource } from './desktop-source.mjs'
 import { SlatesDesktopClient, MAX_GET_URL_LENGTH } from '../packages/shared/dist/clients/desktop.js'
 import {
-  listShots, generateVideo, editImage, generateImage, getAsset, editCut, listAssets,
+  listShots, generateVideo, editVideo, editImage, generateImage, getAsset, editCut, listAssets,
   imageStudio, upscaleImage, generateAntigravityImage, setAppSettings, estimateGenerationCost, generateFromShots,
   videoCostKey, imageCostKey, IMAGE_MODELS, VIDEO_MODELS,
 } from '../packages/shared/dist/operations/index.js'
@@ -162,6 +162,38 @@ try {
     assert.doesNotMatch(opsSrc, /\.get(?:<[^(]*>)?\(\s*'[^']*quote'[^)]*JSON\.stringify/, 'no op sends a quote request as JSON in a query string')
     assert.doesNotMatch(opsSrc, /QUOTE_CHUNK/, 'and none splits a board to fit a URL')
     console.log('quote-ops: a 400-Shot board is quoted in one body; an older desktop reads a short query and a long one is refused in words')
+  }
+
+  // ── 2a. a video edit names the credits its confirm approves, and is sent held to them ──
+  {
+    let answer = { success: true, background: true, generationId: 'gen-edit' }
+    let price = 60
+    const d = await desktop({ ...assetRoutes, 'POST /agent/generation/edit-video': () => answer })
+    const prices = { get: async (path) => {
+      const key = new URL(path, 'http://x').searchParams.get('costKey') ?? 'seedance-2.5-edit-720p-15s'
+      return { models: [{ model: key, cost_credits: price * 2 / 3, list_credits: price }] }
+    } }
+    const ctx = { ...ctxFor(d), cloud: () => prices }
+    const call = { projectId, model: 'seedance-2.5-edit', prompt: 'Make it a rainy night.', videoResolution: '720p', sourceVideoAssetId: 'VID-V1', background: true }
+    const sent = () => d.sent('POST /agent/generation/edit-video')
+
+    const preflight = await editVideo.run(call, ctx)
+    assert.deepEqual([preflight.data.requires_confirm, preflight.data.approvedCredits], [true, 60], 'the edit quote names the credits to approve, in the unit the desktop holds')
+    assert.match(preflight.text, /confirm=true, approvedCredits=60/)
+    await editVideo.run({ ...call, confirm: true, approvedCredits: 60 }, ctx)
+    assert.equal(sent().at(-1).maxCredits, 60, 'the edit is sent with the approved credits as its ceiling')
+    price = 63
+    const dearer = await editVideo.run({ ...call, confirm: true, approvedCredits: 60 }, ctx)
+    assert.deepEqual([dearer.data.quote_exceeded, dearer.data.approvedCredits, sent().length], [true, 63, 1], 'a price above the approval is asked about again, and nothing is sent')
+    price = 60
+    await editVideo.run({ ...call, confirm: true }, { ...ctx, spend: { approvedCredits: 60, quoteFingerprint: 'fp-edit', approved: () => true } })
+    assert.deepEqual([sent().at(-1).maxCredits, sent().at(-1).quoteFingerprint], [60, 'fp-edit'], "the Director's approved credits and quote go with it")
+    const under = await editVideo.run({ ...call, confirm: true }, { ...ctx, spend: { approvedCredits: 40, approved: () => true } })
+    assert.deepEqual([under.data.quote_exceeded, sent().length], [true, 2], 'and a Director allowance below the price sends nothing')
+    answer = { success: false, quoteExceeded: { credits: 66, costKey: 'seedance-2.5-edit-720p-16s', fingerprint: 'fp-16s' } }
+    const refused = await editVideo.run({ ...call, confirm: true, approvedCredits: 60 }, ctx)
+    assert.deepEqual([refused.data.quote_exceeded, refused.data.approvedCredits, refused.data.quote_fingerprint], [true, 66, 'fp-16s'], "the desktop's own refusal comes back as the new price")
+    console.log('quote-ops: a video edit is quoted, approved and sent at one figure, the Director\'s included')
   }
 
   // ── 2. the desktop is the one place a video is quoted, and the submission carries the ceiling ──

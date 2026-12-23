@@ -8263,6 +8263,7 @@ export const editVideo: Operation<{
   seedanceFace?: boolean
   background?: boolean
   confirm?: boolean
+  approvedCredits?: number
   folderId?: string | null
 }> = {
   id: 'slates_edit_video',
@@ -8300,6 +8301,7 @@ export const editVideo: Operation<{
     seedanceFace: z.boolean().optional().describe(`seedance-2.5-edit ONLY: set true when a CHARACTER FACE is visible in the clip. Without it a face is blocked outright; with it the edit is priced higher: quote it with slates_estimate_generation_cost by its cost key as model (${seedanceEditCostKey({ duration: SEEDANCE_25_EDIT_MIN_SECONDS, videoResolution: defaultVideoResolutionFor('seedance-2.5-edit') as VideoResolution, seedanceFace: true })} for ${SEEDANCE_25_EDIT_MIN_SECONDS}s at ${defaultVideoResolutionFor('seedance-2.5-edit')}). A face edit submitted without this flag is rejected, not silently downgraded.`),
     background: z.boolean().optional().describe(BACKGROUND_DESCRIBE),
     confirm: z.boolean().optional().describe(CONFIRM_PARAM),
+    approvedCredits: z.number().int().positive().optional().describe('With confirm=true: the approvedCredits a reply named, once the user has approved it. An edit that measures above it runs nothing.'),
     folderId: folderIdField,
   }),
   async run(input, ctx) {
@@ -8426,6 +8428,10 @@ export const editVideo: Operation<{
       (await cloud.get<ModelRegistryResponse>(`/api/agent/models?costKey=${encodeURIComponent(costKey)}`)).models[0]
     if (!entry) throw new Error(`Model variant not in registry: ${costKey}`)
     const totalCents = creditCost(entry)
+    // What the edit is approved at and sent held to, in the desktop's unit.
+    const quotedCredits = listCredits(entry)
+    const requested = requestedCredits(ctx, input)
+    if (requested != null && quotedCredits > requested) return toolPriceChanged(`${model} edit`, requested, { credits: quotedCredits, costKey })
 
     // Confirm gate — look-first: preview the source clip + refs so the LLM
     // sees what it's editing before committing spend (mirrors generateVideo).
@@ -8438,10 +8444,11 @@ export const editVideo: Operation<{
       return {
         text:
           `Cost: ${fmtCredits(totalCents)} to ${model === 'muse-video-2-continue' ? `continue a ${clipSeconds.toFixed(1)}s clip with ${billedSeconds}s of new footage` : `edit a ${billedSeconds}s clip`} with ${model} (${costKey}). ` +
-          `${refEcho} Re-call with confirm=true after the user explicitly OKs the spend.`,
+          `${refEcho} Re-call with confirm=true, approvedCredits=${quotedCredits} after the user explicitly OKs the spend.`,
         images: previews.flatMap((p) => p.images),
         data: {
           requires_confirm: true,
+          approvedCredits: quotedCredits,
           model,
           variant: costKey,
           billed_seconds: billedSeconds,
@@ -8454,14 +8461,8 @@ export const editVideo: Operation<{
       }
     }
 
-    approvedSpend(ctx)
-    const result = await desktop.post<{
-      success: boolean
-      background?: boolean
-      asset?: Record<string, unknown>
-      generationId?: string
-      error?: string
-    }>('/agent/generation/edit-video', {
+    const approved = approvedSpend(ctx, input)
+    const result = await desktop.post<ToolRunAnswer>('/agent/generation/edit-video', {
       projectId: input.projectId,
       model: seat.model,
       prompt: input.prompt,
@@ -8476,7 +8477,9 @@ export const editVideo: Operation<{
       seedanceFace: input.seedanceFace,
       ...folderBody(input.folderId),
       background: input.background,
+      ...heldBody(quotedCredits, approved.quoteFingerprint),
     })
+    if (result.quoteExceeded) return toolPriceChanged(`${model} edit`, quotedCredits, result.quoteExceeded)
     if (!result.success) throw new Error(result.error ?? 'Video edit failed')
     if (result.background) {
       const ids = result.generationId ? [result.generationId] : []
