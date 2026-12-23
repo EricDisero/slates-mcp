@@ -279,8 +279,9 @@ function stampRouter(text, file) {
  * either way — stripped because a portable artifact should not carry the seams
  * of the machine that made it.
  */
+/** Card markers and `src:` notes: where a line came from is for us, and names our tools and files. */
 function stripBuildMarkers(text) {
-  return text.replace(/^<!-- @(?:banned|card):(?:start|end) -->\n/gm, '')
+  return text.replace(/^<!-- @(?:banned|card):(?:start|end) -->\n/gm, '').replace(/^<!-- src:.*?-->\n/gm, '').replace(/[ \t]*<!-- src:.*?-->/g, '')
 }
 
 function addContents(text) {

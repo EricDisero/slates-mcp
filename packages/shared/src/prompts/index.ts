@@ -12,7 +12,6 @@
 
 export * from './reference-rules.js'
 export * from './reference-composer.js'
-export * from './content-policy.js'
 export * from './style-library.js'
 // Model CAPABILITY SSOT (aspect ratios, video resolutions, durations, reference
 // caps). The desktop's MODEL_REGISTRY spreads these into every entry and the op

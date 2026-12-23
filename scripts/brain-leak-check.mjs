@@ -87,8 +87,8 @@ function readings(text) {
 }
 
 // Code that owns its words and renders them into the brain, so the brain holds the copy: the capability partials
-// (numbers from model-capabilities) and the content policy the app sends with every generation.
-const SOURCES = new Set(['packages/shared/scripts/render-capability-partials.mjs', 'packages/shared/src/prompts/content-policy.ts'])
+// (numbers from model-capabilities).
+const SOURCES = new Set(['packages/shared/scripts/render-capability-partials.mjs'])
 const BINARY = /\.(png|jpe?g|gif|webp|ico|mcpb|woff2?|ttf|mp4|mp3|wav|gz)$/i
 // A skill archive is a zip: its entries are read, since a compressed line never matches.
 const ARCHIVE = /\.(zip|skill)$/i
