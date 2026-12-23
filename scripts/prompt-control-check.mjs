@@ -255,7 +255,7 @@ assert.equal(posts.at(-1).body.resolution, '2k')
   await assert.rejects(() => call('generate_image', { ...banana, resolution: '8k' }, preBanana3.ctx), /image-models-v7/)
   await assert.rejects(() => call('edit_image', { ...bananaEdit, backgroundMode: 'transparent' }, preBanana3.ctx), /image-models-v7/)
   assert.equal(preBanana3.sent.length, 2)
-  await call('generate_image', { ...banana, resolution: '8k', backgroundMode: 'transparent', confirm: true }, current.ctx)
+  await call('generate_image', { ...banana, resolution: '8k', backgroundMode: 'transparent', confirm: true, approvedCredits: 9999 }, current.ctx)
   assert.equal(current.sent.at(-1).body.model, 'nano-banana-3')
   assert.equal(current.sent.at(-1).body.gptBackground, 'transparent')
   console.log('prompt-control: Nano Banana 3 falls back at 4K and on edits; new controls require v7')
@@ -373,8 +373,8 @@ assert.equal(posts.at(-1).body.resolution, '2k')
       },
     }) } }
   }
-  const gen = (extra) => ({ projectId, model: 'omni-flash-1-2', prompt: 'A lighthouse at dusk, one continuous shot.', aspectRatio: '16:9', duration: 8, confirm: true, background: true, ...extra })
-  const edit = { projectId, sourceVideoAssetId: sourceId, model: 'omni-flash-1-2-edit', prompt: 'Make it snow. Keep everything else the same.', confirm: true, background: true }
+  const gen = (extra) => ({ projectId, model: 'omni-flash-1-2', prompt: 'A lighthouse at dusk, one continuous shot.', aspectRatio: '16:9', duration: 8, confirm: true, approvedCredits: 9999, background: true, ...extra })
+  const edit = { projectId, sourceVideoAssetId: sourceId, model: 'omni-flash-1-2-edit', prompt: 'Make it snow. Keep everything else the same.', confirm: true, approvedCredits: 9999, background: true }
   for (const [missing, genSeat, editSeat] of [[['video-models-v2'], 'omni-flash', 'omni-flash-edit'], [[], 'omni-flash-1-2', 'omni-flash-1-2-edit']]) {
     const said = (text, seat, asked) => missing.length
       ? assert.match(text, new RegExp(`${seat} ran in place of ${asked}, at the same price: this Slates desktop predates Gemini Omni Flash 1\\.2`))

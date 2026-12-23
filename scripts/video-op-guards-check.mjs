@@ -152,7 +152,7 @@ for (const model of ['seedance-2.5', 'happywan', 'magi-2', 'minimax-h3']) {
   assert.match((await museEdit(10, { model: 'seedance-2.5-edit', duration: 5 })).message ?? '', /takes no duration/, 'an engine whose output follows the source refuses a length')
   assert.match((await museEdit(10, { model: 'muse-video-2-edit', duration: 31 })).message ?? '', /4 to 30 seconds/)
   assert.match((await museEdit(10, { model: 'seedance-2.5-edit', audioReferenceAssetIds: ['AUD-S1'] })).error ?? '', /takes no reference audio/)
-  const sent = await museEdit(10, { model: 'muse-video-2-continue', duration: 8, confirm: true })
+  const sent = await museEdit(10, { model: 'muse-video-2-continue', duration: 8, confirm: true, approvedCredits: 9999 })
   assert.equal(sent.posts[0]?.body.duration, 8, 'the chosen output length reaches the desktop')
 }
 
@@ -457,7 +457,7 @@ await assert.rejects(seedSpeech('a'.repeat(9999) + '漢'), /10000.*characters/, 
     const dynamic = { cloud: () => ({ get: path => path.includes('?') ? ctx.cloud().get(path) : { models: [] } }) }
     assert.equal((await estimateGenerationCost.run({ model }, dynamic)).data.cost_key, model)
     const call = { projectId, model, prompt: 'A dancer crosses the room.', aspectRatio: '16:9',
-      videoReferenceAssetIds: ['VID-V2'], videoReferenceSecondsEach: [5], confirm: true }
+      videoReferenceAssetIds: ['VID-V2'], videoReferenceSecondsEach: [5], confirm: true, approvedCredits: 9999 }
     const mismatch = await generateVideo.run(generateVideo.input.parse({ ...call, duration: 5 }), ctx)
     assert.match(mismatch.data.message, /price as happywan-vref-720p-10s/)
     assert.equal(calls.posts.length, 0)
@@ -472,7 +472,7 @@ await assert.rejects(seedSpeech('a'.repeat(9999) + '漢'), /10000.*characters/, 
     const { ctx, calls } = makeMockCtx()
     const base = {
       model: 'seedance-2.5', projectId, prompt: 'A red drift car slides around the corner.', aspectRatio: '16:9', duration: 5, videoResolution: '720p',
-      videoReferenceAssetIds: ['VID-V1'], videoReferenceSecondsEach: [5], confirm: true,
+      videoReferenceAssetIds: ['VID-V1'], videoReferenceSecondsEach: [5], confirm: true, approvedCredits: 9999,
     }
     const bare = await generateVideo.run(generateVideo.input.parse(base), ctx)
     assert.equal(bare.data?.requires_advisory_confirm, true, 'bare blocking clip with 0 image refs refuses before spend')
@@ -490,7 +490,7 @@ await assert.rejects(seedSpeech('a'.repeat(9999) + '漢'), /10000.*characters/, 
     const res = await generateVideo.run(generateVideo.input.parse({
       model: badModel, projectId, prompt: 'A red drift car slides around the corner.', aspectRatio: '16:9', duration: 5,
       videoResolution: badModel === 'magi-2' ? '1080p' : '720p',
-      ingredientAssetIds: ['IMG-A1'], videoReferenceAssetIds: ['VID-V1'], videoReferenceSecondsEach: [5], confirm: true,
+      ingredientAssetIds: ['IMG-A1'], videoReferenceAssetIds: ['VID-V1'], videoReferenceSecondsEach: [5], confirm: true, approvedCredits: 9999,
     }), ctx)
     assert.equal(res.data?.requires_advisory_confirm, true, `${badModel}: blocking clip refused before spend`)
     assert.equal(res.data?.advisory?.kind, 'wrong-previs-model')
@@ -516,7 +516,7 @@ await assert.rejects(seedSpeech('a'.repeat(9999) + '漢'), /10000.*characters/, 
     const lib = [{ name: 'Mara', mention: '@Mara', imageAssetId: imgId }]
     const { ctx, calls } = makeMockCtx({ libraryItems: lib })
     const drift = await generateVideo.run(generateVideo.input.parse({
-      model: 'seedance-2.5', projectId, prompt: 'Mara walks into the rain-slicked alley.', aspectRatio: '16:9', duration: 5, videoResolution: '720p', confirm: true,
+      model: 'seedance-2.5', projectId, prompt: 'Mara walks into the rain-slicked alley.', aspectRatio: '16:9', duration: 5, videoResolution: '720p', confirm: true, approvedCredits: 9999,
     }), ctx)
     assert.equal(drift.data?.requires_advisory_confirm, true, 'text-only call naming unused Library item refuses')
     assert.equal(drift.data?.advisory?.kind, 'missing-subject-assets')
@@ -524,14 +524,14 @@ await assert.rejects(seedSpeech('a'.repeat(9999) + '漢'), /10000.*characters/, 
 
     // Explicit override passes.
     const okOverride = await generateVideo.run(generateVideo.input.parse({
-      model: 'seedance-2.5', projectId, prompt: 'Mara walks into the rain-slicked alley.', aspectRatio: '16:9', duration: 5, videoResolution: '720p', confirm: true, confirmAdvisory: true,
+      model: 'seedance-2.5', projectId, prompt: 'Mara walks into the rain-slicked alley.', aspectRatio: '16:9', duration: 5, videoResolution: '720p', confirm: true, approvedCredits: 9999, confirmAdvisory: true,
     }), ctx)
     assert.equal(okOverride.data?.requires_advisory_confirm, undefined)
     assert.equal(calls.posts.length, 1)
 
     // Standalone mood/landscape B-roll never triggers advisory even when Library has items!
     const broll = await generateVideo.run(generateVideo.input.parse({
-      model: 'seedance-2.5', projectId, prompt: 'Mist drifting silently over empty pine trees at dawn.', aspectRatio: '16:9', duration: 5, videoResolution: '720p', confirm: true,
+      model: 'seedance-2.5', projectId, prompt: 'Mist drifting silently over empty pine trees at dawn.', aspectRatio: '16:9', duration: 5, videoResolution: '720p', confirm: true, approvedCredits: 9999,
     }), ctx)
     assert.equal(broll.data?.requires_advisory_confirm, undefined, 'standalone mood B-roll is never nagged')
     assert.equal(calls.posts.length, 2)
@@ -561,14 +561,14 @@ await assert.rejects(seedSpeech('a'.repeat(9999) + '漢'), /10000.*characters/, 
   {
     const withClip = (extra) => generateVideo.input.parse({
       model: 'seedance-2.5', projectId, prompt: 'A red drift car slides around the corner.', aspectRatio: '16:9', duration: 5, videoResolution: '720p',
-      videoReferenceAssetIds: ['VID-V1'], videoReferenceSecondsEach: [5], confirm: true, ...extra,
+      videoReferenceAssetIds: ['VID-V1'], videoReferenceSecondsEach: [5], confirm: true, approvedCredits: 9999, ...extra,
     })
     // "blocking" as a verb in a live clip's prompt: not previs, so happywan with an image ref runs.
     {
       const { ctx, calls } = makeMockCtx()
       const res = await generateVideo.run(generateVideo.input.parse({
         model: 'happywan', projectId, prompt: 'A goalkeeper blocking a penalty.', aspectRatio: '16:9', duration: 5, videoResolution: '720p',
-        ingredientAssetIds: ['IMG-A1'], videoReferenceAssetIds: ['VID-V2'], videoReferenceSecondsEach: [5], confirm: true,
+        ingredientAssetIds: ['IMG-A1'], videoReferenceAssetIds: ['VID-V2'], videoReferenceSecondsEach: [5], confirm: true, approvedCredits: 9999,
       }), ctx)
       assert.equal(res.data?.requires_advisory_confirm, undefined, '"a goalkeeper blocking a penalty" is not previs')
       assert.equal(calls.posts.length, 1)
@@ -578,7 +578,7 @@ await assert.rejects(seedSpeech('a'.repeat(9999) + '漢'), /10000.*characters/, 
       const { ctx } = makeMockCtx()
       await assert.rejects(
         generateVideo.run(generateVideo.input.parse({
-          model: 'wan-3.0', projectId, prompt: 'Rain over a quiet pier.', aspectRatio: '16:9', duration: 5, videoResolution: '720p', confirm: true,
+          model: 'wan-3.0', projectId, prompt: 'Rain over a quiet pier.', aspectRatio: '16:9', duration: 5, videoResolution: '720p', confirm: true, approvedCredits: 9999,
         }), ctx),
         /wan-3\.0 was retired and happywan replaced it/
       )
@@ -610,7 +610,7 @@ await assert.rejects(seedSpeech('a'.repeat(9999) + '漢'), /10000.*characters/, 
       const { ctx, calls } = makeMockCtx({ libraryItems: lib })
       for (const prompt of ['Vast dunes as far as the eye can see.', 'Ritual drums echo across the valley.']) {
         const res = await generateVideo.run(generateVideo.input.parse({
-          model: 'seedance-2.5', projectId, prompt, aspectRatio: '16:9', duration: 5, videoResolution: '720p', confirm: true,
+          model: 'seedance-2.5', projectId, prompt, aspectRatio: '16:9', duration: 5, videoResolution: '720p', confirm: true, approvedCredits: 9999,
         }), ctx)
         assert.equal(res.data?.requires_advisory_confirm, undefined, `"${prompt}" is not nagged`)
       }
@@ -642,7 +642,7 @@ await assert.rejects(seedSpeech('a'.repeat(9999) + '漢'), /10000.*characters/, 
   {
     const call = (extra) => generateVideo.input.parse({
       model: 'seedance-2.5', projectId, prompt: 'A red drift car slides around the corner.', aspectRatio: '16:9', duration: 5, videoResolution: '720p',
-      videoReferenceSecondsEach: [5], confirm: true, ...extra,
+      videoReferenceSecondsEach: [5], confirm: true, approvedCredits: 9999, ...extra,
     })
     for (const code of ['VID-V4', 'VID-V5']) {
       for (const model of ['happywan', 'seedance-2.5']) {
@@ -748,7 +748,7 @@ await assert.rejects(seedSpeech('a'.repeat(9999) + '漢'), /10000.*characters/, 
   {
     const withClip = (extra) => generateVideo.input.parse({
       model: 'seedance-2.5', projectId, prompt: 'A red drift car slides around the corner.', aspectRatio: '16:9', duration: 5, videoResolution: '720p',
-      videoReferenceAssetIds: ['VID-V1'], videoReferenceSecondsEach: [5], confirm: true, ...extra,
+      videoReferenceAssetIds: ['VID-V1'], videoReferenceSecondsEach: [5], confirm: true, approvedCredits: 9999, ...extra,
     })
     const run = async (libraryItems, prompt, opts = {}) => {
       const { ctx, calls } = makeMockCtx({ libraryItems, ...opts })
@@ -793,7 +793,7 @@ await assert.rejects(seedSpeech('a'.repeat(9999) + '漢'), /10000.*characters/, 
     // Text-only call: a colour beside a Library name does not skip the missing-subject advisory.
     const { ctx, calls } = makeMockCtx({ libraryItems: [{ name: 'Mara', mention: '@Mara', imageAssetId: imgId }] })
     const textOnly = await generateVideo.run(generateVideo.input.parse({
-      model: 'seedance-2.5', projectId, prompt: 'Mara under #c8ff00 light.', aspectRatio: '16:9', duration: 5, videoResolution: '720p', confirm: true,
+      model: 'seedance-2.5', projectId, prompt: 'Mara under #c8ff00 light.', aspectRatio: '16:9', duration: 5, videoResolution: '720p', confirm: true, approvedCredits: 9999,
     }), ctx)
     assert.equal(textOnly.data?.advisory?.kind, 'missing-subject-assets', '"Mara under #c8ff00 light" still gets the missing-subject advisory')
     assert.equal(calls.posts.length, 0)
@@ -841,7 +841,7 @@ await assert.rejects(seedSpeech('a'.repeat(9999) + '漢'), /10000.*characters/, 
     assert.match(preflight.data?.draft_hint ?? '', /480p draft costs 14 credits vs 60 credits/)
 
     const confirmed = await generateVideo.run(generateVideo.input.parse({
-      model: 'seedance-2.5', projectId, prompt: 'Rain on dark train glass at night.', aspectRatio: '16:9', duration: 5, videoResolution: '1080p', confirm: true,
+      model: 'seedance-2.5', projectId, prompt: 'Rain on dark train glass at night.', aspectRatio: '16:9', duration: 5, videoResolution: '1080p', confirm: true, approvedCredits: 9999,
     }), ctx)
     assert.equal(confirmed.data?.requires_advisory_confirm, undefined, 'draft hint is non-blocking when confirmed')
     assert.equal(calls.posts.length, 1)

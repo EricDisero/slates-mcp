@@ -7,6 +7,7 @@
 //      gets the query, and a query too long to send is refused in words, never a bare 431
 //   2  slates_generate_video takes its key and credits from /agent/generation/video-quote on every
 //      model and sends them back as maxCredits; a higher price after confirm runs nothing
+//   2b on every op that quotes, a confirm with no approvedCredits is a yes to no price: it quotes again and sends nothing
 //   3  slates_edit_image confirms the key for the ratio the desktop resolved from the picture
 //   4  a lip-sync on uploaded audio is priced on the measured track, never on a one-block floor, and the two
 //      tools send the desktop the credits they are held to (maxCredits): a dearer measure runs nothing; where the
@@ -25,6 +26,7 @@ import { createServer } from 'node:http'
 import { existsSync, readFileSync } from 'node:fs'
 import { desktopSource } from './desktop-source.mjs'
 import { SlatesDesktopClient, MAX_GET_URL_LENGTH } from '../packages/shared/dist/clients/desktop.js'
+import * as operations from '../packages/shared/dist/operations/index.js'
 import {
   listShots, generateVideo, editVideo, editImage, generateImage, getAsset, editCut, listAssets,
   imageStudio, upscaleImage, generateAntigravityImage, setAppSettings, estimateGenerationCost, generateFromShots,
@@ -196,6 +198,60 @@ try {
     console.log('quote-ops: a video edit is quoted, approved and sent at one figure, the Director\'s included')
   }
 
+  // ── 2b. a confirm carries the amount that was quoted, on every op that quotes ──
+  {
+    // Static: an op with a `confirm` gate also takes the figure or fingerprint that says what the yes was for.
+    const gated = Object.values(operations).filter((op) => op?.billable && op.input?.safeParse && 'confirm' in (op.input.shape ?? op.input._def?.schema?.shape ?? {}))
+    const shapeOf = (op) => op.input.shape ?? op.input._def.schema.shape
+    assert.ok(gated.length >= 10, `${gated.length} gated ops found`)
+    assert.deepEqual(gated.filter((op) => !['approvedCredits', 'maxCredits', 'fingerprint'].some((field) => field in shapeOf(op))).map((op) => op.id), [], 'a confirm that cannot say which price it approves')
+
+    let price = 70
+    const made = () => ({ success: true, background: true, generationId: 'gen-2b' })
+    const paid = ['image', 'edit-image', 'extract-cells', 'video', 'audio', 'edit-video', 'image-studio'].map((r) => `POST /agent/generation/${r}`)
+    const d = await desktop({
+      ...assetRoutes, ...Object.fromEntries(paid.map((r) => [r, made])),
+      'POST /agent/generation/upscale-image': () => ({ asset: { id: id(50), code: 'IMG-C1' } }),
+      'GET /agent/generation/upscale-quote': () => ({ credits: price, factor: 2, width: 10, height: 10, outWidth: 20, outHeight: 20 }),
+      'POST /agent/generation/video-quote': () => ({ costKey: 'seedance-2.5-720p-5s', credits: price }),
+      'POST /agent/generation/edit-image-quote': () => ({ costKey: 'nano-banana-3-2k', credits: price, aspectRatio: '1:1' }),
+      'POST /agent/generation/extract-quote': () => ({ cells: ['1A'], credits: price, creditsPerCell: price, model: 'nano-banana-3', modelLabel: 'Nano Banana 3', resolution: '2k', aspectRatio: '1:1', notes: [], prompt: 'x' }),
+    }, { withCaps: ['image-models-v7', 'nb3-studio-v1'] })
+    const headless = []
+    const registry = { get: (path) => cloud({}, price).get(path), post: async (_path, body) => { headless.push(body); return { success: false, error: 'fixture' } } }
+    const ctx = ctxFor(d, registry)
+    const sends = () => headless.length + d.requests.filter((r) => paid.includes(r.key) || r.key === 'POST /agent/generation/upscale-image').length
+    for (const [name, call] of Object.entries({
+      generateImage: { projectId, model: 'nano-banana-3', prompt: 'A lighthouse.', aspectRatio: '16:9', background: true },
+      'generateImage, no project': { model: 'nano-banana-3', prompt: 'A lighthouse.', aspectRatio: '16:9' },
+      editImage: { projectId, sourceAssetId: id(1), prompt: 'Red jacket.', background: true },
+      extractGridCells: { projectId, assetId: 'IMG-A1', cells: ['1A'], background: true },
+      generateVideo: { projectId, model: 'seedance-2.5', prompt: 'Rain on a dark window.', aspectRatio: '16:9', duration: 5, videoResolution: '720p', background: true },
+      'generateVideo, reads as an edit': { projectId, model: 'seedance-2.5', prompt: 'Remove the tripod from the shot.', aspectRatio: '16:9', duration: 5, videoResolution: '720p', background: true },
+      generateAudio: { projectId, model: 'seed-audio-1.5', prompt: 'Rain on a tin roof.', durationSeconds: 60, background: true },
+      editVideo: { projectId, model: 'seedance-2.5-edit', prompt: 'Make it a rainy night.', videoResolution: '720p', sourceVideoAssetId: 'VID-V1', background: true },
+      imageStudio: { projectId, action: 'svg_layering', prompt: 'Stacked blue circles.' },
+      upscaleImage: { projectId, assetId: 'IMG-A1', factor: 2 },
+    })) {
+      const op = operations[name.split(',')[0]]
+      const run = async (extra) => (await op.run(op.input.parse({ ...call, ...extra }), ctx).catch((error) => { if (error.message !== 'fixture') throw error; return { data: {} } })).data
+      price = 70
+      const before = sends()
+      assert.equal((await run({})).approvedCredits, 70, `${name}: the quote names the price to approve`)
+      price = 83 // the file grew, or the prompt gained a picture, between the quote and the yes
+      assert.deepEqual([(await run({ confirm: true })).approvedCredits, sends()], [83, before], `${name}: a bare confirm is quoted again, and nothing is sent`)
+      const dearer = await run({ confirm: true, approvedCredits: 70 })
+      assert.deepEqual([dearer.quote_exceeded, dearer.approvedCredits, sends()], [true, 83, before], `${name}: a price above the approved one runs nothing`)
+      await run({ confirm: true, approvedCredits: 83 })
+      assert.equal(sends(), before + 1, `${name}: the approved price runs once`)
+    }
+    // The host that decides for its user approves the call itself, with or without a ceiling of its own.
+    const directed = sends()
+    await editImage.run({ projectId, sourceAssetId: id(1), prompt: 'Red jacket.', background: true, confirm: true }, { ...ctx, spend: { approved: () => true } })
+    assert.equal(sends(), directed + 1, "the Director's own approval still runs a call with no figure in its input")
+    console.log(`quote-ops: on ${gated.length} ops that ask first, a confirm runs only at the price it names`)
+  }
+
   // ── 2. the desktop is the one place a video is quoted, and the submission carries the ceiling ──
   {
     const made = { success: true, background: true, generationId: 'gen-1' }
@@ -337,7 +393,7 @@ try {
 
     // MiniMax H3: a character named in the prompt brings reference pictures only the desktop can count.
     quote = { costKey: 'minimax-h3-768p-5s-ref2', credits: 44 }
-    const h3 = await generateVideo.run({ projectId, model: 'minimax-h3', prompt: '@Maya walks in.', aspectRatio: '16:9', duration: 5, confirm: true, background: true }, ctx)
+    const h3 = await generateVideo.run({ projectId, model: 'minimax-h3', prompt: '@Maya walks in.', aspectRatio: '16:9', duration: 5, confirm: true, approvedCredits: 44, background: true }, ctx)
     assert.deepEqual([h3.data.variant, h3.data.cost_credits], ['minimax-h3-768p-5s-ref2', 44], 'H3 bills the key the desktop composed, mentions included')
     assert.equal(d.sent('POST /agent/generation/video').at(-1).maxCredits, 44)
 
@@ -355,7 +411,7 @@ try {
     }
     // Batch: the quote and the send carry the flag, and no call waits 24 hours.
     quote = { costKey: videoCostKey({ model: 'magi-2', duration: 5, batch: true }), credits: 13 }
-    const runBatch = () => generateVideo.run({ ...magi, aspectRatio: '16:9', prompt: 'A runner.', batch: true, confirm: true }, ctxFor(d, cloud({ [quote.costKey]: 13 })))
+    const runBatch = () => generateVideo.run({ ...magi, aspectRatio: '16:9', prompt: 'A runner.', batch: true, confirm: true, approvedCredits: 13 }, ctxFor(d, cloud({ [quote.costKey]: 13 })))
     if (MODEL_CAPABILITIES['magi-2'].batchPaused) {
       const before = d.requests.length
       await assert.rejects(runBatch(), /temporarily paused/i)
@@ -375,7 +431,7 @@ try {
     const older = await desktop({ ...assetRoutes, 'POST /agent/generation/video': () => made }, { without: ['video-quote', 'quote-post'] })
     const asked = await generateVideo.run({ ...call, confirm: true, background: true }, ctxFor(older))
     assert.deepEqual(asked.data.missing, ['videoReferenceSecondsEach'], 'an older desktop cannot measure for the quote, so the lengths are asked for')
-    const legacy = await generateVideo.run({ ...call, videoReferenceSecondsEach: [14.6], confirm: true, background: true }, ctxFor(older))
+    const legacy = await generateVideo.run({ ...call, videoReferenceSecondsEach: [14.6], confirm: true, approvedCredits: 63, background: true }, ctxFor(older))
     assert.equal(legacy.data.variant, videoCostKey({ model: 'seedance-2.5', duration: 5, videoResolution: '720p', videoReferenceSecondsEach: [14.6] }))
     assert.equal('maxCredits' in older.sent('POST /agent/generation/video').at(-1), false)
     console.log('quote-ops: slates_generate_video bills the key the desktop quotes, sends it back as maxCredits, and a dearer call after the yes runs nothing')
@@ -398,7 +454,7 @@ try {
     const preflight = await editImage.run({ ...call }, ctx)
     assert.deepEqual([preflight.data.variant, preflight.data.estimated_credits], [square, 90], 'a square picture edited with no ratio named is confirmed at the square key')
     assert.match(preflight.data.message, /at 1:1, the ratio nearest the picture's shape/)
-    const ran = await editImage.run({ ...call, confirm: true, background: true }, ctx)
+    const ran = await editImage.run({ ...call, confirm: true, approvedCredits: 90, background: true }, ctx)
     assert.equal(d.sent('POST /agent/generation/edit-image').at(-1).aspectRatio, '1:1', 'and runs at the ratio that was priced')
     assert.equal(ran.data.cost_credits, 90)
     assert.equal(editImage.input.safeParse({ ...call, aspectRatio: '7:5' }).success, false, 'a ratio no image model takes is refused by the schema')
@@ -414,7 +470,7 @@ try {
       'POST /agent/generation/image': () => ({ success: false, error: 'content policy', assets: [{ id: id(20), code: 'IMG-C1', type: 'image' }, { id: id(21), code: 'IMG-C2', type: 'image' }] }),
       'GET /agent/assets/image': () => ({ data: 'AAAA', mimeType: 'image/png', bytes: 3 }),
     })
-    const partial = await generateImage.run({ projectId, model: 'nano-banana-3', prompt: 'A lighthouse at dusk.', aspectRatio: '16:9', count: 4, confirm: true }, ctxFor(d, cloud({}, 4)))
+    const partial = await generateImage.run({ projectId, model: 'nano-banana-3', prompt: 'A lighthouse at dusk.', aspectRatio: '16:9', count: 4, confirm: true, approvedCredits: 16 }, ctxFor(d, cloud({}, 4)))
     assert.deepEqual([partial.data.partial, partial.data.cost_credits, partial.data.quoted_credits], [true, 8, 16], 'two of four saved cost two images, not the four quoted')
     assert.match(partial.text, /2 of 4 image\(s\) saved .* for 8 credits, not the 16 credits quoted/)
     console.log('quote-ops: a partial image batch reports the saved images\' cost')
@@ -540,17 +596,17 @@ try {
     const nb3 = { projectId, assetId: 'IMG-A1', engine: 'nano-banana-3', resolution: '8k' }
     const upscaleQuote = (await upscaleImage.run(nb3, ctx)).data
     assert.deepEqual([upscaleQuote.variant, upscaleQuote.approvedCredits], ['nano-banana-3-upsample-8k', 24])
-    await upscaleImage.run({ ...nb3, confirm: true, requestId: upscaleQuote.requestId }, ctx)
+    await upscaleImage.run({ ...nb3, confirm: true, approvedCredits: 24, requestId: upscaleQuote.requestId }, ctx)
     assert.deepEqual(d.sent(upscaleRoute).at(-1), { projectId, assetId: id(1), requestId: upscaleQuote.requestId, engine: 'nano-banana-3', resolution: '8k', maxCredits: 24 })
     d.requests.length = 0
     const video = { projectId, prompt: 'Show the lighthouse from this video.', aspectRatio: '16:9', resolution: '4k', count: 2 }
     const videoQuote = (await generateImage.run({ ...video, videoReferenceAssetId: 'VID-V1' }, ctx)).data
     assert.deepEqual([videoQuote.variant, videoQuote.estimated_credits], ['nano-banana-3-v2i-4k', 48])
-    await generateImage.run({ ...video, videoReferenceAssetId: 'VID-V1', confirm: true }, ctx)
+    await generateImage.run({ ...video, videoReferenceAssetId: 'VID-V1', confirm: true, approvedCredits: 48 }, ctx)
     assert.deepEqual(d.sent(imageRoute).map(send => [send.model, send.count, send.maxCredits, send.videoReferenceAssetId]),
       [['nano-banana-3', 2, 48, id(2)]])
     await assert.rejects(generateImage.run({ ...video, model: 'flux-3', videoReferenceAssetId: 'VID-V1' }, ctx), /requires Nano Banana 3/)
-    await editImage.run({ projectId, sourceAssetId: id(1), maskImageAssetId: 'IMG-B0', prompt: 'Make it blue.', confirm: true }, ctx)
+    await editImage.run({ projectId, sourceAssetId: id(1), maskImageAssetId: 'IMG-B0', prompt: 'Make it blue.', confirm: true, approvedCredits: 24 }, ctx)
     assert.equal(d.sent(editRoute).at(-1).maskImageAssetId, id(100))
     await generateAntigravityImage.run({ projectId, prompt: 'A lighthouse.', referenceAssetIds: ['IMG-A1'], requestId: id(9) }, ctx)
     assert.deepEqual(d.sent(antigravityRoute).at(-1).referenceAssetIds, [id(1)])

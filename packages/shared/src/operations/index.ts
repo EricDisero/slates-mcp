@@ -364,6 +364,15 @@ function approvedSpend(ctx: OperationContext, input: { approvedCredits?: number 
   return { approvedCredits: ctx.spend.approvedCredits, quoteFingerprint: ctx.spend.quoteFingerprint }
 }
 
+/**
+ * True when a call may spend what its gate just priced. A model's `confirm` relays an OK of a price, so it counts only
+ * with that price beside it (`approvedCredits`, which every quote names): alone it is a yes to nobody knows what, and
+ * the op quotes again. A host that decides for the user (`ctx.spend`) has its own ceiling.
+ */
+function confirmed(ctx: OperationContext, input: { confirm?: boolean; approvedCredits?: number }): boolean {
+  return !!input.confirm && (!!ctx.spend || input.approvedCredits != null)
+}
+
 /** The fields a held send carries: the ceiling, and the quote it was approved for when there is one. */
 const heldBody = (maxCredits: number, quoteFingerprint: string | undefined) => ({ maxCredits, ...(quoteFingerprint ? { quoteFingerprint } : {}) })
 
@@ -427,13 +436,17 @@ const ASSET_UUID_ONLY = 'Asset UUID, not a badge code: pass the code to slates_l
 //
 // `alsoWhen` names a second trigger, only on an op whose run gates on it.
 const confirmGateSentence = (alsoWhen?: string) =>
-  `Show the user the estimate and wait for their OK before any generation, however small. Cost above ${CONFIRM_CREDITS} credits${alsoWhen ? `, or ${alsoWhen},` : ''} also returns requires_confirm — pass confirm=true only to relay that OK.`
+  `Show the user the estimate and wait for their OK before any generation, however small. Cost above ${CONFIRM_CREDITS} credits${alsoWhen ? `, or ${alsoWhen},` : ''} also returns requires_confirm — pass confirm=true and the approvedCredits it names only to relay that OK.`
 const CONFIRM_GATE_SENTENCE = confirmGateSentence()
 const STYLE_DESCRIBE = (omitted: string) => `Art style. ${omitted} Canonical styles: ${STYLE_LIBRARY.filter((s) => s.id !== DEFAULT_STYLE_ID).map((s) => s.id).join(', ')}. Or pass any free-text instruction, e.g. 'turn this into a real person'.`
 /** The character, location and look ops read and write Library items (slate routes-library.ts); new work uses the Library op named. */
 const LIBRARY_TWIN = (op: string, does: string) => ` These are Library items: ${op} ${does}.`
 /** The confirm param, one wording: it relays the user's OK of a quoted spend. */
 const CONFIRM_PARAM = `Set true only to relay the user's explicit OK of this exact spend.`
+/** The approvedCredits param, one wording. `confirmed` asks for it, and every op that quotes takes it. */
+const approvedCreditsField = z.number().int().positive().optional().describe(
+  'With confirm=true: the approvedCredits the quote named, once the user approved it. Without it nothing runs and the quote comes back; a higher price runs nothing and is named.'
+)
 
 // Paths an op passes to the desktop, which reads or writes them with the user's rights. Any spelling of a
 // network path is refused, `/\server\share` included, because Windows reads it as `\\server\share`:
@@ -4216,6 +4229,7 @@ export const generateCharacterIdentity: Operation<{
   userNotes?: string
   model?: 'nano-banana-3' | 'gpt-image-2-6-flare' | 'gpt-image-2-6-sunburst' | 'seedream-5-5'
   confirm?: boolean
+  approvedCredits?: number
 }> = {
   id: 'slates_generate_character_identity',
   billable: true,
@@ -4232,6 +4246,7 @@ export const generateCharacterIdentity: Operation<{
       .optional()
       .describe(`Image model for the sheet. Omit for the sheet tool's seat (${toolModelFor('character-sheet')}), which is what the app's own button uses. A real person's sheet goes on nano-banana-3; otherwise pass another only to compare seats side by side.`),
     confirm: z.boolean().optional().describe(CONFIRM_PARAM),
+    approvedCredits: approvedCreditsField,
   }),
   async run(input, ctx) {
     // 🚨 THE ROSTER GATE, WHICH THIS OP NEVER HAD. Its `model` enum offers
@@ -4270,6 +4285,7 @@ export const generateEnvironmentPlate: Operation<{
   baseAssetId?: string
   userNotes?: string
   confirm?: boolean
+  approvedCredits?: number
 }> = {
   id: 'slates_generate_environment_plate',
   billable: true,
@@ -4286,6 +4302,7 @@ export const generateEnvironmentPlate: Operation<{
       .describe('Optional base image to establish from (e.g. a rough location shot).'),
     userNotes: z.string().optional(),
     confirm: z.boolean().optional().describe(CONFIRM_PARAM),
+    approvedCredits: approvedCreditsField,
   }),
   async run(input, ctx) {
     requireGuideRead(ctx, toolModelFor('environment-plate'))
@@ -4553,11 +4570,10 @@ async function characterSheetInputCount(
  */
 async function sheetConfirmGate(
   ctx: OperationContext,
-  input: { baseAssetId?: string; confirm?: boolean },
+  input: { baseAssetId?: string; confirm?: boolean; approvedCredits?: number },
   { model, note }: { model: ImageModelId; note: string },
   inputImageCount: () => Promise<number>
 ): Promise<OperationResult | null> {
-  if (input.confirm) return null
   const inputImages = billsEachInputImage(model) ? await inputImageCount() : 0
   const costKey = imageCostKey(model, defaultImageResolutionFor(model), SHEET_TOOL_GPT_QUALITY, SHEET_TOOL_ASPECT_RATIO, inputImages)
   const cloud = ctx.cloud()
@@ -4566,7 +4582,10 @@ async function sheetConfirmGate(
     (await cloud.get<ModelRegistryResponse>(`/api/agent/models?costKey=${encodeURIComponent(costKey)}`)).models[0]
   if (!entry) throw new Error(`Model not in registry: ${costKey}`)
   const credits = creditCost(entry)
-  if (credits <= CONFIRM_CREDITS && !input.baseAssetId) return null
+  const list = listCredits(entry)
+  const requested = requestedCredits(ctx, input)
+  if (requested != null && list > requested) return toolPriceChanged(`${model} sheet`, requested, { credits: list, costKey })
+  if (confirmed(ctx, input) || (credits <= CONFIRM_CREDITS && !input.baseAssetId)) return null
   const previews = input.baseAssetId ? await previewAssets(ctx, [{ id: input.baseAssetId, type: 'image', role: 'base image' }]) : []
   return {
     text:
@@ -4574,7 +4593,7 @@ async function sheetConfirmGate(
       (previews.length ? ` Base image attached above: ${previews[0].ref}.` : '') +
       (inputImages > 1 ? ` The price counts ${inputImages} input images: this item's own pictures are sent with the base image.` : '') +
       (note ? ` ${note}` : '') +
-      ` Re-call with confirm=true once the user has OK'd this spend.`,
+      ` Re-call with confirm=true, approvedCredits=${list} once the user has OK'd this spend.`,
     images: previews.flatMap((p) => p.images),
     data: {
       requires_confirm: true,
@@ -4582,6 +4601,7 @@ async function sheetConfirmGate(
       variant: costKey,
       estimated_cents: credits,
       estimated_credits: credits,
+      approvedCredits: list,
       references: previews.map((p) => ({ role: p.role, ref: p.ref, asset_id: p.meta.asset_id, code: p.meta.code, label: p.meta.label, type: p.meta.type })),
     },
   }
@@ -5342,7 +5362,7 @@ export const generateImage: Operation<{
     // slates_generate_video) whenever reference assets are involved
     // regardless of cost — the LLM must see what it's referencing before
     // committing spend.
-    if ((totalCents > CONFIRM_CREDITS || referenceAssetIds.length > 0 || videoReferenceAssetId || ceiling.raised) && !input.confirm) {
+    if ((totalCents > CONFIRM_CREDITS || referenceAssetIds.length > 0 || videoReferenceAssetId || ceiling.raised) && !confirmed(ctx, input)) {
       if (referenceAssetIds.length === 0 && !videoReferenceAssetId) {
         return ok({
           requires_confirm: true,
@@ -5354,7 +5374,7 @@ export const generateImage: Operation<{
           ...(promptWarning ? { prompt_warning: promptWarning } : {}),
           message:
             (promptWarning ? `${promptWarning}\n\n` : '') +
-            `Cost: ${fmtCredits(totalCents)}. ${ceiling.sentence}Re-call with confirm=true to proceed, or pick a smaller resolution / count.${pressText}`,
+            `Cost: ${fmtCredits(totalCents)}. ${ceiling.sentence}Re-call with confirm=true, approvedCredits=${ceiling.credits} to proceed, or pick a smaller resolution / count.${pressText}`,
         })
       }
       const previews = await previewAssets(
@@ -5373,7 +5393,7 @@ export const generateImage: Operation<{
           `Review them against your prompt — every reference's role must be labeled in the prompt text. ` +
           `If the references suggest a different composition / style than the current prompt captures, REVISE the prompt before confirming. ` +
           `When you talk to the user about this gen, refer to each reference by its code (e.g. "${previews[0]?.ref ?? 'IMG-A?'}") — they'll see the matching badge in the Slates gallery.` +
-          `\n\n${ceiling.sentence}When ready, re-call slates_generate_image with confirm=true and the (possibly revised) prompt.${pressText}` +
+          `\n\n${ceiling.sentence}When ready, re-call slates_generate_image with confirm=true, approvedCredits=${ceiling.credits} and the (possibly revised) prompt.${pressText}` +
           (promptWarning ? `\n\n${promptWarning}` : ''),
         images: previews.flatMap((p) => p.images),
         data: {
@@ -5396,6 +5416,11 @@ export const generateImage: Operation<{
       }
     }
 
+    const requested = requestedCredits(ctx, input)
+    if (requested != null && listQuote > requested) {
+      return toolPriceChanged(`${imageModel} image`, requested, { credits: listQuote, costKey }, pressId)
+    }
+
     // Two paths:
     //   1. projectId given → route through the desktop's normal generation
     //      pipeline. Eric sees the progress card light up, the asset save
@@ -5407,9 +5432,6 @@ export const generateImage: Operation<{
     if (input.projectId) {
       const desktop = ctx.desktop()
       const approved = approvedSpend(ctx, input)
-      if (holdQuote && approved.approvedCredits != null && listQuote > approved.approvedCredits) {
-        return toolPriceChanged(`${imageModel} image`, approved.approvedCredits, { credits: listQuote, costKey })
-      }
       const result = await desktop.post<{
         success: boolean
         background?: boolean
@@ -5739,6 +5761,7 @@ export const editImage: Operation<{
   backgroundMode?: GptBackgroundId
   aspectRatio?: string
   confirm?: boolean
+  approvedCredits?: number
   background?: boolean
 }> = {
   id: 'slates_edit_image',
@@ -5758,6 +5781,7 @@ export const editImage: Operation<{
     backgroundMode: z.enum(GPT_BACKGROUNDS).optional().describe('Nano Banana 3, GPT Image, Seedream 5.5. transparent = PNG with alpha.'),
     aspectRatio: zEnum(IMAGE_ASPECT_RATIOS).optional().describe("Omit to keep the source picture's shape: the edit runs at the nearest ratio the model takes, and the reply names it. Each model's ratios: slates_generate_image's aspectRatio. A price dimension on GPT Image."),
     confirm: z.boolean().optional().describe(CONFIRM_PARAM),
+    approvedCredits: approvedCreditsField,
     background: z.boolean().optional().describe(BACKGROUND_DESCRIBE),
   }),
   async run(input, ctx) {
@@ -5832,19 +5856,23 @@ export const editImage: Operation<{
       (await cloud.get<ModelRegistryResponse>(`/api/agent/models?costKey=${encodeURIComponent(costKey)}`)).models[0]
     if (!entry) throw new Error(`Model not in registry: ${costKey}`)
     const totalCents = creditCost(entry)
+    const listQuote = listCredits(entry)
+    const requested = requestedCredits(ctx, input)
+    if (requested != null && listQuote > requested) return toolPriceChanged(`${editModel} edit`, requested, { credits: listQuote, costKey })
 
-    if (totalCents > CONFIRM_CREDITS && !input.confirm) {
+    if (totalCents > CONFIRM_CREDITS && !confirmed(ctx, input)) {
       const sourceRef = await lookupAssetRef(desktop, input.sourceAssetId)
       return ok({
         requires_confirm: true,
         variant: costKey,
         estimated_cents: totalCents,
         estimated_credits: totalCents,
+        approvedCredits: listQuote,
         source_ref: sourceRef,
         message:
           `Cost: ${fmtCredits(totalCents)} to edit ${sourceRef} with ${editModel} (${costKey})` +
           (aspectRatio && !input.aspectRatio ? `, at ${aspectRatio}, the ratio nearest the picture's shape. ` : '. ') +
-          `Re-call with confirm=true after the user explicitly OKs the spend. ` +
+          `Re-call with confirm=true, approvedCredits=${listQuote} after the user explicitly OKs the spend. ` +
           `When discussing with the user, refer to the source by its code (matches the gallery badge).`,
       })
     }
@@ -5961,6 +5989,7 @@ export const extractGridCells: Operation<{
   prompt?: string
   referenceAssetIds?: string[]
   confirm?: boolean
+  approvedCredits?: number
   background?: boolean
 }> = {
   id: 'slates_extract_grid_cells',
@@ -5981,6 +6010,7 @@ export const extractGridCells: Operation<{
     prompt: z.string().max(2500).optional().describe('Words for every cell (what the shot is). On the default seat @name and #look attach their pictures; the crop is image 1.'),
     referenceAssetIds: z.array(z.string()).max(13).optional().describe('Pictures added beside the crop (default seat only), UUIDs or badge codes.'),
     confirm: z.boolean().optional().describe(CONFIRM_PARAM),
+    approvedCredits: approvedCreditsField,
     background: z.boolean().optional().describe(BACKGROUND_DESCRIBE),
   }),
   async run(input, ctx) {
@@ -6008,11 +6038,14 @@ export const extractGridCells: Operation<{
     // refuses what the viewer would (not a grid, a cell the grid lacks, a seat it does not offer) before any spend.
     const quote = await desktop.quote<ExtractQuote>('/agent/generation/extract-quote', 'request', request)
     const gridName = grid.code ?? grid.id
-    if (quote.credits > CONFIRM_CREDITS && !input.confirm) {
+    const requested = requestedCredits(ctx, input)
+    if (requested != null && quote.credits > requested) return toolPriceChanged('extraction', requested, { credits: quote.credits })
+    if (quote.credits > CONFIRM_CREDITS && !confirmed(ctx, input)) {
       return ok({
         requires_confirm: true,
         estimated_credits: quote.credits,
         estimated_cents: quote.credits,
+        approvedCredits: quote.credits,
         cells: quote.cells,
         model: quote.model,
         resolution: quote.resolution,
@@ -6023,7 +6056,7 @@ export const extractGridCells: Operation<{
         message:
           `Cost: ${fmtCredits(quote.credits)} to extract ${quote.cells.length} cell${quote.cells.length === 1 ? '' : 's'} (${quote.cells.join(', ')}) of ${gridName} with ${quote.modelLabel} at ${quote.resolution}, ${fmtCredits(quote.creditsPerCell)} each. ` +
           (quote.notes.length ? `${quote.notes.join('. ')}. ` : '') +
-          `Re-call with confirm=true after the user explicitly OKs the spend. When discussing with the user, refer to the grid by its code (matches the gallery badge).`,
+          `Re-call with confirm=true, approvedCredits=${quote.credits} after the user explicitly OKs the spend. When discussing with the user, refer to the grid by its code (matches the gallery badge).`,
       })
     }
     approvedSpend(ctx)
@@ -6854,7 +6887,7 @@ export const generateVideo: Operation<{
     background: z.boolean().optional().describe(BACKGROUND_DESCRIBE),
     confirm: z.boolean().optional().describe(CONFIRM_PARAM),
     confirmAdvisory: z.boolean().optional().describe('With confirm=true: pass true ONLY after informing the user of a pre-flight quality advisory and getting their explicit OK to proceed as requested.'),
-    approvedCredits: z.number().int().positive().optional().describe('With confirm=true: the credits the pre-flight named and the user approved. A call that now prices higher runs nothing and answers with the new price.'),
+    approvedCredits: approvedCreditsField,
     folderId: folderIdField,
   }),
   async run(input, ctx) {
@@ -7418,7 +7451,7 @@ export const generateVideo: Operation<{
     if (approvedCredits != null && quotedCredits > approvedCredits) {
       return ok(videoPriceChanged(input.model, costKey, quotedCredits, approvedCredits, { debit: totalCents }))
     }
-    if (intentHits.length > 0 && !input.confirm) {
+    if (intentHits.length > 0 && !confirmed(ctx, input)) {
       return ok({
         requires_clarification: true,
         confirm_sends_as_written: true,
@@ -7616,7 +7649,7 @@ export const generateVideo: Operation<{
     const hasReferences = referenceRefs.length > 0
     const quoteWarnings = quote?.warnings
 
-    if ((totalCents > CONFIRM_CREDITS || hasReferences || quoteWarnings?.length) && !input.confirm) {
+    if ((totalCents > CONFIRM_CREDITS || hasReferences || quoteWarnings?.length) && !confirmed(ctx, input)) {
       const previews = hasReferences ? await previewAssets(ctx, referenceRefs) : []
       const refLines = previews.map((p) => `  - ${p.role}: ${p.ref}`).join('\n')
       const refSummary = hasReferences
@@ -7863,6 +7896,7 @@ export const generateAudio: Operation<{
   imageReferenceAssetId?: string
   background?: boolean
   confirm?: boolean
+  approvedCredits?: number
   folderId?: string | null
 }> = {
   id: 'slates_generate_audio',
@@ -7939,6 +7973,7 @@ export const generateAudio: Operation<{
       .describe('seed-audio-1.5 only — ONE image asset to score what is in frame. MUTUALLY EXCLUSIVE with audioReferenceAssetIds.'),
     background: z.boolean().optional().describe(BACKGROUND_DESCRIBE),
     confirm: z.boolean().optional().describe(CONFIRM_PARAM),
+    approvedCredits: approvedCreditsField,
     folderId: folderIdField,
   }),
   run: async (input, ctx) => {
@@ -8105,13 +8140,18 @@ export const generateAudio: Operation<{
     }
     const totalCents = creditCost(entry)
 
-    if (!input.confirm && totalCents > CONFIRM_CREDITS) {
+    const listQuote = listCredits(entry)
+    const requested = requestedCredits(ctx, input)
+    if (requested != null && listQuote > requested) return toolPriceChanged(`${input.model} audio`, requested, { credits: listQuote, costKey })
+
+    if (totalCents > CONFIRM_CREDITS && !confirmed(ctx, input)) {
       return ok({
         requires_confirm: true,
         model: input.model,
         variant: costKey,
         cost_credits: totalCents,
         cost_display: fmtCredits(totalCents),
+        approvedCredits: listQuote,
         message:
           `${input.model} audio will cost ${fmtCredits(totalCents)}. ` +
           (input.model === 'seed-audio-1.5'
@@ -8119,7 +8159,7 @@ export const generateAudio: Operation<{
             : cloneMode === 'activate'
               ? 'This includes the one-time voice clone setup charge for this clip (future takes with the same clip bill speech only). '
               : '') +
-          'Confirm with the user, then call again with confirm: true.',
+          `Confirm with the user, then call again with confirm=true, approvedCredits=${listQuote}.`,
       })
     }
 
@@ -8130,7 +8170,7 @@ export const generateAudio: Operation<{
       await desktop.requireCapability('background-generation', 'background generation')
     }
 
-    const approved = approvedSpend(ctx)
+    const approved = approvedSpend(ctx, input)
     const maxCredits =
       approved.approvedCredits !== undefined ? Math.min(totalCents, approved.approvedCredits) : totalCents
     const result = await desktop.post<{
@@ -8301,7 +8341,7 @@ export const editVideo: Operation<{
     seedanceFace: z.boolean().optional().describe(`seedance-2.5-edit ONLY: set true when a CHARACTER FACE is visible in the clip. Without it a face is blocked outright; with it the edit is priced higher: quote it with slates_estimate_generation_cost by its cost key as model (${seedanceEditCostKey({ duration: SEEDANCE_25_EDIT_MIN_SECONDS, videoResolution: defaultVideoResolutionFor('seedance-2.5-edit') as VideoResolution, seedanceFace: true })} for ${SEEDANCE_25_EDIT_MIN_SECONDS}s at ${defaultVideoResolutionFor('seedance-2.5-edit')}). A face edit submitted without this flag is rejected, not silently downgraded.`),
     background: z.boolean().optional().describe(BACKGROUND_DESCRIBE),
     confirm: z.boolean().optional().describe(CONFIRM_PARAM),
-    approvedCredits: z.number().int().positive().optional().describe('With confirm=true: the approvedCredits a reply named, once the user has approved it. An edit that measures above it runs nothing.'),
+    approvedCredits: approvedCreditsField,
     folderId: folderIdField,
   }),
   async run(input, ctx) {
@@ -8435,7 +8475,7 @@ export const editVideo: Operation<{
 
     // Confirm gate — look-first: preview the source clip + refs so the LLM
     // sees what it's editing before committing spend (mirrors generateVideo).
-    if ((totalCents > CONFIRM_CREDITS || refInputs.length > 1) && !input.confirm) {
+    if ((totalCents > CONFIRM_CREDITS || refInputs.length > 1) && !confirmed(ctx, input)) {
       const previews = await previewAssets(ctx, [
         { id: sourceId, type: 'video' as const, role: 'source clip' },
         ...characterAssetIds.map((id) => ({ id, type: 'image' as const, role: 'subject element' })),
@@ -9314,7 +9354,7 @@ const studioImageInput = z.object({
   aspectRatio: zEnum(NB3_STUDIO_ASPECT_RATIOS).optional(),
   folderId: folderIdField,
   requestId: z.string().uuid().optional().describe('Optional stable UUID; reuse on retry so one run never pays twice.'),
-  approvedCredits: z.number().int().positive().optional(),
+  approvedCredits: approvedCreditsField,
   confirm: z.boolean().optional().describe(CONFIRM_PARAM),
 }).strict()
 
@@ -9369,7 +9409,7 @@ export const imageStudio: Operation<z.infer<typeof studioImageInput>> = {
     const echo = describeResolvedRefs(refInputs, refs)
     const price = await studioImagePrice(ctx, costKey)
     const requestId = input.requestId ?? randomUUID()
-    if (price.credits > CONFIRM_CREDITS && !input.confirm) {
+    if (price.credits > CONFIRM_CREDITS && !confirmed(ctx, input)) {
       return ok({
         requires_confirm: true, variant: costKey, estimated_credits: price.credits, approvedCredits: price.list, requestId,
         message: `Cost: ${fmtCredits(price.credits)}. ${echo ? echo + ' ' : ''}After approval, re-call with confirm=true, approvedCredits=${price.list} and requestId=${requestId}. Reuse this ID on retry.`,
@@ -9410,7 +9450,7 @@ export const upscaleImage: Operation<{
     factor: z.union([z.literal(2), z.literal(4)]).optional(),
     engine: z.enum(['topaz', 'nano-banana-3']).optional(),
     resolution: z.enum(NB3_UPSAMPLE_RESOLUTIONS).optional(),
-    approvedCredits: z.number().int().positive().optional(),
+    approvedCredits: approvedCreditsField,
     confirm: z.boolean().optional().describe(CONFIRM_PARAM),
     requestId: z.string().uuid().optional().describe('A new UUID per intended upscale; the same one on a retry. Absent: one is made for this call.'),
   }).strict(),
@@ -9440,7 +9480,7 @@ export const upscaleImage: Operation<{
     // confirmed call and any retry of it then carry one id, so a retry after a
     // dropped connection waits on the same run instead of paying again.
     const requestId = input.requestId ?? randomUUID()
-    if (credits > CONFIRM_CREDITS && !input.confirm) {
+    if (credits > CONFIRM_CREDITS && !confirmed(ctx, input)) {
       return ok({
         requires_confirm: true, estimated_credits: credits, estimated_cents: credits, approvedCredits: list, requestId,
         ...(quote ? { factor: quote.factor, width: quote.width, height: quote.height, outWidth: quote.outWidth, outHeight: quote.outHeight } : { resolution, variant: costKey }),

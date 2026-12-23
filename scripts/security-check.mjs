@@ -277,7 +277,11 @@ for (const [id, input, route] of sheets) {
   const seat = toolModelFor(id.includes('character') ? 'character-sheet' : 'environment-plate')
   assert.deepEqual(asked.quoted, [operations.imageCostKey(seat, defaultImageResolutionFor(seat), SHEET_TOOL_GPT_QUALITY, SHEET_TOOL_ASPECT_RATIO, 1)], `${id} quotes what the desktop bills`)
   const confirmed = fakeHost(10)
-  await op(id).run({ ...input, confirm: true }, confirmed.ctx)
+  const alone = await op(id).run({ ...input, confirm: true }, confirmed.ctx)
+  assert.deepEqual([alone.data.requires_confirm, alone.data.approvedCredits, confirmed.posted.length], [true, 10, 0], `${id} quotes again when a confirm names no price`)
+  const dearer = await op(id).run({ ...input, confirm: true, approvedCredits: 9 }, confirmed.ctx)
+  assert.deepEqual([dearer.data.quote_exceeded, dearer.data.approvedCredits, confirmed.posted.length], [true, 10, 0], `${id} runs nothing above the approved price`)
+  await op(id).run({ ...input, confirm: true, approvedCredits: 10 }, confirmed.ctx)
   assert.deepEqual(confirmed.posted, [route], `${id} runs on confirm`)
   assert.ok(op(id).input.safeParse({ ...input, confirm: true }).data.confirm, `${id} keeps confirm through its schema`)
   assert.doesNotMatch(op(id).description, /no confirm gate/, `${id} no longer says it has no gate`)
@@ -307,7 +311,7 @@ for (const [id, input, route] of sheets) {
     assert.match(quote.text, /Update Slates/)
   }
   const named = fakeHost(10, [], older)
-  await assert.rejects(op(id).run({ ...input, model: 'seedream-5-5', confirm: true }, named.ctx), /lacks sheet-tool-seedream/)
+  await assert.rejects(op(id).run({ ...input, model: 'seedream-5-5', confirm: true, approvedCredits: 10 }, named.ctx), /lacks sheet-tool-seedream/)
   assert.deepEqual(named.posted, [], `${route} is never reached`)
 }
 {
