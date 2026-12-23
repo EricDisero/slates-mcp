@@ -2898,7 +2898,7 @@ export const estimateGenerationCost: Operation<{
           duration,
         })
         if (capErr) return ok(capErr)
-        const refErr = referenceSecondsRefusal(resolved.model, referenceVideoClips(input))
+        const refErr = referenceSecondsRefusal(resolved.model, referenceVideoClips(input), seedanceFaceRoute(input))
         if (refErr) return ok(refErr)
         key = videoCostKey({
           model: resolved.model,
@@ -6145,8 +6145,8 @@ function seedanceFaceRoute(input: { seedanceFace?: boolean; seedanceRealFace?: b
 /** The reference-seconds gate, on every model: `checkReferenceSeconds` is the
  *  verdict the desktop, its handlers and the server's key derivation reach for
  *  the same clips, so a set quoted here is never refused after confirm. */
-function referenceSecondsRefusal(model: string, clips: readonly number[]): { requires_clarification: true; missing: string[]; message: string } | null {
-  const error = checkReferenceSeconds(model, 'video', clips).error
+function referenceSecondsRefusal(model: string, clips: readonly number[], face: boolean | 'real'): { requires_clarification: true; missing: string[]; message: string } | null {
+  const error = checkReferenceSeconds(model, 'video', clips, { face }).error
   return error
     ? { requires_clarification: true, missing: [], message: error.replace(/Trim (it|a clip) first\./, 'Trim $1 first with slates_trim_video.') }
     : null
@@ -7061,7 +7061,7 @@ export const generateVideo: Operation<{
       videoReferenceSecondsEach: input.videoReferenceSecondsEach,
       videoReferenceSeconds: input.videoReferenceAssetId ? input.videoReferenceSeconds : undefined,
     })
-    const refSecondsErr = referenceSecondsRefusal(input.model, referenceClips)
+    const refSecondsErr = referenceSecondsRefusal(input.model, referenceClips, seedanceFaceRoute(input))
     if (refSecondsErr) return ok(refSecondsErr)
     // Frames beside reference video or audio, every model: the verdict the desktop's composer reaches.
     const framesErr = checkFramesWithReferenceMedia(input.model, {

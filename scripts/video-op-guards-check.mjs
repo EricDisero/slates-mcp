@@ -259,7 +259,7 @@ for (const model of VIDEO_MODELS) {
   }
   for (const clips of sets) {
     clipCells++
-    const verdict = checkReferenceSeconds(model, 'video', clips)
+    const verdict = checkReferenceSeconds(model, 'video', clips, { face: false })
     const refusal = await clipRefusal(model, clips)
     assert.equal(refusal === null, verdict.error === null, `${model} [${clips.join(', ')}]s: the op ${refusal ? `refuses (${refusal})` : 'accepts'} and checkReferenceSeconds ${verdict.error ? `refuses (${verdict.error})` : 'accepts'}`)
     const clipsFit = clips.every((sec) => !clip || (sec >= clip.min && sec <= clip.max))
@@ -785,6 +785,21 @@ await assert.rejects(seedSpeech('a'.repeat(9999) + '漢'), /10000.*characters/, 
     }), ctx)
     assert.equal(textOnly.data?.advisory?.kind, 'missing-subject-assets', '"Mara under #c8ff00 light" still gets the missing-subject advisory')
     assert.equal(calls.posts.length, 0)
+  }
+
+  // Each provider's own measured seconds: refused in the quote, before anything uploads.
+  {
+    const { ctx } = makeMockCtx()
+    for (const [route, clip, said] of [
+      [{}, 1.96, /at least 2s long, and one is 1\.96s/], [{}, 30.04, /at most 30s of reference video in total, and this has 30\.04s/],
+      [{ seedanceFace: true }, 1.96, /at least 2s long/], [{ seedanceFace: true }, 30.04, /at most 30s/],
+      [{ seedanceRealFace: true, realFaceConsent: true }, 1.79, /at least 1\.8s long/], [{ seedanceRealFace: true, realFaceConsent: true }, 30.3, /at most 30\.2s/],
+    ]) {
+      const reply = await generateVideo.run(generateVideo.input.parse({ model: 'seedance-2.5', projectId, prompt: 'She turns.', aspectRatio: '16:9', duration: 5,
+        videoReferenceAssetIds: ['VID-V9'], videoReferenceSecondsEach: [clip], ...route }), ctx)
+      assert.match(reply.data.message, said, `${JSON.stringify(route)} ${clip}s: ${reply.data.message}`)
+      assert.equal(reply.data.estimated_credits, undefined)
+    }
   }
 
   // A costly Flash take with a real person quotes: the draft hint never prices a size that route does not make.

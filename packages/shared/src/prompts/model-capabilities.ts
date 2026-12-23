@@ -1719,6 +1719,51 @@ export function referenceClipInBounds(model: string, kind: 'video' | 'audio', se
   return !clip || (seconds >= clip.min && seconds <= clip.max + tolerance)
 }
 
+export interface ReferenceSecondsLimits { minSeconds?: number; minTotalSeconds?: number; maxTotalSeconds?: number }
+
+/**
+ * The measured seconds each Seedance provider takes, per clip and in total, with no rounding: 1.96s is under 2s and
+ * 30.04s is over 30s. The app refuses on them before anything uploads, and the server again on what arrived.
+ * Pages: slates-api src/lib/seedance-reference-limits.ts, which holds each provider's other limits.
+ */
+export const SEEDANCE_REFERENCE_SECONDS: Readonly<Record<'byteplus' | 'evolink' | 'fal',
+  Readonly<Record<'2.0' | '2.5', Readonly<Record<'video' | 'audio', ReferenceSecondsLimits>>>>>> = {
+  byteplus: {
+    '2.0': { video: { minSeconds: 2, maxTotalSeconds: 15 }, audio: { minSeconds: 2, maxTotalSeconds: 15 } },
+    '2.5': { video: { minSeconds: 2, maxTotalSeconds: 30 }, audio: { minSeconds: 2, maxTotalSeconds: 30 } },
+  },
+  evolink: {
+    '2.0': { video: { minSeconds: 2, maxTotalSeconds: 15 }, audio: { minSeconds: 2, maxTotalSeconds: 15 } },
+    '2.5': { video: { minSeconds: 2, maxTotalSeconds: 30 }, audio: { minSeconds: 2, maxTotalSeconds: 30 } },
+  },
+  fal: {
+    '2.0': { video: { minTotalSeconds: 2, maxTotalSeconds: 15 }, audio: { maxTotalSeconds: 15 } },
+    '2.5': { video: { minSeconds: 1.8, maxTotalSeconds: 30.2 }, audio: { minSeconds: 1.8, maxTotalSeconds: 30.2 } },
+  },
+}
+
+/** The first of those limits a set of measured clips breaks, in plain words, or null. */
+export function referenceDurationProblem(
+  kind: 'video' | 'audio', clips: readonly number[], limits: ReferenceSecondsLimits, label: string
+): { error: string; code: 'CLIP_TOO_SHORT' | 'CLIP_TOO_LONG' } | null {
+  if (!clips.length) return null
+  const { minSeconds, minTotalSeconds, maxTotalSeconds } = limits
+  const measured = (seconds: number): string => `${Math.round(seconds * 100) / 100}s`
+  const what = kind === 'audio' ? 'audio clip' : 'video'
+  const short = minSeconds === undefined ? undefined : clips.find((seconds) => seconds < minSeconds)
+  if (short !== undefined) {
+    return { error: `Each ${label} reference ${what} must be at least ${minSeconds}s long, and one is ${measured(short)}. Use a longer clip.`, code: 'CLIP_TOO_SHORT' }
+  }
+  const total = clips.reduce((sum, seconds) => sum + seconds, 0)
+  if (maxTotalSeconds !== undefined && total > maxTotalSeconds) {
+    return { error: `${label} takes at most ${maxTotalSeconds}s of reference ${kind} in total, and this has ${measured(total)}. Trim a clip first.`, code: 'CLIP_TOO_LONG' }
+  }
+  if (minTotalSeconds !== undefined && total < minTotalSeconds) {
+    return { error: `${label} needs at least ${minTotalSeconds}s of reference ${kind} in total, and this has ${measured(total)}. Use a longer clip.`, code: 'CLIP_TOO_SHORT' }
+  }
+  return null
+}
+
 export interface ReferenceSecondsVerdict {
   /** Measured seconds, summed. */
   actual: number
@@ -1734,13 +1779,15 @@ export interface ReferenceSecondsVerdict {
  * combined length inside the row's bounds, counted on the row's own basis
  * (`referenceVideoSecondsBasis`). A length of zero or less is a clip nobody has
  * measured yet: it is skipped, unless `measured` says every clip was probed, in
- * which case it is refused. A row with no bounds for the kind accepts.
+ * which case it is refused. A row with no bounds for the kind accepts. With
+ * `face` the route is known, so a Seedance row is held to its provider's own
+ * measured seconds first (`SEEDANCE_REFERENCE_SECONDS`).
  */
 export function checkReferenceSeconds(
   model: string,
   kind: 'video' | 'audio',
   clips: readonly number[],
-  opts: { label?: string; measured?: boolean } = {}
+  opts: { label?: string; measured?: boolean; face?: boolean | 'real' } = {}
 ): ReferenceSecondsVerdict {
   const name = opts.label ?? model
   const known = clips.filter((sec) => Number.isFinite(sec) && sec > 0)
@@ -1751,6 +1798,11 @@ export function checkReferenceSeconds(
   const verdict = (error: string | null): ReferenceSecondsVerdict => ({ actual, billed, error })
   if (opts.measured && known.length < clips.length) {
     return verdict(`A reference ${kind} clip could not be measured. Attach it again.`)
+  }
+  if (opts.face !== undefined && /^seedance-/.test(model) && !model.endsWith('-edit')) {
+    const provider = opts.face === 'real' ? 'fal' : opts.face ? 'evolink' : 'byteplus'
+    const problem = referenceDurationProblem(kind, known, SEEDANCE_REFERENCE_SECONDS[provider][model === 'seedance-2' ? '2.0' : '2.5'][kind], name)
+    if (problem) return verdict(problem.error)
   }
   const { clip, min, max, basis } = referenceSecondsBounds(model, kind)
   if (clip && known.some((sec) => !referenceClipInBounds(model, kind, sec))) {
