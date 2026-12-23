@@ -660,13 +660,13 @@ export const SEEDANCE_26: Readonly<Record<string, {
  * the desktop quote and the agent quote all call it.
  *   - EvoLink (`face` true) bills the longer of input and output.
  *   - BytePlus (`face` false) bills at least two thirds of the output, rounded
- *     up. Its calculator's rows: slates-api docs/seedance-2-6-and-happywan-4k.md.
+ *     up, on 2.5 and 2.6. Its calculator's rows: slates-api docs/seedance-2-6-and-happywan-4k.md.
  *   - fal (`face` 'real') bills the input as given.
  */
 export function seedanceBilledInputSeconds(model: string, face: boolean | 'real' | undefined, input: number, output: number): number {
   if (input <= 0) return 0
   if (face === true && model !== 'seedance-2.5-edit') return Math.max(input, output)
-  if (SEEDANCE_26[model] && !face) return Math.max(input, Math.ceil((output * 2) / 3))
+  if ((SEEDANCE_26[model] || model === 'seedance-2.5') && !face) return Math.max(input, Math.ceil((output * 2) / 3))
   return input
 }
 
