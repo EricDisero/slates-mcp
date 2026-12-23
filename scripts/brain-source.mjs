@@ -44,7 +44,7 @@ export function readAllSkills({ dir = brainDir(), publicDir = PUBLIC_SKILLS_DIR 
 
 /**
  * How the server serves `dir` (a slates-api brain/ folder, or an export of one): its tiers.json, raw and as the bump
- * list, and slates-api's own `lockedNotice` and `TIER_NAMES` from src/lib/brain-notice.ts beside it, so an eval or
+ * list, and slates-api's own `lockedNotice` and `openedBy` from src/lib/brain-notice.ts beside it, so an eval or
  * fixture says what a member's server says.
  */
 export function servedTiers(dir) {
@@ -54,9 +54,9 @@ export function servedTiers(dir) {
     throw new Error(`${dir} is not a slates-api brain/ with its src/ beside it (tiers.json and src/lib/brain-notice.ts)`)
   }
   const raw = readFileSync(tiersPath, 'utf8')
-  const { lockedNotice, TIER_NAMES } = loadTypeScriptModule(noticePath)
+  const { lockedNotice, openedBy } = loadTypeScriptModule(noticePath)
   const bump = new Set(JSON.parse(raw).bump ?? [])
-  return { raw, bump, tierOf: (name) => (bump.has(name) ? 'bump' : 'license'), lockedNotice, TIER_NAMES }
+  return { raw, bump, tierOf: (name) => (bump.has(name) ? 'bump' : 'license'), lockedNotice, openedBy }
 }
 
 /**

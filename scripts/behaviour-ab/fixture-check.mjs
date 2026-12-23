@@ -289,7 +289,7 @@ if (shared.servedBrain) {
   await licenseOnly.close()
   const tiers = servedTiers(brainDir())
   const ok = bundle.tiers.join() === 'license' && bundle.locked.map((x) => x.name).sort().join() === [...tiers.bump].sort().join() &&
-    bundle.locked.every((x) => !Object.hasOwn(bundle.files, x.name) && x.notice.includes(tiers.TIER_NAMES.bump))
+    bundle.locked.every((x) => !Object.hasOwn(bundle.files, x.name) && x.notice.includes(tiers.openedBy({ ...x, tier: 'bump' })))
   if (!ok) failed++
   console.log(`  ${ok ? 'ok' : '!!'}  license-only: ${bundle.locked.length} bump playbooks locked with the server's notice`)
 }
