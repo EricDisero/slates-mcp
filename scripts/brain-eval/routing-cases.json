@@ -368,6 +368,50 @@
       "expect": [
         "slates-whip-pans"
       ]
+    },
+    {
+      "id": "find-winning-ads",
+      "ask": "What ads are working right now for meal kits? Show me some and let's copy the best one.",
+      "expect": [
+        "slates-direct-response-ad"
+      ]
+    },
+    {
+      "id": "track-logo",
+      "ask": "Pin my logo to the side of the moving car so it stays stuck on the door as it drives.",
+      "expect": [
+        "slates-motion",
+        "slates-layered-effects"
+      ]
+    },
+    {
+      "id": "slow-mo-stutter",
+      "ask": "I slowed this clip down to 25 percent and now it stutters. Can you make it smooth?",
+      "expect": [
+        "slates-cuts"
+      ]
+    },
+    {
+      "id": "voice-traffic",
+      "ask": "The traffic is drowning out my voice in this clip. Clean it up.",
+      "expect": [
+        "slates-cuts"
+      ]
+    },
+    {
+      "id": "previs-photoreal",
+      "ask": "Turn my 3D previs into the real thing, photoreal.",
+      "expect": [
+        "slates-restyle-from-blocking",
+        "slates-previs-blocking"
+      ]
+    },
+    {
+      "id": "split-test",
+      "ask": "Set up a proper A/B test between two hooks for my ad.",
+      "expect": [
+        "slates-ad-variants"
+      ]
     }
   ]
 }

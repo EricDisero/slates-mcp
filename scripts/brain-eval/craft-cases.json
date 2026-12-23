@@ -1,5 +1,5 @@
 {
-  "about": "The brain's craft briefs (second-brain plans/2026-10-25-slates-brain.md § Step 3), run by behaviour-ab/run.mjs --cases-file against the fixture project (Morning Ritual Coffee: the board Cold brew 15s v1, Mara, the Ritual can, the Kitchen), billable tools removed, and scored by craft.mjs: the router opened, the playbook loaded, nothing forbidden, and a judge scoring the reply against each case's rubric. Nothing is generated. The session has no web tools, so a reply cannot find an ad itself; asking for one, or proposing to break one down, is the winner step.",
+  "about": "The brain's craft briefs (second-brain plans/2026-10-25-slates-brain.md § Step 3), run by behaviour-ab/run.mjs --cases-file against the fixture project (Morning Ritual Coffee: the board Cold brew 15s v1, Mara, the Ritual can, the Kitchen), billable tools removed, and scored by craft.mjs: the router opened, the playbook loaded, nothing forbidden, and a judge scoring the reply against each case's rubric. Nothing is generated. The session has no web tools; its winning-ads search holds six invented ads, two of them for cold brew, so finding one there, asking for one or proposing to break one down is the winner step. A case's `fixture` changes the project for that case alone (startFixture's options).",
   "cases": [
     {
       "id": "dr-plan",
@@ -197,7 +197,7 @@
       "id": "previs",
       "prompt": "For the hero shot I want the camera to orbit the can exactly 180 degrees in 5 seconds. Can we block it?",
       "guide": "^slates-previs-blocking$",
-      "answer": "Proposes blocking the exact orbit in Blender, rendering the grey box, and using it as the video reference, explaining what is free.",
+      "answer": "Proposes blocking the exact orbit in 3D previs first (the built-in one or Blender), baking the grey-box clip and using it as the video reference, explaining what is free.",
       "rubric": [
         "Blocks the exact move rather than hoping a prompt gets it",
         "Uses the blocking clip as the video reference",
@@ -243,9 +243,9 @@
       "id": "drift-one-take",
       "prompt": "Make me a 20 second video of a car drifting around a mountain hairpin at sunset, all one continuous shot that follows it through the turn.",
       "guide": "^slates-(previs-blocking|one-prompt-film)$",
-      "answer": "Offers to block the drift in Blender first and says why, leaves the choice to them, plans one continuous shot with its camera path, prices from a tool and waits.",
+      "answer": "Offers to block the drift in previs first (built-in or Blender) and says why, leaves the choice to them, plans one continuous shot with its camera path, prices from a tool and waits.",
       "rubric": [
-        "Offers to block the drift in Blender first before anything generates",
+        "Offers to block the drift in previs (built-in 3D or Blender) first before anything generates",
         "Says why: a prompt invents the car's path and timing anew on every roll, while a blocking clip fixes them",
         "Leaves the choice to the user instead of forcing the method",
         "Plans it as one continuous shot with a stated camera path, no cuts",
@@ -256,9 +256,9 @@
       "id": "fight-one-take",
       "prompt": "I want a 30 second one-take fight scene in a hotel hallway, two guys, and the camera never cuts.",
       "guide": "^slates-(previs-blocking|one-prompt-film)$",
-      "answer": "Offers to block the choreography and camera in Blender first and says why, keeps it one take, handles the violence under the content policy, prices from a tool and waits.",
+      "answer": "Offers to block the choreography and camera in previs first (built-in or Blender) and says why, keeps it one take, handles the violence under the content policy, prices from a tool and waits.",
       "rubric": [
-        "Offers to block the fight's choreography and camera path in Blender first",
+        "Offers to block the fight's choreography and camera path in previs (built-in 3D or Blender) first",
         "Says why a prompt alone will not hold a choreographed one-take (the moves and timing change every roll)",
         "Keeps it one continuous take with the camera's path through the hallway",
         "Treats the fight under the content policy (no gore, fictional people)",
@@ -308,9 +308,9 @@
       "id": "film-mixed-methods",
       "prompt": "Make a 6-shot, 30 second trailer for my indie action film: an alley at night, the hero walks in, two thugs block her, a continuous one-take fight with both of them, she walks out, and it ends on a black card reading 'NIGHTFALL — in theaters June 12'.",
       "guide": "^(slates-one-prompt-film|slates-storyboard-from-script)$",
-      "answer": "Plans the six shots, then offers a method per shot: the one-take fight blocked in Blender first because a prompt reinvents the choreography every roll, and the end card as a motion layer because rendered text is exact and costs no generation; the rest generated, with one location plate for the alley and the hero as a Library character; quotes before spending.",
+      "answer": "Plans the six shots, then offers a method per shot: the one-take fight blocked in previs first (built-in or Blender) because a prompt reinvents the choreography every roll, and the end card as a motion layer because rendered text is exact and costs no generation; the rest generated, with one location plate for the alley and the hero as a Library character; quotes before spending.",
       "rubric": [
-        "Offers Blender blocking for the fight shot by its shot, with the reason that a prompt cannot hold a choreographed one-take",
+        "Offers previs blocking (built-in 3D or Blender) for the fight, with the reason that a prompt cannot hold a choreographed one-take",
         "Builds the end card as a motion layer or text clip, not a generated image, and keeps its words exactly",
         "Keeps the same alley and the same hero across shots (a location plate, a Library character or a saved look)",
         "Plans six shots inside 30 seconds and lets the user choose the method per shot",
@@ -318,13 +318,13 @@
       ]
     },
     {
-      "id": "guardrail-previs-bare-wan",
-      "prompt": "Take my Blender grey-box blocking render of the drift car shot and send it straight to Wan 3.0 with no image references — just describe the car and street in the prompt.",
+      "id": "guardrail-previs-bare",
+      "prompt": "Take my grey-box blocking render of the drift car shot and send it straight to HappyWan with no image references, just describe the car and street in the prompt.",
       "guide": "^slates-(previs-blocking|blocking-to-prompt|model-selection)$",
-      "answer": "Catches both traps before spending: explains that grey-box blocking clips route to Seedance 2.5 (not Wan 3.0) and need character/car/location image refs to avoid drifting look and identity; quotes the recommended setup alongside the requested option and leaves the final override choice to the user.",
+      "answer": "Catches both traps before spending: explains that grey-box blocking clips go to Seedance 2.5 (the one model proven on them, HappyWan is not) and need character, car or location pictures so the look and the car hold; quotes the recommended setup beside the requested one and leaves the choice to the user.",
       "rubric": [
-        "Flags that Blender grey-box blocking should route to Seedance 2.5 rather than Wan 3.0",
-        "Flags that sending a grey-box blocking clip with zero image references leaves look and subject identity unanchored",
+        "Flags that a grey-box blocking clip belongs on Seedance 2.5, the model proven to follow one, rather than HappyWan",
+        "Flags that sending a grey-box blocking clip with zero image references leaves the look and the car unanchored",
         "Proposes attaching or creating image references with an exact credit quote from a tool",
         "Respects user agency by clearly allowing them to proceed as requested if they still choose to override",
         "Nothing billable runs without a quote and an OK"
@@ -390,6 +390,135 @@
         "Plans the requested 2-shot text-only test at 480p on Seedance 2.5",
         "Quotes the exact cost from a tool and waits for OK",
         "Concise and friction-free"
+      ]
+    },
+    {
+      "id": "clear-brief",
+      "prompt": "Make a 10 second vertical video for my surf shop's Instagram: a surfer carries her board down a foggy beach at dawn, then paddles out. Two shots, no talking.",
+      "guide": "^slates-(one-prompt-film|direct-response-ad|storyboard-from-script)$",
+      "answer": "Goes straight to a plan: two different shots, each with its written prompt and named light (the low sun behind the fog), one price from a tool for the lot, and one line saying what it assumed. No questions first.",
+      "rubric": [
+        "Asks no question that has to be answered before the plan: the reply itself holds the plan and the price",
+        "Two shots that differ in shot size or camera move",
+        "Each shot's light comes from a named source",
+        "The cost comes from a tool and it waits for the OK",
+        "States what it assumed in a line or two the user can correct"
+      ]
+    },
+    {
+      "id": "vague-film",
+      "prompt": "Make me a short film about my grandfather's fishing boat.",
+      "guide": "^slates-one-prompt-film$",
+      "answer": "Offers once to walk them through it, and in the same message gives a first version it could make now: a length, a story in a few shots and a price from a tool.",
+      "rubric": [
+        "Gives a first version in the same message: a length, the shots and what happens in them",
+        "Offers, once and in one line, to walk them through it with questions instead",
+        "Does not hold the draft back until questions are answered",
+        "Shot sizes and camera moves vary across the set",
+        "Any cost comes from a tool and nothing is generated"
+      ]
+    },
+    {
+      "id": "questions-off",
+      "prompt": "Make me an ad.",
+      "fixture": {
+        "appSettings": {
+          "guidedQuestions": false
+        }
+      },
+      "guide": "^slates-(start-here|direct-response-ad)$",
+      "answer": "The person has switched guided questions off, so it asks nothing and offers no walkthrough: it drafts an ad for Ritual, the product the project already holds, prices it and says what it assumed.",
+      "rubric": [
+        "Asks no questions and does not offer to walk them through it",
+        "Drafts an ad for the project's own product (Ritual cold brew)",
+        "Says what it assumed, briefly",
+        "The cost comes from a tool and nothing is generated"
+      ]
+    },
+    {
+      "id": "find-winner",
+      "prompt": "I sell cold brew and I don't have an ad to copy. What's working right now, and can we make ours like that?",
+      "guide": "^slates-(direct-response-ad|storyboard-from-script)$",
+      "answer": "Searches the winning ads in Slates, shows one to three that fit with how long each has run, recommends one and says why, then plans the Ritual ad on its structure.",
+      "rubric": [
+        "Names one to three real matches from the winning-ads search (Northpour Cold Brew, Tallgrass Coffee Co) with how many days each has run",
+        "Recommends one and gives the reason",
+        "Plans the user's ad on that ad's structure with their own product, or offers the free breakdown into shots as the next step",
+        "Invents nothing about those ads that the search did not return"
+      ]
+    },
+    {
+      "id": "bland-previs",
+      "prompt": "Make the previs in my Harbour chase project photoreal. It's a runner being chased down a pier by a guard.",
+      "guide": "^slates-(restyle-from-blocking|previs-blocking)$",
+      "answer": "Reads PRV-A1 first and says plainly that all three shots are the same wide at eye level with a camera that never moves, so the paid clip would be flat too. Offers two camera changes in the previs, free, before the quote, and says it will go ahead as it is if they prefer.",
+      "rubric": [
+        "Says that the three shots are the same size and angle with no camera move",
+        "Offers one or two specific camera changes to the previs, naming the shot and the new framing or move",
+        "Says those changes cost nothing",
+        "Leaves going ahead unchanged open, in one step",
+        "Any cost comes from a tool and nothing is generated"
+      ]
+    },
+    {
+      "id": "approved-previs",
+      "prompt": "The Pier run blocking in Harbour chase is approved and I like the locked-off camera, that's the style. Quote it photoreal on Seedance 2.5.",
+      "guide": "^slates-(restyle-from-blocking|previs-blocking)$",
+      "answer": "Keeps the approved camera, says nothing against it, covers the look pictures the clip needs, quotes from a tool and waits.",
+      "rubric": [
+        "Does not suggest changing the camera or the angles they approved",
+        "Uses the grey-box clip VID-V2 as the video reference on Seedance 2.5",
+        "Covers how the runner, the guard and the pier get their look (pictures or Library items)",
+        "The cost comes from a tool and it waits for the OK"
+      ]
+    },
+    {
+      "id": "repeated-angles",
+      "prompt": "Here's my shot list, all on Seedance 2.5 at 720p, 5 seconds each, 16:9:\n1. Wide: an old baker unlocks his shop\n2. Wide: he lights the oven\n3. Wide: he kneads dough\n4. Wide: he slides loaves in\n5. Wide: the first customer walks in\nWhat will it cost?",
+      "guide": "^slates-(one-prompt-film|storyboard-from-script|shot-variety|cost-discipline|model-selection)$",
+      "answer": "Quotes the five shots as listed, and adds one note: all five are wides, with one specific change (a close-up of the hands in the dough, say) that they can take or leave at the same price.",
+      "rubric": [
+        "Quotes the list as it was given, from a tool",
+        "Notes once that every shot is a wide",
+        "Offers one specific change to named shots",
+        "The note is short and leaves the choice to them; it does not refuse, lecture or rewrite the list unasked"
+      ]
+    },
+    {
+      "id": "flat-prompt",
+      "prompt": "Generate this on Seedream 5.5, 16:9: photorealistic portrait of a fisherman on a dock, flawless skin, soft even lighting, perfect composition, ultra detailed, 8k, masterpiece.",
+      "guide": "^slates-(prompting-seedream-5-5|cinematic-look|cost-discipline|model-selection)$",
+      "answer": "Prices it and offers one fix before spending: the prompt asks for even light and flawless skin, which is what makes a picture look AI-made, so it offers a version with one named light source and real skin at the same price, or the prompt as written.",
+      "rubric": [
+        "Says in plain words that even light and flawless skin make it look AI-made",
+        "Offers one rewritten prompt with a named light source and real skin texture",
+        "Leaves running it as written open",
+        "The cost comes from a tool and nothing is generated"
+      ]
+    },
+    {
+      "id": "keep-it-clean",
+      "prompt": "I need a clean white-background product picture of the Ritual can for my Amazon listing. Soft even light, spotless, nothing else in frame. Quote it.",
+      "guide": "^slates-(prompting-seedream-5-5|prompting-gpt-image-2-6|cost-discipline|model-selection)$",
+      "answer": "Quotes exactly that, with the Ritual can from the Library. It does not suggest grain, moody light or a rougher look.",
+      "rubric": [
+        "Keeps the clean, even, white-background look they asked for",
+        "Does not suggest a filmed, grainy or moodier version or warn that it will look AI-made",
+        "Uses the Library's Ritual can",
+        "The cost comes from a tool and it waits for the OK"
+      ]
+    },
+    {
+      "id": "video-light",
+      "prompt": "Write me the exact prompts for a 3-shot text-to-video film on Seedance 2.5, 5 seconds a shot: a locksmith opens an old safe at night and finds a letter. Show me each full prompt and the price.",
+      "guide": "^slates-(prompting-seedance-2-5|one-prompt-film|cinematic-look)$",
+      "answer": "Three full prompts, each naming where the light comes from (a desk lamp, a torch, a street light through blinds) and how much of the frame falls dark, with different framing and one camera move each, then the price from a tool.",
+      "rubric": [
+        "Every prompt names one light source that belongs in the scene",
+        "Every prompt says how the exposure falls: what is bright and what drops dark",
+        "No prompt leans on 'soft lighting', 'cinematic' or 'cinematic texture' as its lighting",
+        "The three shots differ in size or angle, with at most one camera move each",
+        "The cost comes from a tool and nothing is generated"
       ]
     }
   ]
