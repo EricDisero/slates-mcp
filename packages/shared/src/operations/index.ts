@@ -6546,6 +6546,12 @@ function resolveVideoModel(raw: string): {
     'seedance-25': 'seedance-2.5',
     'seedance-2-5': 'seedance-2.5',
     'seedance2.5': 'seedance-2.5',
+    'seedance-26': 'seedance-2.6',
+    'seedance-2-6': 'seedance-2.6',
+    'seedance2.6': 'seedance-2.6',
+    'seedance-26-flash': 'seedance-2.6-flash',
+    'seedance-2-6-flash': 'seedance-2.6-flash',
+    'seedance2.6-flash': 'seedance-2.6-flash',
     seedance: 'seedance-2',
     // Every Omni Flash spelling lands on 1.2, the retired 1.1 id and its cost
     // keys (`omni-flash-720p-8s`) included: RETIRED_MODELS moves 1.1 to 1.2.

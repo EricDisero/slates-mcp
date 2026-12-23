@@ -19,6 +19,12 @@ assert.equal(await quotedKey({ model: 'kling-v4.5', duration: 10, videoResolutio
 assert.equal(await quotedKey({ model: 'kling-v4.5', duration: 45, videoResolution: '1080p' }), 'kling-v4.5-1080p-45s')
 assert.equal(await quotedKey({ model: 'kling-v4.5-480p-12s' }), 'kling-v4.5-480p-12s')
 
+// Dashes for the point name the same Seedance, never Seedance 2.0, and Flash stays Flash.
+for (const [asked, key] of [
+  ['seedance-2-5', 'seedance-2.5-720p-10s'], ['seedance-2-6', 'seedance-2.6-720p-10s'], ['seedance2.6', 'seedance-2.6-720p-10s'], ['seedance-26', 'seedance-2.6-720p-10s'],
+  ['seedance-2-6-flash', 'seedance-2.6-flash-720p-10s'], ['seedance2.6-flash', 'seedance-2.6-flash-720p-10s'], ['seedance-26-flash', 'seedance-2.6-flash-720p-10s'],
+]) assert.equal(await quotedKey({ model: asked, duration: 10, videoResolution: '720p' }), key)
+
 // A pasted MiniMax key carries K paid references past the row's own free
 // allowance: H3 has five free, H3 Max four. The total must follow the row.
 const h3 = await quotedKey({ model: 'minimax-h3-768p-10s-ref2' })
