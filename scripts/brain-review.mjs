@@ -241,7 +241,7 @@ if (isMain && argv.includes('--check')) {
   const ericOverride = flagAll('eric-override')[0]?.trim() || ''
   const files = { routing: flagAll('routing'), craft: flagAll('craft') }
   if (!ericOverride && (!files.craft.length || !files.routing.length)) {
-    stop(['--approve requires --craft <craft.json> and --routing <routing.json> (or --eric-override "<reason>" on Eric\'s explicit instruction)'])
+    stop(['--approve requires --craft <gemini craft.json> --craft <opus craft.json> and --routing <routing.json> (or --eric-override "<reason>" on Eric\'s explicit instruction)'])
   }
   const preflight = await buildRefusals()
   const { refuse, current, board, pin, pinFile, apiHead, mcpHead } = preflight
@@ -293,6 +293,6 @@ if (isMain && argv.includes('--check')) {
   }
   console.log(`✓ brain approval: ${mcpHead} here and ${apiHead.slice(0, 7)} in slates-api (brain ${current.brainHash}). Rebuild the plugins and commit the scoreboard and API pin.`)
 } else if (isMain) {
-  console.error('usage: brain-review.mjs --check | --approve --craft <craft.json> --routing <routing.json> [--baseline <checkout> --baseline-brain <dir>] | --pin-approved-hash <checkout> [--baseline-brain <dir>]')
+  console.error('usage: brain-review.mjs --check | --approve --craft <gemini craft.json> --craft <opus craft.json> --routing <routing.json> [--baseline <checkout> --baseline-brain <dir>] | --pin-approved-hash <checkout> [--baseline-brain <dir>]')
   process.exit(2)
 }

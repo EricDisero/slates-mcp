@@ -5,33 +5,36 @@
 //
 //   node scripts/brain-eval/release-batch.mjs --root <build of the approved commit>
 //     --baseline-brain <slates-api brain/ at the approved pin>
-//     [--craft <craft.json from a batch on this brain hash>]
+//     [--craft <craft.json from a batch on this brain hash>]   (repeat it to reuse both craft results)
 //
 // Both builds must be current and check:brain must pass at the API commit to pin.
-// --craft reuses a passing craft result for the same hashes when only routing needs a rerun.
-// Runs on the signed-in Claude plan, writes results keyed by date and candidate hash, and prints --approve on a pass.
+// Craft runs twice: every brief on Gemini (the signed-in Google plan, through Antigravity) and the manifest's sample
+// on Opus. --craft reuses a passing result of either for the same hashes.
+// Routing, the sample and the judge run on the signed-in Claude plan. Writes results keyed by date and candidate hash, and prints --approve on a pass.
 import { spawnSync } from 'node:child_process'
 import { join, relative, resolve } from 'node:path'
+import { isGemini } from '../behaviour-ab/agy.mjs'
 import { arg } from '../behaviour-ab/lib.mjs'
 import { buildRefusals, checkCandidateApi, releaseBaselineHash } from '../brain-review.mjs'
 import { readSkills } from '../brain-lint.mjs'
 import { servedGuideProblems } from '../served-guide-lint.mjs'
 import { compareRelease, readResults } from './gate.mjs'
 import { RELEASE_BATCH_ENV } from './release-guard.mjs'
-import { releaseManifest } from './release-manifest.mjs'
+import { craftKind, releaseManifest } from './release-manifest.mjs'
 
 const here = import.meta.dirname
 const repo = resolve(here, '..', '..')
 const need = (name) => arg(name) ?? (() => { throw new Error(`--${name} is required (see the header)`) })()
 const baseline = resolve(need('root'))
 const baselineBrain = resolve(need('baseline-brain'))
-const { routing: routingSpec, craft: craftSpec } = releaseManifest
-for (const [flag, required] of [['models', routingSpec.model], ['routing-runs', routingSpec.runs], ['craft-runs', craftSpec.runs]]) {
+const { routing: routingSpec } = releaseManifest
+const CRAFT = ['craft', 'craftSample']
+for (const [flag, required] of [['models', routingSpec.model], ['routing-runs', routingSpec.runs]]) {
   if (process.argv.includes(`--${flag}`) && arg(flag) !== String(required)) {
     throw new Error(`--${flag} must be ${required} for the release batch`)
   }
 }
-const reuseCraft = arg('craft') ? resolve(arg('craft')) : null
+const reused = readResults({ craft: process.argv.flatMap((a, i) => (a === '--craft' ? [resolve(process.argv[i + 1] ?? '')] : [])) })
 
 const preflight = await buildRefusals()
 const { refuse, current, board } = preflight
@@ -45,19 +48,20 @@ let baselineHash
 try { baselineHash = await releaseBaselineHash(baseline, baselineBrain, board) }
 catch (error) { refuse.push(error.message) }
 const comparisonBoard = { ...board, approvedBrainHash: baselineHash }
-if (reuseCraft && !refuse.length) refuse.push(...compareRelease(comparisonBoard, readResults({ craft: [reuseCraft] }), current, { reuseCraft: true }).fail)
+const reusedFile = Object.fromEntries(reused.craft.map(({ file, data }) => [craftKind(data.summary?.model), file]))
+if (reused.craft.length && !refuse.length) refuse.push(...compareRelease(comparisonBoard, reused, current, { kinds: CRAFT.filter((kind) => reusedFile[kind]) }).fail)
 if (refuse.length) stop()
 const { refusal: apiRefusal } = checkCandidateApi(preflight)
 if (apiRefusal) {
   refuse.push(apiRefusal)
   stop()
 }
-console.log(`release batch on brain ${current.brainHash}: routing on ${routingSpec.model} (${routingSpec.runs} runs), craft on ${craftSpec.model} (${craftSpec.runs} runs)`)
+console.log(`release batch on brain ${current.brainHash}: routing on ${routingSpec.model} (${routingSpec.runs} runs), ${CRAFT.map((kind) => `${releaseManifest[kind].cases.length} craft briefs on ${releaseManifest[kind].model} (${releaseManifest[kind].runs} runs)`).join(', ')}`)
 
 const date = new Date().toISOString().slice(0, 10)
 const results = join(here, 'results')
 const batch = `${date}-${current.brainHash}`
-const craftOut = join(results, `${batch}-craft`)
+const craftOut = { craft: join(results, `${batch}-craft-gemini`), craftSample: join(results, `${batch}-craft-opus`) }
 const routing = join(results, `${batch}-routing-${routingSpec.model}.json`)
 const env = { ...process.env, [RELEASE_BATCH_ENV]: '1' }
 const failed = []
@@ -68,19 +72,22 @@ function step(label, script, args) {
 }
 
 step(`routing on ${routingSpec.model}`, 'routing.mjs', ['--root', baseline, '--baseline-brain', baselineBrain, '--model', routingSpec.model, '--runs', String(routingSpec.runs), '--out', routing])
-if (reuseCraft) console.log(`
-→ craft: reusing ${reuseCraft}`)
-else {
-  step('craft briefs, both arms', join('..', 'behaviour-ab', 'run.mjs'), ['--cases-file', join(here, 'craft-cases.json'), '--baseline', baseline, '--baseline-brain', baselineBrain, '--arms', 'baseline,candidate', '--out', craftOut, '--runs', String(craftSpec.runs), '--model', craftSpec.model])
-  step('craft scoring and judge', 'craft.mjs', ['--out', craftOut])
+for (const kind of CRAFT) {
+  const { model, runs, cases } = releaseManifest[kind]
+  if (reusedFile[kind]) {
+    console.log(`\n→ craft on ${model}: reusing ${reusedFile[kind]}`)
+    continue
+  }
+  step(`craft briefs on ${model}, both arms`, join('..', 'behaviour-ab', 'run.mjs'), ['--cases-file', join(here, 'craft-cases.json'), '--cases', cases.map((c) => c.id).join(','), '--baseline', baseline, '--baseline-brain', baselineBrain, '--arms', 'baseline,candidate', '--out', craftOut[kind], '--runs', String(runs), '--model', model, ...(isGemini(model) ? ['--concurrency', '4'] : [])])
+  step(`craft scoring and judge, ${model}`, 'craft.mjs', ['--out', craftOut[kind]])
 }
 
 if (failed.length) {
   console.error(`✗ release batch: ${failed.join('; ')}`)
   process.exit(1)
 }
-const craft = reuseCraft ?? join(craftOut, 'craft.json')
-const gate = compareRelease(comparisonBoard, readResults({ routing: [routing], craft: [craft] }), current)
+const craft = CRAFT.map((kind) => reusedFile[kind] ?? join(craftOut[kind], 'craft.json'))
+const gate = compareRelease(comparisonBoard, readResults({ routing: [routing], craft }), current)
 console.log(gate.lines.join('\n'))
 if (gate.fail.length) {
   console.error(`✗ release batch: ${gate.fail.join('\n  ')}`)
@@ -88,4 +95,4 @@ if (gate.fail.length) {
 }
 const rel = (f) => relative(repo, f).split('\\').join('/')
 const migration = board.approvedHashIncludesCatalog ? '' : ` --baseline "${baseline}" --baseline-brain "${baselineBrain}"`
-console.log(`\nnode scripts/brain-review.mjs --approve --craft "${rel(craft)}" --routing "${rel(routing)}"${migration}`)
+console.log(`\nnode scripts/brain-review.mjs --approve ${craft.map((file) => `--craft "${rel(file)}"`).join(' ')} --routing "${rel(routing)}"${migration}`)

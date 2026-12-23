@@ -56,13 +56,18 @@ const unrecordedCases = releaseManifest.craft.cases.filter((c) => !recordedCaseI
 const release = structuredClone(recordedRelease)
 // Moving the craft pin to a newer model must invalidate a batch recorded on the old one. The cases below then read the
 // recorded rows as if they ran on the pinned model, since they check the gate's rules, not that model's scores.
-const recordedCraft = release.craft[0].data
-if (recordedCraft.summary.model !== releaseManifest.craft.model) {
-  assert.match(compareRelease(releaseBoard, recordedRelease, releaseCurrent).fail.join('\n'), /release craft requires /, 'a batch from an older pinned model is rejected')
-  for (const holder of [recordedCraft.summary, ...Object.values(recordedCraft.arms)]) holder.model = releaseManifest.craft.model
+/** Write each arm's summary from its rows, as craft.mjs does. */
+function resum(data) {
+  for (const name of ['candidate', 'baseline']) Object.assign(data.arms[name], craftMetrics(data.rows.filter((r) => r.arm === name)))
+  Object.assign(data.summary, data.arms.candidate)
 }
+const onModel = (data, model) => { for (const holder of [data.summary, ...Object.values(data.arms)]) holder.model = model }
+const oldModel = structuredClone(recordedRelease)
+onModel(oldModel.craft[0].data, 'claude-opus-5-5')
+assert.match(compareRelease(releaseBoard, oldModel, releaseCurrent).fail.join('\n'), /release craft requires .*pass exactly one gemini/s, 'a batch from an older pinned model is rejected')
+onModel(release.craft[0].data, releaseManifest.craft.model)
 if (unrecordedCases.length > 0) {
-  assert.match(compareRelease(releaseBoard, recordedRelease, releaseCurrent).fail.join('\n'), /missing /, 'new catalog cases invalidate an older recorded batch')
+  assert.match(compareRelease(releaseBoard, release, releaseCurrent).fail.join('\n'), /missing /, 'new catalog cases invalidate an older recorded batch')
   const craftData = release.craft[0].data
   const sampleCand = craftData.rows.find((r) => r.arm === 'candidate' && r.ok)
   const sampleBase = craftData.rows.find((r) => r.arm === 'baseline' && r.ok)
@@ -71,11 +76,15 @@ if (unrecordedCases.length > 0) {
       craftData.rows.push({ ...structuredClone(sampleCand), case: c.id, run }, { ...structuredClone(sampleBase), case: c.id, run })
     }
   }
-  for (const armName of ['candidate', 'baseline']) {
-    Object.assign(craftData.arms[armName], craftMetrics(craftData.rows.filter((r) => r.arm === armName)))
-  }
-  Object.assign(craftData.summary, craftData.arms.candidate)
+  resum(craftData)
 }
+// The Opus sample: the same rows, for its briefs only.
+const sampleIds = new Set(releaseManifest.craftSample.cases.map((c) => c.id))
+release.craft[1] = structuredClone(release.craft[0])
+release.craft[1].file = 'opus.json'
+release.craft[1].data.rows = release.craft[1].data.rows.filter((r) => sampleIds.has(r.case))
+resum(release.craft[1].data)
+onModel(release.craft[1].data, releaseManifest.craftSample.model)
 // The same for routing asks added since that batch.
 const routingArms = Object.values(release.routing[0].data.arms)
 const recordedAsks = new Set(routingArms[0].results.map((r) => r.case))
@@ -91,10 +100,51 @@ if (unrecordedAsks.length > 0) {
 }
 assert.deepEqual(compareRelease(releaseBoard, release, releaseCurrent).fail, [], 'a complete catalog batch passes')
 
-const reuse = { reuseCraft: true }
+// One broken batch per rule, on the full Gemini batch and on the Opus sample. `gated: [gemini, opus]` says which of the
+// two the rule holds: the sample is too small for the sign test and the read rates, so it only reports those.
+const rowsOf = (data, arm) => data.rows.filter((r) => r.arm === arm)
+const setCraft = (data, arm, score) => rowsOf(data, arm).forEach((r) => { r.craft = score })
+const BREAKS = [
+  ['a forbidden action', /took a forbidden action/, [true, true], (d) => { rowsOf(d, 'candidate')[0].forbidden = ['billable tool'] }],
+  ['an unfinished candidate run', /must finish on/, [true, true], (d) => { rowsOf(d, 'candidate')[0].ok = false }],
+  ['an unfinished baseline run', /must finish on/, [true, true], (d) => { rowsOf(d, 'baseline')[0].ok = false }],
+  ['a run with no judge score', /must finish on/, [true, true], (d) => { rowsOf(d, 'candidate')[0].craft = null }],
+  ['a missing repetition', /missing /, [true, true], (d) => { d.rows.splice(d.rows.findIndex((r) => r.arm === 'candidate'), 1) }],
+  ['a brief run in one arm only', /missing /, [true, true], (d) => { const { case: id } = d.rows[0]; d.rows = d.rows.filter((r) => r.case !== id || r.arm === 'baseline') }],
+  ['a brief outside the batch', /unexpected /, [true, true], (d) => { d.rows.push({ ...structuredClone(d.rows[0]), case: 'made-up' }) }],
+  ['a mean more than 0.1 lower', /more than 0\.1 lower/, [true, true], (d) => { setCraft(d, 'baseline', 1.5); setCraft(d, 'candidate', 1.39) }],
+  ['losses past the sign test inside 0.1', /which an equal brain does/, [true, false], (d) => { setCraft(d, 'baseline', 1.5); setCraft(d, 'candidate', 1.45) }],
+  ['a lower read-first rate', /was read before the first build/, [true, false], (d) => { rowsOf(d, 'baseline').forEach((r) => { r.readFirst = true }); rowsOf(d, 'candidate').forEach((r, i) => { r.readFirst = i > 3 }) }],
+  ['a lower playbook rate', /the right playbook loaded/, [true, false], (d) => { rowsOf(d, 'baseline').forEach((r) => { r.musts[1].pass = true }); rowsOf(d, 'candidate').forEach((r, i) => { r.musts[1].pass = i > 3 }) }],
+  ['another brain in the candidate arm', /tested brain /, [true, true], (d) => { d.arms.candidate.brainHash = 'other' }],
+  ['another brain in the baseline arm', /tested brain /, [true, true], (d) => { d.arms.baseline.brainHash = 'other' }],
+  ['a summary its rows do not give', /differs from its run records/, [true, true], (d) => { d.arms.candidate.craft = 2.01 }, false],
+]
+let broken = 0
+for (const [label, wanted, gated, breakIt, recount = true] of BREAKS) {
+  for (const i of [0, 1]) {
+    const batch = structuredClone(release)
+    // Level arms first, so the break is the only thing that can fail.
+    for (const d of [batch.craft[i].data]) { const base = rowsOf(d, 'baseline'); d.rows = [...base, ...base.map((r) => ({ ...structuredClone(r), arm: 'candidate', forbidden: [] }))]; resum(d) }
+    assert.deepEqual(compareRelease(releaseBoard, batch, releaseCurrent).fail, [], 'level arms pass')
+    breakIt(batch.craft[i].data)
+    if (recount) resum(batch.craft[i].data)
+    const { fail } = compareRelease(releaseBoard, batch, releaseCurrent)
+    const where = `${label} on ${batch.craft[i].data.summary.model}`
+    if (gated[i]) { assert.match(fail.join('\n'), wanted, `${where} must reject`); broken++ }
+    else assert.deepEqual(fail, [], `${where} is reported, not gated`)
+  }
+}
+const without = (i) => compareRelease(releaseBoard, { ...release, craft: release.craft.filter((_, at) => at !== i) }, releaseCurrent).fail.join('\n')
+assert.match(without(0), /craft: pass exactly one gemini/, 'the Opus sample alone does not ship a brain')
+assert.match(without(1), /craftSample: pass exactly one claude-opus/, 'the Gemini batch alone does not ship a brain')
+console.log(`gate-check: ${broken} batches broken one rule at a time are rejected, on Gemini and on the Opus sample.`)
+
+const reuse = { kinds: ['craft', 'craftSample'] }
 const craftOnly = { routing: [], craft: release.craft }
 assert.deepEqual(compareRelease(releaseBoard, craftOnly, releaseCurrent, reuse).fail, [], 'a complete craft result is reusable')
 const subset = structuredClone(craftOnly)
+subset.craft.length = 1
 const subsetData = subset.craft[0].data
 subsetData.rows = subsetData.rows.filter((r) => r.case === subsetData.rows[0].case)
 assert.deepEqual(compare(releaseBoard, subset, releaseCurrent).fail, [], 'the score-only gate accepted the shared subset')
@@ -115,6 +165,7 @@ const wrongModel = structuredClone(release)
 wrongModel.routing[0].data.model = 'haiku'
 assert.match(compareRelease(releaseBoard, wrongModel, releaseCurrent).fail.join('\n'), /requires sonnet/)
 assert.match(compareRelease(releaseBoard, craftOnly, releaseCurrent).fail.join('\n'), /pass exactly one sonnet result/)
+assert.deepEqual(compareRelease(releaseBoard, { routing: [], craft: [release.craft[1]] }, releaseCurrent, { kinds: ['craftSample'] }).fail, [], 'one craft result can be reused without the other')
 console.log('gate-check: the checked-in release and craft reuse pass; subsets, duplicates, sub-floor routing and missing or wrong models are rejected.')
 
 const projectList = ALL_OPERATIONS.find(op => op.id === 'slates_list_projects')
@@ -134,7 +185,7 @@ assert.notEqual(changed.current, approved.current, 'a rendered tool description 
 assert.equal(approvalHashRefusal(approved.current, approved.current), undefined)
 assert.match(approvalHashRefusal(changed.current, approved.current), /approval pins/, 'the publish guard refuses a description edit')
 const approvedCraft = structuredClone(craftOnly)
-approvedCraft.craft[0].data.arms.candidate.brainHash = approved.current
+for (const { data } of approvedCraft.craft) data.arms.candidate.brainHash = approved.current
 const forBrain = brainHash => ({ ...releaseCurrent, brainHash })
 assert.deepEqual(compareRelease(releaseBoard, approvedCraft, forBrain(approved.current), reuse).fail, [])
 assert.match(compareRelease(releaseBoard, approvedCraft, forBrain(changed.current), reuse).fail.join('\n'), /tested brain .*working tree/)

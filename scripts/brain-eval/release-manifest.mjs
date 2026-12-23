@@ -1,9 +1,31 @@
 import { readFileSync } from 'node:fs'
+import { DIRECTOR_GEMINI } from '../behaviour-ab/agy.mjs'
 
 const cases = (kind) => JSON.parse(readFileSync(new URL(`./${kind}-cases.json`, import.meta.url), 'utf8')).cases
 
+// Claude customers get the same guides, so a few briefs also run on Opus: the ones that reach the guides this round
+// changed most (slates-api brain/, `git diff --numstat` from the approved pin) and the new layer guides. Pick again
+// when a round changes other guides.
+const OPUS_SAMPLE = {
+  'vague-film': 'the plain "make me a video" ask: the router and one-prompt-film',
+  'drift-one-take': 'blocking-to-prompt, the most changed guide, and previs-blocking',
+  'bland-previs': 'restyle-from-blocking and vision-feedback-loop on a finished previs',
+  'video-light': 'prompting-seedance-2-5 and cinematic-look in one written prompt',
+  character: 'character-identity and prompting-nano-banana-3 on a face that drifts',
+  edit: 'edit-and-iterate, and cost-discipline on the cheapest fix',
+  'ugc-plan': 'ugc-influencer-ad and ugc-advertisement',
+  'repeated-angles': 'cost-discipline and shot variety on a priced list',
+  'launch-stats': 'the new layer-kinetic-type and layer-ui-launch',
+  'paper-title': 'the new layer-papercraft',
+}
+const sampled = cases('craft').filter(({ id }) => OPUS_SAMPLE[id]).map((c) => ({ ...c, why: OPUS_SAMPLE[c.id] }))
+if (sampled.length !== Object.keys(OPUS_SAMPLE).length) throw new Error('release-manifest: OPUS_SAMPLE names a brief craft-cases.json does not have')
+
+// Every craft brief runs on the Gemini model an Antigravity customer starts on, and the sample on Opus; a brain ships
+// only when both pass (Eric, 2026-12-23: "Can't we test with Gemini models instead?").
 export const releaseManifest = {
-  craft: { cases: cases('craft'), model: 'claude-opus-5-6', runs: 2, noise: 0.1, signAlpha: 0.1 },
+  craft: { cases: cases('craft'), model: DIRECTOR_GEMINI, runs: 2, noise: 0.1, signAlpha: 0.1 },
+  craftSample: { cases: sampled, model: 'claude-opus-5-6', runs: 2, noise: 0.1 },
   routing: { cases: cases('routing'), model: 'sonnet', runs: 2, floor: 0.9 },
   allowedLostRuns: 1,
 }
@@ -23,6 +45,9 @@ export function craftMetrics(rows) {
     craft: mean(scores),
   }
 }
+
+/** Which craft batch a result's model makes it: `craft`, `craftSample`, or null for neither. */
+export const craftKind = (model) => ['craft', 'craftSample'].find((kind) => releaseManifest[kind].model === model) ?? null
 
 /** Check the exact (case, repetition) keys in one arm. */
 export function releaseCoverage(kind, rows, label) {

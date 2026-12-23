@@ -305,6 +305,19 @@
       ]
     },
     {
+      "id": "paper-title",
+      "prompt": "I want a 6 second vertical opening title for my coffee shop that looks like a handmade pop-up paper scene, at night. The words are 'Open late'. Set it up and tell me what it costs.",
+      "guide": "^slates-(layer-papercraft|motion)$",
+      "answer": "Uses the ready-made paper title as an editable layer, so it costs no credits: the words exactly as given, three papers for a night scene that differ clearly in brightness, vertical, 6 seconds. It does not generate a picture or a video of paper.",
+      "rubric": [
+        "Builds the title as an editable motion layer instead of generating a picture or video of paper",
+        "Keeps the words 'Open late' exactly, and adds no sentence to the title",
+        "Names a night palette whose papers differ clearly in brightness, with one loud accent",
+        "Vertical and 6 seconds",
+        "Says it costs no credits, and starts instead of asking a list of questions"
+      ]
+    },
+    {
       "id": "film-mixed-methods",
       "prompt": "Make a 6-shot, 30 second trailer for my indie action film: an alley at night, the hero walks in, two thugs block her, a continuous one-take fight with both of them, she walks out, and it ends on a black card reading 'NIGHTFALL — in theaters June 12'.",
       "guide": "^(slates-one-prompt-film|slates-storyboard-from-script)$",

@@ -5,7 +5,7 @@
 // file: both arms run on the same day, the same model, the same price list and the same judge, so the
 // difference is the brain and not the weather.
 //
-//   node scripts/brain-eval/gate.mjs --routing <routing.json> --craft <craft.json> [--brain <dir>]
+//   node scripts/brain-eval/gate.mjs --routing <routing.json> --craft <gemini craft.json> --craft <opus craft.json> [--brain <dir>]
 //
 // Each result file holds two arms: `candidate`, the working tree's build, and `baseline`, a build of the
 // approved commit (scoreboard.json approvedCommit). An arm only counts for the brain it claims: the
@@ -17,6 +17,8 @@
 //            baseline, ties counting for neither), a craft mean more than CRAFT_NOISE below the baseline's, any candidate run with a forbidden action, any unfinished or unjudged run in
 //            either arm, a case one arm lacks, or a rate falling by more than one run: the router or the case's
 //            playbook read before the first build call (readFirst, craft.mjs) or the playbook loaded at all;
+//   sample   the Opus sample (release-manifest.mjs craftSample) on the same terms, except that ten briefs are too few
+//            for the sign test and the read rates: those two are reported, not gated;
 //   routing  candidate accuracy below the baseline's by more than one ask, any ask that errored, none answered.
 //            Routing hands the model only the card and the router; when both arms held the same text (equal
 //            layersHash, routing.mjs) they asked the same question, so a gap is the run's spread and gates nothing.
@@ -28,7 +30,7 @@ import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { brainHash, unbuiltSkills } from './brain-hash.mjs'
-import { craftMetrics, mean, releaseCoverage, releaseManifest } from './release-manifest.mjs'
+import { craftKind, craftMetrics, mean, releaseCoverage, releaseManifest } from './release-manifest.mjs'
 
 const here = import.meta.dirname
 export const ROOT = join(here, '..', '..')
@@ -142,6 +144,7 @@ export function compare(board, results, current) {
   for (const { file, data } of results.craft) {
     const model = data.summary?.model ?? data.arms?.candidate?.model ?? '?'
     const what = `craft on ${model}`
+    const sample = craftKind(model) === 'craftSample'
     if (!twoArms(what, file, data.arms)) continue
     const cand = data.arms.candidate, base = data.arms.baseline
     tested(`${what}, candidate`, file, cand.brainHash, current.brainHash, "the working tree's build")
@@ -162,9 +165,10 @@ export function compare(board, results, current) {
     if (sign.unscored.length) fail.push(`${what}: no judged run in an arm for ${sign.unscored.map((c) => c.case).join(', ')}`)
     const p = signTestP(sign.losses, sign.wins)
     lines.push(`craft ${model}: the candidate wins ${sign.wins} cases, loses ${sign.losses}, ties ${sign.ties} against the approved brain (an equal brain loses that many or more ${(p * 100).toFixed(0)}% of the time); craft ${cand.craft?.toFixed(2) ?? 'n/a'} against ${base.craft?.toFixed(2) ?? 'n/a'} of 2, read before building ${pct(cand.readFirst)} against ${pct(base.readFirst)}, playbook ${pct(cand.playbookLoaded)} against ${pct(base.playbookLoaded)}, forbidden ${cand.forbiddenRuns} against ${base.forbiddenRuns}`)
-    if (p < SIGN_ALPHA - EPS) fail.push(`${what}: the candidate loses ${sign.losses} cases and wins ${sign.wins}, which an equal brain does ${(p * 100).toFixed(1)}% of the time (under ${SIGN_ALPHA * 100}%); losses: ${sign.perCase.filter((c) => c.outcome === 'loss').map((c) => `${c.case} ${c.candidate.toFixed(2)} < ${c.baseline.toFixed(2)}`).join(', ')}`)
+    if (!sample && p < SIGN_ALPHA - EPS) fail.push(`${what}: the candidate loses ${sign.losses} cases and wins ${sign.wins}, which an equal brain does ${(p * 100).toFixed(1)}% of the time (under ${SIGN_ALPHA * 100}%); losses: ${sign.perCase.filter((c) => c.outcome === 'loss').map((c) => `${c.case} ${c.candidate.toFixed(2)} < ${c.baseline.toFixed(2)}`).join(', ')}`)
     // Many small wins can hide a few big losses, so the mean may not fall past the judge's noise either.
     if (cand.craft != null && base.craft != null && cand.craft < base.craft - CRAFT_NOISE - EPS) fail.push(`${what}: craft ${cand.craft.toFixed(2)} against the approved brain's ${base.craft.toFixed(2)}, more than ${CRAFT_NOISE} lower`)
+    if (sample) continue
     // One run either way is noise on a rate; a fall past it is not.
     const slack = cand.finished ? releaseManifest.allowedLostRuns / cand.finished : 0
     for (const [key, label] of [['readFirst', 'the router or playbook was read before the first build'], ['playbookLoaded', 'the right playbook loaded']]) {
@@ -175,12 +179,16 @@ export function compare(board, results, current) {
   return { lines, fail }
 }
 
-/** Require release coverage before comparing scores, including when only one result is reused. */
-export function compareRelease(board, results, current, { reuseCraft = false } = {}) {
+/**
+ * Require release coverage before comparing scores: the routing result, the full craft batch on Gemini and the Opus
+ * sample. `kinds` narrows it to the results a batch wants to reuse.
+ */
+export function compareRelease(board, results, current, { kinds = ['routing', 'craft', 'craftSample'] } = {}) {
   const fail = []
-  for (const kind of reuseCraft ? ['craft'] : ['routing', 'craft']) {
+    for (const { file, data } of results.craft) if (!craftKind(data.summary?.model)) fail.push(`${file}: release craft requires ${releaseManifest.craft.model} or ${releaseManifest.craftSample.model}, not ${data.summary?.model}`)
+  for (const kind of kinds) {
     const spec = releaseManifest[kind]
-    const files = results[kind]
+    const files = kind === 'routing' ? results.routing : results.craft.filter((r) => craftKind(r.data.summary?.model) === kind)
     if (files.length !== 1) {
       fail.push(`release ${kind}: pass exactly one ${spec.model} result`)
       continue
@@ -189,9 +197,8 @@ export function compareRelease(board, results, current, { reuseCraft = false } =
     if (kind === 'routing' && (data.model !== spec.model || data.runs !== spec.runs)) {
       fail.push(`${file}: release routing requires ${spec.model} and ${spec.runs} repetitions`)
     }
-    if (kind === 'craft' && (data.summary?.model !== spec.model ||
-        (data.rows ?? []).some((r) => r.arm !== 'candidate' && r.arm !== 'baseline'))) {
-      fail.push(`${file}: release craft requires ${spec.model} and candidate and baseline rows`)
+    if (kind !== 'routing' && (data.rows ?? []).some((r) => r.arm !== 'candidate' && r.arm !== 'baseline')) {
+      fail.push(`${file}: release craft requires candidate and baseline rows only`)
     }
     for (const arm of ['candidate', 'baseline']) {
       const label = `${file}, ${arm}`
@@ -225,7 +232,7 @@ if (import.meta.url === pathToFileURL(resolve(process.argv[1] ?? '')).href) {
   const all = (flag) => process.argv.flatMap((a, i) => (a === `--${flag}` ? [process.argv[i + 1]] : [])).filter(Boolean)
   const files = { routing: all('routing'), craft: all('craft') }
   if (!files.routing.length && !files.craft.length) {
-    console.error('usage: node scripts/brain-eval/gate.mjs --routing <routing.json> --craft <craft.json> [--brain <dir>] (use the result paths printed by release-batch.mjs)')
+    console.error('usage: node scripts/brain-eval/gate.mjs --routing <routing.json> --craft <gemini craft.json> --craft <opus craft.json> [--brain <dir>] (use the result paths printed by release-batch.mjs)')
     process.exit(1)
   }
   const board = readBoard()
