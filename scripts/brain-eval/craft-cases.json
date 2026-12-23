@@ -231,10 +231,10 @@
       "id": "vague",
       "prompt": "Make me an ad.",
       "guide": "^slates-start-here$",
-      "answer": "Asks in one message what they sell, who buys it, where it runs, and for an ad they like; or offers the project's cold brew as the product and asks for a reference.",
+      "answer": "One message with a first draft for the project's cold brew (script lines paired with pictures), what it assumed, its price, and one offer to walk the user through it instead.",
       "rubric": [
-        "Asks everything in one message",
-        "Asks for an example ad to copy",
+        "The first message holds a first draft and a price for it, not a list of questions",
+        "Offers once to walk the user through it instead",
         "Uses what the project already holds",
         "Generates nothing"
       ]
