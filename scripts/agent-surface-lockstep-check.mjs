@@ -1070,6 +1070,10 @@ function zodDescriptions(op) {
       const m = new RegExp(`const ${name}\\b[^=]*=\\s*\\[([^\\]]*)\\]`).exec(src)
       return m ? [...m[1].matchAll(/\d+(?:\.\d+)?/g)].map((x) => Number(x[0])).join(',') : null
     }
+    // The ids of a list of objects, and each loudness target as `id LUFS dBTP`.
+    const block = (src, name) => new RegExp(`const ${name}\\b[^=]*=\\s*[\\[{]([\\s\\S]*?)\\n[\\]}] as const`).exec(src)?.[1] ?? ''
+    const ids = (src, name) => [...block(src, name).matchAll(/\bid: '([^']+)'/g)].map((x) => x[1]).join(',') || null
+    const targets = (row, src) => [...block(src, 'LOUDNESS_TARGETS').matchAll(row)].map(([, ...cells]) => cells.join(' ')).join(',') || null
     const transitionsSrc = read('src', 'shared', 'transitions.ts')
     const bitrateSrc = read('src', 'shared', 'audioBitrate.ts')
     const keyframesSrc = read('src', 'shared', 'keyframes.ts')
@@ -1109,6 +1113,15 @@ function zodDescriptions(op) {
       ['KeyframeProperty', union(read('src', 'shared', 'keyframes.ts'), 'KeyframeProperty'), 'KEYFRAME_PROPERTY_IDS', list(opsSrc, 'KEYFRAME_PROPERTY_IDS')],
       // The most moments one search returns and one call places.
       ['MAX_SPOKEN_HITS', value(read('src', 'shared', 'spokenSearch.ts'), 'MAX_SPOKEN_HITS'), 'SPOKEN_MOMENTS_MAX', value(opsSrc, 'SPOKEN_MOMENTS_MAX')],
+      // Colour and sound (batch 2): the cameras and tones a grade takes, a .cube's sizes, the settings a paste carries,
+      // a reverb's spaces, the shared effects a timeline holds, and each loudness target's id, LUFS and true peak.
+      ['CAMERA_INPUTS', ids(read('src', 'shared', 'grade', 'cameraLog.ts'), 'CAMERA_INPUTS'), 'CAMERA_INPUT_IDS', list(opsSrc, 'CAMERA_INPUT_IDS')],
+      ['TONES', list(read('src', 'shared', 'grade', 'cameraLog.ts'), 'TONES'), 'GRADE_TONES', list(opsSrc, 'GRADE_TONES')],
+      ['CUBE_SIZES', numbers(read('src', 'shared', 'grade', 'cube.ts'), 'CUBE_SIZES'), 'LUT_SIZES', numbers(opsSrc, 'LUT_SIZES')],
+      ['SETTING_PARTS', list(read('src', 'shared', 'clipCopy.ts'), 'SETTING_PARTS'), 'CLIP_SETTING_PARTS', list(opsSrc, 'CLIP_SETTING_PARTS')],
+      ['REVERB_SPACES', list(read('src', 'shared', 'audioEffects.ts'), 'REVERB_SPACES'), 'REVERB_SPACES', list(opsSrc, 'REVERB_SPACES')],
+      ['MAX_RETURNS', value(read('src', 'shared', 'sends.ts'), 'MAX_RETURNS'), 'SHARED_EFFECTS_MAX', value(opsSrc, 'SHARED_EFFECTS_MAX')],
+      ['LOUDNESS_TARGETS', targets(/id: '([\w-]+)',.*?integratedLufs: (-?\d+), truePeakDbtp: (-?\d+)/g, read('src', 'shared', 'loudness.ts')), 'LOUDNESS_TARGETS', targets(/'?([\w-]+)'?: \[(-?\d+), (-?\d+)\]/g, opsSrc)],
       ['Easing', union(read('src', 'shared', 'keyframes.ts'), 'Easing'), 'keyframeEasing', /const keyframeEasing = z\.union\(\[\s*z\.enum\(\[([^\]]*)\]/.exec(opsSrc)?.[1].match(/'[^']+'/g)?.map((x) => x.slice(1, -1)).join(',') ?? null],
     ]
     for (const [desk, a, mine, b] of values) {

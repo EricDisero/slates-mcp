@@ -16,6 +16,8 @@
 //   6  an asset id from another project is a miss; a timeline clip may point into one
 //   7  references over a model's cap are refused before any spend, and the caps come from the rows
 //   8  slates_list_assets shows a clip's length
+//   9  a board batch whose call timed out is asked for again under one requestId: paid once, and the first run answers;
+//      a desktop without 'shot-orders' is never sent a second batch
 //
 // Runs against the built package (npm run build -w packages/shared first).
 import assert from 'node:assert/strict'
@@ -25,7 +27,7 @@ import { desktopSource } from './desktop-source.mjs'
 import { SlatesDesktopClient, MAX_GET_URL_LENGTH } from '../packages/shared/dist/clients/desktop.js'
 import {
   listShots, generateVideo, editImage, generateImage, getAsset, editCut, listAssets,
-  imageStudio, upscaleImage, generateAntigravityImage, setAppSettings, estimateGenerationCost,
+  imageStudio, upscaleImage, generateAntigravityImage, setAppSettings, estimateGenerationCost, generateFromShots,
   videoCostKey, imageCostKey, IMAGE_MODELS, VIDEO_MODELS,
 } from '../packages/shared/dist/operations/index.js'
 import { MODEL_CAPABILITIES, maxIngredientImagesFor } from '../packages/shared/dist/prompts/model-capabilities.js'
@@ -526,6 +528,118 @@ try {
     await assert.rejects(upscaleImage.run(nb3, ctxFor(old)), /update/i)
     await assert.rejects(generateAntigravityImage.run({ projectId, prompt: 'A lighthouse.' }, ctxFor(old)), /update/i)
     console.log('quote-ops: Studio quotes and held sends, NB3 upscale, video and mask inputs, Antigravity and its app setting passed')
+  }
+
+  // ── 9. a board batch asked for twice is paid once ─────────────────────────
+  {
+    const shotIds = [id(1), id(2)]
+    const batch = 'POST /agent/shots/batch-generate'
+    // Answers as `orderFromShots` in slate's agent/routes.ts. A Shot being made changes the quote, and a drafted one leaves it.
+    const board = () => {
+      const orders = new Map()
+      const state = { charged: 0, price: 5 }
+      const quote = (input) => {
+        const items = input.shotIds.filter(() => !(input.draft && state.charged)).map((shotId) => ({ shotId, code: shotId.slice(-2), name: 'Shot', model: 'seedance-2.5', prompt: 'Rain.', credits: state.price, blocked: null }))
+        return { fingerprint: `fp-${state.price}-${state.charged}-${items.length}`, items }
+      }
+      const run = (body) => {
+        if (body.fingerprint !== quote(body).fingerprint) throw new Error('The recipes or quote changed. Review a fresh quote before generating.')
+        state.charged += body.shotIds.length
+        return { results: body.shotIds.map((shotId) => ({ shotId, status: 'completed', take: state.charged })) }
+      }
+      return { state, routes: {
+        'GET /agent/shots/get': (q) => ({ shot: { id: q.id, projectId, model: 'seedance-2.5', name: 'Shot', rawPrompt: 'Rain on glass.', params: {}, referenceCount: 1, references: [{ kind: 'image' }], cuts: 1 } }),
+        'POST /agent/shots/quote': ({ input }) => quote(input),
+        [batch]: (body) => {
+          if (body.requestId === undefined) return run(body)
+          const asked = JSON.stringify([body.shotIds, body.draft ?? null])
+          const first = orders.get(body.requestId)
+          if (first && first.asked !== asked) throw new Error('This requestId already belongs to a different order. Send a new one for a new order.')
+          if (first) return first.answer
+          const answer = run(body)
+          orders.set(body.requestId, { asked, answer })
+          return answer
+        },
+      } }
+    }
+    /** The desktop gets the batch and works; the caller's first `times` waits end with this error. */
+    const lose = async (times, code, work, onLost = () => {}) => {
+      const real = globalThis.fetch
+      globalThis.fetch = async (url, init) => {
+        const res = await real(url, init)
+        if (!String(url).endsWith('/agent/shots/batch-generate') || times-- <= 0) return res
+        onLost()
+        throw new TypeError('fetch failed', { cause: Object.assign(new Error('lost'), { code }) })
+      }
+      try { return await work() } finally { globalThis.fetch = real }
+    }
+    const timedOut = 'UND_ERR_HEADERS_TIMEOUT'
+    const ask = (d, input, extra = {}) => generateFromShots.run(generateFromShots.input.parse({ projectId, shotIds, ...input }), { ...ctxFor(d), ...extra })
+    const current = async () => { const b = board(); return { ...b, d: await desktop(b.routes, { withCaps: ['shot-orders'] }) } }
+
+    for (const draft of [undefined, {}]) {
+      const { d, state } = await current()
+      const quoted = (await ask(d, { draft })).data
+      assert.match(quoted.requestId, /^[A-Za-z0-9_-]{8,64}$/, 'the quote names the id its batch is ordered under')
+      const order = { draft, confirm: true, fingerprint: quoted.fingerprint, requestId: quoted.requestId }
+      const made = await lose(2, timedOut, () => ask(d, order))
+      assert.equal(state.charged, 2, 'two waits that timed out and one that answered: each Shot is paid for once')
+      assert.equal(made.data.results.length, 2, 'and the first run is the answer')
+      const sends = d.sent(batch)
+      assert.equal(sends.length, 3)
+      for (const send of sends) assert.deepEqual(send, sends[0], 'every ask is the same order')
+      assert.deepEqual([sends[0].requestId, sends[0].shotIds], [quoted.requestId, shotIds])
+      // The host gave up first, so the agent asks by hand, and the quote has moved on since.
+      const byHand = await ask(d, order)
+      assert.deepEqual(byHand.data.results, made.data.results, 'asked again by hand: the first run, not a fresh quote')
+      assert.equal(state.charged, 2)
+    }
+    {
+      const { d, state } = await current()
+      const { fingerprint } = (await ask(d, {})).data
+      await lose(1, timedOut, () => ask(d, { confirm: true, fingerprint }))
+      assert.equal(state.charged, 2, 'a confirmed call that names no id gets one of its own')
+      assert.match(d.sent(batch)[0].requestId, /^[A-Za-z0-9_-]{8,64}$/)
+    }
+    {
+      const { d, state } = await current()
+      const { fingerprint } = (await ask(d, {})).data
+      const lost = await lose(1, 'ECONNRESET', () => ask(d, { confirm: true, fingerprint }).catch((e) => e))
+      const [{ requestId }] = d.sent(batch)
+      assert.ok(lost.message.includes(requestId), 'a lost connection names the id to ask again with')
+      await ask(d, { confirm: true, fingerprint, requestId })
+      assert.equal(state.charged, 2)
+    }
+    {
+      const { d } = await current()
+      const { fingerprint } = (await ask(d, {})).data
+      const stop = new AbortController()
+      const stopped = await lose(9, timedOut, () => ask(d, { confirm: true, fingerprint }, { signal: stop.signal }).catch((e) => e), () => stop.abort())
+      assert.equal(d.sent(batch).length, 1, 'a cancelled call stops asking')
+      assert.ok(stopped.message.includes(d.sent(batch)[0].requestId))
+    }
+    {
+      const { d, state } = await current()
+      const quoted = (await ask(d, {})).data
+      state.price = 50
+      const refused = await ask(d, { confirm: true, fingerprint: quoted.fingerprint, requestId: quoted.requestId }).catch((e) => e)
+      assert.match(refused.message, /quote changed/, 'a price that moved before the order was sent is refused')
+      assert.doesNotMatch(refused.message, /requestId/)
+      assert.equal(state.charged, 0)
+      assert.equal((await ask(d, { confirm: true, fingerprint: quoted.fingerprint })).data.requires_confirm, true, 'and without an id it is quoted again')
+    }
+    {
+      const b = board()
+      const d = await desktop(b.routes, { without: ['shot-orders'] })
+      const quoted = (await ask(d, {})).data
+      assert.equal(quoted.requestId, undefined, 'an older desktop would ignore the id, so none is named')
+      const lost = await lose(1, timedOut, () => ask(d, { confirm: true, fingerprint: quoted.fingerprint }).catch((e) => e))
+      assert.match(lost.message, /slates_list_generations/)
+      assert.deepEqual([d.sent(batch).length, d.sent(batch)[0].requestId, b.state.charged], [1, undefined, 2], 'and is never sent a second batch')
+      await assert.rejects(ask(d, { confirm: true, fingerprint: quoted.fingerprint, requestId: 'order-0001' }), /Update Slates/)
+      assert.equal(d.sent(batch).length, 1)
+    }
+    console.log('quote-ops: a board batch asked for again under its requestId is paid once')
   }
 } finally {
   for (const server of servers) server.close()

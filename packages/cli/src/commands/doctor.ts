@@ -184,7 +184,13 @@ const REQUIRED_CAPABILITIES: Array<[token: string, what: string, fallback?: stri
   ['subtitle-files', 'subtitle files'],
   ['spoken-search', 'finding footage by what is said in it'],
   ['sample-project', 'the sample project'],
-  ['colour-grade', "keys on a clip's colour wheels and grade strength"],
+  ['colour-grade', "colour wheels, curves, camera conversions and reading a shot's colour"],
+  ['colour-looks', 'saved looks, matching two shots and saving a look as a LUT'],
+  ['clip-copy', "copying clips and pasting one clip's settings on others"],
+  ['audio-space', 'reverb and delay'],
+  ['audio-mix', "the auto duck's voices and kept settings, and loudness targets"],
+  ['shared-effects', 'shared effects'],
+  ['shot-orders', 'asking again for a board batch without paying twice', 'after a timeout, look at the running generations and do not send the batch again'],
   ['import-without-copy', 'importing without a second copy'],
 ]
 

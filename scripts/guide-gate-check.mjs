@@ -158,6 +158,7 @@ const board = cardSession()
 board.spend = { approved: () => true }
 board.desktop = () => ({
   requireCapability: async () => {},
+  hasCapability: async () => false,
   get: async () => ({ shot: { id: shotId, projectId: video.projectId, cuts: 1, referenceCount: 0, references: [] } }),
   quote: async () => ({ fingerprint: 'fp', items: [{ shotId, model: video.model, credits: 1 }] }),
   post: async () => ({ results: [{ shotId, status: 'failed' }] }),

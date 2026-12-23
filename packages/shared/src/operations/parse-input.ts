@@ -88,7 +88,9 @@ export function parseOperationInput<I>(op: Operation<I>, raw: unknown): ParsedIn
   const repaired = repairScalars(raw ?? {}, first.error)
   const second = repaired ? op.input.safeParse(repaired) : first
   if (second.success) return { ok: true, input: second.data }
-  return { ok: false, message: `Invalid arguments for ${op.id}:\n${flattenZodError(second.error)}` }
+  const { issues } = second.error
+  const onlyProject = issues.length === 1 && issues[0].path.join('.') === 'projectId' && issues[0].message === 'Required'
+  return { ok: false, message: `Invalid arguments for ${op.id}:\n${flattenZodError(second.error)}${onlyProject ? ". slates_get_workspace_state gives the open project's id." : ''}` }
 }
 
 /**

@@ -72,6 +72,7 @@ const READ_ONLY_PREFIXES = [
   'slates_probe_timeline',
   // Reads the stored transcripts; it POSTs because the words are the payload.
   'slates_search_spoken',
+  'slates_read_colour',
 ]
 
 /**
@@ -112,6 +113,8 @@ const DESTRUCTIVE_IDS = new Set([
   'slates_timeline_restore',
   // It cuts the recording's clip into pieces, and `replace` takes a camera's own sound off the timeline.
   'slates_sync_audio_waveform',
+  // Its delete takes a saved look out of every project, and Undo does not bring it back.
+  'slates_manage_look',
 ])
 
 /** Same input, same end state — `update`/`set`/`reorder`/`rename` all overwrite
@@ -227,7 +230,9 @@ export const OPERATION_GROUPS: Record<OperationGroup, readonly string[]> = {
     'slates_get_export_batch', 'slates_cancel_export_batch', 'slates_get_variant_grid', 'slates_get_recipe',
     'slates_reframe_clip', 'slates_get_reframe_report',
     'slates_freeze_frame', 'slates_stabilize_clip', 'slates_slide_clip', 'slates_punch_in', 'slates_clean_up_dialogue',
-    'slates_auto_colour_clip', 'slates_auto_duck', 'slates_match_loudness',
+    'slates_auto_colour_clip', 'slates_auto_duck', 'slates_get_auto_duck', 'slates_match_loudness',
+    'slates_read_colour', 'slates_match_colour', 'slates_list_looks', 'slates_manage_look', 'slates_export_look',
+    'slates_copy_clips', 'slates_paste_clip_settings',
     'slates_get_timeline',
     'slates_get_timeline_loudness',
     'slates_add_clip_to_timeline',
@@ -404,7 +409,7 @@ export function tierFor(id: string): OperationTier {
 export const GROUP_SUMMARY: Record<OperationGroup, string> = {
   library: 'folders, favorites, pins, the Library (user-named categories of saved references: characters, locations, products, looks) and styles, templates (list, export, import), exporting original asset files, moving and copying assets and Library items between projects, moving a project into the current projects folder, revealing files on disk',
   script: 'rich script documents, anchored sections and their saved versions, reusable passages, variations and take input history',
-  timeline: 'named cuts and exporting several at once, what made an exported ad (its recipe ID); the timeline (tracks, clips, markers, settings), free Stock SFX and My SFX placed by their attack, text, picture and HTML motion layers, captions and subtitle files, finding what is said, the sample project, video export and FCP7 XML export for DaVinci Resolve or Premiere, clip trimming',
+  timeline: 'named cuts and exporting several at once, what made an exported ad (its recipe ID); the timeline (tracks, clips, markers, settings), free Stock SFX and My SFX, text, picture and HTML motion layers, captions and subtitle files, finding what is said, the sample project, colour, saved looks, LUTs, copying clips, video export and XML for DaVinci Resolve or Premiere, trimming',
   ads: 'ad accounts, Google Ads Editor CSV export, split tests and winning ads',
   admin: 'rename / delete / reorder for projects, characters, locations, looks, boards, scenes and frames; shot duplicate, split and merge; spend limits',
   previs: 'built-in 3D previs: programmable scenes, custom geometry, animation and camera paths, colour-coded stand-ins, editable controls and reference clips',

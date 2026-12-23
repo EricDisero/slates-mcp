@@ -56,6 +56,9 @@ const DESKTOP_TIMEOUT_MESSAGE =
   'For video generation use background: true and poll with slates_get_generation_status. ' +
   'For exports, check whether the output file landed on disk before retrying.'
 
+/** The desktop took the request and has not answered yet: it may still be working. */
+export class DesktopTimeoutError extends Error {}
+
 const CONNECTION_ERROR_CODES = new Set(['ECONNREFUSED', 'ECONNRESET', 'ENOTFOUND', 'EHOSTUNREACH'])
 const TIMEOUT_ERROR_CODES = new Set(['UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT', 'ETIMEDOUT'])
 
@@ -222,7 +225,7 @@ export class SlatesDesktopClient {
       }
       const name = (err as { name?: unknown })?.name
       if (name === 'AbortError' || codes.some((c) => TIMEOUT_ERROR_CODES.has(c))) {
-        throw new Error(DESKTOP_TIMEOUT_MESSAGE)
+        throw new DesktopTimeoutError(DESKTOP_TIMEOUT_MESSAGE)
       }
       let path = url
       try {

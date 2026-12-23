@@ -82,6 +82,8 @@ export const PLAIN_WORDS: Readonly<Record<string, string>> = {
   slates_ripple_to_frame: 'cut chop off start beginning end before after here trim first last seconds close gap',
   slates_remove_clip: 'delete get rid of take out this part close gap',
   slates_reorder_clips: 'swap move put clip part first last before after order rearrange',
+  slates_copy_clips: 'copy paste duplicate repeat again bit twice end finish onto timeline',
+  slates_paste_clip_settings: 'copy paste settings effects volume caption captions rest others give this one',
   slates_cut_by_transcript: 'take out part where i say mess up mistake words sentence bit',
   slates_clean_up_dialogue: 'ums uhs um uh filler silence silences pauses gaps dead air stumbles repeated tighten talking',
   slates_search_spoken: 'supercut quote phrase footage clip where say said every time word find together',
@@ -110,6 +112,11 @@ export const PLAIN_WORDS: Readonly<Record<string, string>> = {
   slates_freeze_frame: 'hold pause stop still stay on for a second',
   slates_fit_box: 'side by split screen two videos at once picture in corner small',
   slates_auto_colour_clip: 'colours dull washed out flat better fix match balance too dark yellow blue orange cold colder warm warmer all same look grade',
+  slates_read_colour: 'check too dark bright blown out highlights washed cast skin tones tone levels exposure right measure numbers scopes',
+  slates_match_colour: 'match matching same colours camera cameras second first one before consistent different reference photo',
+  slates_list_looks: 'which looks have saved presets preset pick choose from starter show',
+  slates_manage_look: 'save saved keep colour grade preset next put delete rename',
+  slates_export_look: 'save give grade colour lut cube file resolve monitor',
   slates_add_adjustment_layer: 'look filter over whole everything warm old film vintage cinematic mood moody moodier darker warmer colder contrast shot on lut grade',
   slates_mask_subject: 'behind person head text title cut out background blur blurry blurred focus green screen',
   slates_add_transition: 'fade dissolve melt blend swipe wipe between two clips into each other black smooth',
@@ -131,6 +138,7 @@ export const PLAIN_WORDS: Readonly<Record<string, string>> = {
 
   // Sound
   slates_auto_duck: 'music too loud quieter lower down when talk talking voice speak hear over under',
+  slates_get_auto_duck: 'check still going down dips dip under voice music right place moved voiceover',
   slates_match_loudness: 'whole too quiet loud volume phone louder overall youtube level hardly hear lufs mix master quieter than everyone else other ads',
   slates_get_timeline_loudness: 'whole too quiet loud volume how lufs true peak integrated meter',
   slates_update_timeline_track: 'music quieter louder volume down up turn all mute',
