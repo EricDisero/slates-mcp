@@ -6230,8 +6230,7 @@ export function videoCostKey(input: {
     }
     const face = input.seedanceRealFace ? '-realface' : input.seedanceFace ? '-face' : ''
     if (refVideo.billed > 0) {
-      // EvoLink (the AI-face rail) bills a reference on max(input, output) +
-      // output on 2.0 and 2.5. Mirrors seedanceBilledRefSeconds in slate pricing.ts.
+      // Each rail bills a short reference its own way: seedanceBilledInputSeconds.
       // Never clamped: a total past the last priced key is no price at all, and
       // `referenceSecondsRefusal` has already refused a set outside the row's bounds.
       const billedIn = seedanceBilledInputSeconds(input.model, input.seedanceRealFace ? 'real' : input.seedanceFace, refVideo.billed, input.duration)

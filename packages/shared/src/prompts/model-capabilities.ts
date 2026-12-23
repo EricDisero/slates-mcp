@@ -654,10 +654,19 @@ export const SEEDANCE_26: Readonly<Record<string, {
   },
 }
 
+/**
+ * The reference-video seconds a Seedance take bills on top of its output, from
+ * the ceiled combined reference seconds. The one home of the rule: the server,
+ * the desktop quote and the agent quote all call it.
+ *   - EvoLink (`face` true) bills the longer of input and output.
+ *   - BytePlus (`face` false) bills at least two thirds of the output, rounded
+ *     up. Its calculator's rows: slates-api docs/seedance-2-6-and-happywan-4k.md.
+ *   - fal (`face` 'real') bills the input as given.
+ */
 export function seedanceBilledInputSeconds(model: string, face: boolean | 'real' | undefined, input: number, output: number): number {
   if (input <= 0) return 0
   if (face === true && model !== 'seedance-2.5-edit') return Math.max(input, output)
-  if (SEEDANCE_26[model] && !face) return Math.max(input, 4)
+  if (SEEDANCE_26[model] && !face) return Math.max(input, Math.ceil((output * 2) / 3))
   return input
 }
 
