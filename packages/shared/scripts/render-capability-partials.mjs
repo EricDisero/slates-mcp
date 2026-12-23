@@ -66,23 +66,23 @@ const deviationPct = Math.round((DEVIATION_FACTOR - 1) * 100)
 /** The one place these four facts are written for a human to read. */
 const thresholds = `<!-- GENERATED from @slatesvideo/shared — do not edit between the markers.
      Source: CONFIRM_CREDITS, DEVIATION_FACTOR and the audio bounds in
-     packages/shared/src/operations/index.ts. Every number here is REFUSED by an
-     op when a prompt gets it wrong, which is why none of them is typed by hand
-     any more: this block replaced four claims that contradicted the code. -->
+     packages/shared/src/operations/index.ts. -->
 
 **The thresholds, from the code that enforces them:**
 
 - **Confirm gate:** above **${CONFIRM_CREDITS} credits** an op returns \`requires_confirm\` and will not <!-- src: price: CONFIRM_CREDITS, 2026-11-26 -->
   proceed until you re-call with \`confirm: true\`. This is a code gate, not permission to spend: every generation still needs the user-approved plan or quote.
 - **Deviation pause:** the desktop Slates Director stops and re-asks when projected generation spend
-  exceeds the approved plan by more than **${deviationPct}%**. You do not trigger this; the app does.
+  exceeds the approved plan by more than **${deviationPct}%**. This is no headroom: a step priced above what the user approved needs a fresh OK.
 - **Seed Audio duration:** **${SEED_AUDIO_MIN_SECONDS}–${SEED_AUDIO_MAX_SECONDS} seconds.** There is no duration
   parameter on the model — the number you pass is written into the prompt AND is what the user is
   billed. Outside that range the op refuses rather than clamping.
-- **Sound Effects duration:** **${ELEVEN_SFX_MIN_SECONDS}–${ELEVEN_SFX_MAX_SECONDS} seconds**, billed per second, never left for the
-  model to pick.
+- **Sound Effects duration:** **${ELEVEN_SFX_MIN_SECONDS}–${ELEVEN_SFX_MAX_SECONDS} whole seconds**, billed per second, never left for the
+  model to pick. Trim a shorter hit on the timeline.
 
-Never quote a credit figure from memory: \`slates_estimate_generation_cost\` returns the real one.`
+- **The user's own limits:** read what is left with \`slates_get_spend_limits\` before quoting a batch.
+
+Never quote a credit figure from memory: \`slates_estimate_generation_cost\` returns the real one, \`slates_get_board_quote\` for saved Shots.`
 
 const { defaultModelFor } = await import(pathToFileURL(join(pkgRoot, 'dist/prompts/model-facts.js')).href)
 const { DEFAULT_GPT_QUALITY } = await import(pathToFileURL(join(pkgRoot, 'dist/prompts/model-capabilities.js')).href)
@@ -111,7 +111,7 @@ const sheetToolDefaults = `**What the sheet tools render on** (omit \`model\`, e
 ${sheetLine('character-sheet', 'Character identity sheet')}
 ${sheetLine('environment-plate', 'Establishing image')}
 
-Price a sheet for that model at ${SHEET_TOOL_ASPECT_RATIO}, with resolution and quality left at their defaults.${billsInputs ? ' Every input image bills: pass `referenceImages` (the base image, plus the item\'s current picture and original source when they differ), or take the quote the sheet tool returns without `confirm`.' : ''} **Never 4K** — no identity gain at sheet scale, wasted spend.`
+Price a sheet for that model at ${SHEET_TOOL_ASPECT_RATIO}, with resolution and quality left at their defaults.${billsInputs ? ' Every input image bills: pass `referenceImages` (the base image, plus the item\'s current picture and original source when they differ).' : ''}`
 const modelRouting = ['**Current model routing, generated from the operation routing source:**', ...[['image', 'generate'], ['video', 'generate'], ['video', 'edit'], ['audio', 'generate']].map(([kind, route]) => `### ${kind} ${route}\n\n${shared.describeRouting(kind, route)}`)].join('\n\n')
 const files = { 'thresholds.md': thresholds, 'image-defaults.md': imageDefaults, 'sheet-tool-defaults.md': sheetToolDefaults, 'model-routing.md': modelRouting }
 

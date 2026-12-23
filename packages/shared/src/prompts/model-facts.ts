@@ -243,7 +243,7 @@ export const MODEL_FACTS: ModelFact[] = [
     label: 'Nano Banana 3',
     kind: 'image',
     ...caps('nano-banana-3'),
-    notes: 'Only headless image seat. Use for multi-reference edits, transparent PNGs, 8K delivery, or graphics that call for specific colors and typography.',
+    notes: 'The likeness seat: a real person\'s identity sheet and tight close-ups. Also masked edits, transparent PNGs, 8K delivery and exact hex colors. Only headless image seat.',
   },
   {
     id: 'gpt-image-2-6-flare',
@@ -256,7 +256,7 @@ export const MODEL_FACTS: ModelFact[] = [
     label: 'GPT Image 2.6 Flare',
     kind: 'image',
     ...caps('gpt-image-2-6-flare'),
-    notes: 'THE FAST GPT IMAGE SEAT — OpenAI\'s small model, optimized for SPEED. Route here when speed matters: drafts, exploration, volume. TEXT / DIAGRAM / PANEL work — shot grids, text-bearing panels. When quality outranks speed, escalate to Sunburst. Own content filter, distinct from Gemini\'s. Killed by a head-to-head at the intended crop going the other way.',
+    notes: 'THE FAST GPT IMAGE SEAT — OpenAI\'s small model, optimized for SPEED. Route here when speed matters: drafts, exploration, volume. TEXT / DIAGRAM / PANEL work — shot grids, text-bearing panels. When quality outranks speed, escalate to Sunburst. Own content filter.',
   },
   {
     id: 'gpt-image-2-6-sunburst',
@@ -267,7 +267,7 @@ export const MODEL_FACTS: ModelFact[] = [
     label: 'GPT Image 2.6 Sunburst',
     kind: 'image',
     ...caps('gpt-image-2-6-sunburst'),
-    notes: 'THE QUALITY GPT IMAGE SEAT — OpenAI\'s most capable image model, same price as Flare, deliberately SLOWER. Route here for polish over realism: designed graphics, dense in-image text and layout, and multi-reference edits where every reference must survive into one frame. Explore on Flare, finish on Sunburst.',
+    notes: 'THE QUALITY GPT IMAGE SEAT — OpenAI\'s most capable image model, same price as Flare, deliberately SLOWER. Route here for polish over realism: designed graphics, dense in-image text and layout, and multi-reference edits where every reference must survive into one frame. Photoreal people go to Seedream 5.5. Explore on Flare, finish on Sunburst.',
   },
   {
     id: 'flux-3',
@@ -292,7 +292,7 @@ export const MODEL_FACTS: ModelFact[] = [
     label: 'Seedream 5.5',
     kind: 'image',
     ...caps('seedream-5-5'),
-    notes: 'DEFAULT IMAGE MODEL — the realism seat: photoreal people, places and products, and start and end frames for video, where it holds fidelity better than the GPT Image seats. Cheaper than every other seat at full quality (GPT Image on its low and medium tiers costs less) and less filtered, though it can still reject a prompt. Renders a TRANSPARENT background on request (backgroundMode). Go to Sunburst for designed graphics and dense in-image text.',
+    notes: 'DEFAULT IMAGE MODEL — the realism seat: photoreal people, places and products, and start and end frames for video, where it holds fidelity better than the GPT Image seats. Low-cost from text alone; every reference image adds to the price, so pass referenceImages when quoting. Less filtered, though it can still reject a prompt. Renders a TRANSPARENT background on request (backgroundMode). Go to Sunburst for designed graphics and dense in-image text.',
   },
   {
     id: 'seedance-2',
@@ -303,7 +303,7 @@ export const MODEL_FACTS: ModelFact[] = [
     kind: 'video',
     ...caps('seedance-2'),
     audioRefNeedsCompanion: true,
-    notes: 'The lower-cost Seedance seat through native 4K (Pro), with the same physics, effects and scale strengths; shorter takes, fewer references, no timestamps. VIDEO-ONLY. A bare "seedance" still resolves here for older CLIs that expect 4K.',
+    notes: 'The lower-cost Seedance seat through native 4K (Pro), with the same physics, effects and scale strengths; shorter takes, fewer references, no timestamps. VIDEO-ONLY.',
   },
   {
     id: 'seedance-2.5',
@@ -326,7 +326,7 @@ export const MODEL_FACTS: ModelFact[] = [
     kind: 'video',
     // Takes reference images (subject swaps, location swaps, painted Video Brush masks) on BytePlus and EvoLink.
     ...caps('seedance-2.5-edit'),
-    notes: 'DEFAULT VIDEO EDIT MODEL — the flagship video-to-video edit seat: takes the source clip plus reference images (character swaps, location swaps, painted Video Brush masks), takes longer clips than Omni Flash, and edits audio on the same row (re-voice, re-accent, translate with re-fitted lips, replace BGM). Set seedanceFace: true when an AI character face is visible. Costs about 1.2x a plain 2.5 generation of the same length: an edit bills at twice the reduced video-reference rate.',
+    notes: 'DEFAULT VIDEO EDIT MODEL — the flagship video-to-video edit seat: takes the source clip plus reference images (character swaps, location swaps, painted Video Brush masks), takes longer clips than Omni Flash, and edits audio on the same row (re-voice, re-accent, translate with re-fitted lips, replace BGM). Set seedanceFace: true when an AI character face is visible. Real-person footage it rejects goes to Omni Flash 1.2 Edit or Muse Video 2 Edit. Costs about 1.2x a plain 2.5 generation of the same length: an edit bills at twice the reduced video-reference rate.',
   },
   {
     id: 'kling-v4.5',
@@ -349,7 +349,7 @@ export const MODEL_FACTS: ModelFact[] = [
     label: 'Gemini Omni Flash 1.2',
     kind: 'video',
     ...caps('omni-flash-1-2'),
-    notes: 'Google\'s video model with native synced audio in the same pass; 1080p and 4K are upscales of its 720p render. Takes a start frame with an optional last frame, or reference images plus short reference videos that carry a likeness (their audio is ignored), with no audio references. Describe each input\'s role in plain words; it reads no tags. It cuts between shots by default, so ask for a single shot. Route here for cheap takes with sound and reference-driven character consistency; H3 and H3 Max Turbo cost less per second. VIDEO-ONLY. Hero-shot quality against Seedance is not yet measured.',
+    notes: 'Google\'s video model with native synced audio in the same pass; 1080p and 4K are upscales of its 720p render. Takes a start frame with an optional last frame, or reference images plus short reference videos that carry a likeness (their audio is ignored), with no audio references. Describe each input\'s role in plain words; it reads no tags. It cuts between shots by default, so ask for a single shot. Route here for short takes that need a start frame beside references, or a likeness carried by a clip; H3 and H3 Max Turbo cost less per second. VIDEO-ONLY. Hero-shot quality against Seedance is not yet measured.',
   },
   {
     id: 'omni-flash-1-2-edit',
@@ -392,7 +392,7 @@ export const MODEL_FACTS: ModelFact[] = [
     // from the base row: "Audio cannot be the only reference input; provide at
     // least one reference image or video with it."
     audioRefNeedsCompanion: true,
-    notes: 'THE SPEED SEAT, dearer than base H3 at 768p and equal at 480p — never the cheap H3 and never the default. A post-train of the H3 weights: MEASURED 2026-08-27 at about 12x faster than base H3 on the same prompt and params, queue to finished file, plus a thin vendor-reported quality edge. It tops out at a 1080p refinement of its 768p render. It takes the same omni-reference set as base H3 and animates start and end frames — but not both in one call, the same as base H3: frames and references go to different endpoints. Never describe this row as taking no image or reference input. Route here when a fast turnaround on text-to-video or a start-frame shot is worth the premium.',
+    notes: 'THE SPEED SEAT, dearer than base H3 at 768p and equal at 480p — never the cheap H3 and never the default. A post-train of the H3 weights: MEASURED 2026-08-27 at about 12x faster than base H3 on the same prompt and params, queue to finished file, plus a thin vendor-reported quality edge. It tops out at a 1080p refinement of its 768p render. It takes the same omni-reference set as base H3 and animates start and end frames — but not both in one call, the same as base H3: frames and references go to different endpoints. Route here when a fast turnaround on text-to-video or a start-frame shot is worth the premium.',
   },
   {
     id: 'minimax-h3-max-turbo',
@@ -478,7 +478,7 @@ export const MODEL_FACTS: ModelFact[] = [
     label: 'ElevenLabs Sound Effects v2',
     kind: 'audio',
     ...caps('eleven-sfx'),
-    notes: 'ONE-SHOT SOUND EFFECT with an EXACT duration — route here for a single hit that must land on a frame (door slam, whoosh, impact, UI blip) or for a seamless loop. AUDIO-ONLY. For layered scenes with dialogue or room tone, seed-audio-1.5 does it in one pass instead.',
+    notes: 'ONE-SHOT SOUND EFFECT with an EXACT duration — route here for a single hit that must land on a frame, or a seamless loop, when the free pack (slates_list_stock_sfx) has nothing that fits. AUDIO-ONLY. For layered scenes with dialogue or room tone, seed-audio-1.5 does it in one pass instead.',
   },
   {
     id: 'seed-tts-3',

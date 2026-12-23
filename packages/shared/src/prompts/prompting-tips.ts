@@ -96,8 +96,8 @@ const SEEDANCE: PromptingTipsEntry = {
       },
       {
         heading: 'Lighting is a top quality lever',
-        example: 'A cool-white diagonal beam from upper left, dust particles drifting through...',
-        note: 'Lighting & color tone has its own slot in the official formula. Describe it before or alongside the subject.',
+        example: 'One tungsten lamp on the desk is the only light. It catches the left side of her face; the room behind her falls to black.',
+        note: 'Name one source, where it sits, what it lights and what stays dark. Lighting has its own slot in the official formula: put it before or beside the subject.',
       },
     ],
     [
@@ -109,7 +109,7 @@ const SEEDANCE: PromptingTipsEntry = {
       {
         heading: 'Slow, gentle, continuous movement',
         example: 'slowly raise a hand · quickly turn the head · walk slowly · sit down naturally with the motion',
-        note: 'Official rule: name the body part and quantify range, speed and force — and prefer small continuous movement over sprints, big jumps and violent rolls. Slow-motion is supported in natural language; "fast" is a known quality-degrading word.',
+        note: 'Official rule: name the body part and quantify range, speed and force — and prefer small continuous movement over sprints, big jumps and violent rolls. Slow motion can be asked for in plain words.',
       },
       {
         heading: 'Externalize emotion',
@@ -142,12 +142,12 @@ const SEEDANCE: PromptingTipsEntry = {
       {
         heading: 'Multi-character shots — forbid twins',
         example: 'Throughout the video, characters with completely identical appearance, clothing, and accessories are prohibited. Do not generate duplicate avatars or a twin effect.',
-        note: 'With several characters in frame, Seedance can render the same person twice. ByteDance\'s fix: bind each character to its image ("Marcus (image 1)"), append that constraint verbatim at the end, and prefer single-person reference photos. Past 4 reference people, stability drops — compose a group still first.',
+        note: 'With several characters in frame, Seedance can render the same person twice. ByteDance\'s fix: bind each character to its image ("Marcus (image 1)"), append that constraint verbatim at the end, and prefer single-person reference photos. On 2.0, stability drops past 4 reference people, so compose a group still first; 2.5 stays stable up to about 8.',
       },
     ],
   ],
   footer: [
-    'Quality and constraint slots have their own official vocabulary: ask for "HD, rich details, cinematic texture, natural colors, soft lighting" — not "8K / masterpiece / trending on artstation." Seedance has no negative-prompt field, so constraints go inline: "keep it subtitle-free", "do not generate a logo", "do not generate a watermark".',
+    'Say how the picture looks, not how good it is: the light source, what falls dark, the grain. Skip "8K / masterpiece / trending on artstation." Seedance has no negative-prompt field, so constraints go inline: "keep it subtitle-free", "do not generate a logo", "do not generate a watermark".',
     'Style block at the end: one primary anchor plus 2-3 supporting details. End with "Single continuous take" if you want one shot with no cuts. Never write "no cut" or "seamless transition" — those aren\'t in the training vocabulary.',
     'Multi-modal: up to 9 images, 3 videos and 3 audio references — 12 files in total, with the reference video capped at 15 seconds combined and the audio at 15. An audio reference on 2.0 needs at least one image or video alongside it (2.5 accepts audio on its own). Cite them by type and index — "Zhang San@Image 1", or the "Marcus (image 1)" form Slates composes from your @mentions. Never cite an asset ID instead of the image number; the model can\'t associate the two. Max length: 4,000 characters.',
     'A reference VIDEO changes the price: it bills input seconds PLUS output seconds, summed across every clip attached. Two 5-second references on an 8-second generation bills 18 seconds, not 8. The Generate button and the duration menu both show that total before you commit. Over the cap is refused rather than trimmed, precisely so you are never charged for a clip the model never saw.',
@@ -171,7 +171,7 @@ const SEEDANCE_25: PromptingTipsEntry = {
       {
         heading: 'Do not write edit instructions here',
         example: '\u274c a wide shot of the workshop, remove the tripod\n\u2705 the workshop bench, clear and uncluttered',
-        note: 'With references attached, "add", "insert", "remove", "delete", "modify", "replace", "change", "extend" and "continue" make Seedance 2.5 treat the request as a video EDIT, and it then fails on constraints it never set — after the job has queued. Describe the finished frame instead. To actually edit a clip, attach it and pick Seedance 2.5 Edit.',
+        note: 'With a reference video attached, "add", "insert", "remove", "delete", "modify", "replace", "change", "extend" and "continue" make Seedance 2.5 treat the request as a video EDIT, and it then fails on constraints it never set — after the job has queued. Describe the finished frame instead. To actually edit a clip, attach it and pick Seedance 2.5 Edit.',
         critical: true,
       },
       {
@@ -210,7 +210,7 @@ const SEEDANCE_25_EDIT: PromptingTipsEntry = {
   label: 'Seedance 2.5 Edit',
   intro: [
     'Seedance 2.5 Edit changes an existing clip: attach the clip, describe only what should be different, and the original motion, framing and timing are kept. Alongside Muse Video 2 Edit, it accepts clips up to 30 seconds (4 to 30s, against 3-15s on Omni Flash Edit) and adds up to 5 reference or mask images.',
-    'Output length and aspect ratio follow the SOURCE clip, so there is no duration or ratio control — the clip you attach is the quote. Output is 480p, 720p or 1080p with native audio.',
+    'Output length and aspect ratio follow the SOURCE clip, so there is no duration or ratio control — the clip you attach is the quote. Output is 480p, 720p (the default), 1080p or, with Pro, 4K, with native audio.',
   ],
   columns: [
     [
@@ -303,7 +303,7 @@ const KLING_4_5: PromptingTipsEntry = {
   ],
   footer: [
     'No separate negative prompt field: write exclusions inline ("no subtitles, no on-screen text, no watermark, no background music").',
-    'Audio is always generated and included in the price. If you plan to score in Slates with Suno or Stock SFX, end with "Audio: no background music. Sound effects and ambience only."',
+    'Audio is always generated and included in the price. To add your own music track on the timeline, end with "Audio: no background music. Sound effects and ambience only."',
   ],
 }
 
@@ -354,7 +354,7 @@ const OMNI_FLASH: PromptingTipsEntry = {
       },
       {
         heading: 'Know its role',
-        note: 'Drafts and audio in one pass; H3 and H3 Max Turbo cost less per second. For hero shots, Seedance 2.5 (the default) or Seedance 2.0 (4K, cheaper) still win.',
+        note: 'Drafts and audio in one pass; H3 and H3 Max Turbo cost less per second. For hero shots, start on Seedance 2.5, the default.',
       },
     ],
   ],
@@ -386,7 +386,7 @@ const OMNI_FLASH_EDIT: PromptingTipsEntry = {
     ],
     [
       {
-        heading: 'No conditional timing cues',
+        heading: 'One effect on an action already in the clip, never a chain of cues',
         example: '❌ ...appears WHEN he calls it, perches AS he walks',
         note: "Beat-by-beat stage directions cued to moments in the footage hard-fail the request. Collapse to one continuous action; the model syncs it to the footage's own motion.",
       },
@@ -410,7 +410,7 @@ const GPT_IMAGE_26: PromptingTipsEntry = {
   label: 'GPT Image 2.6',
   intro: [
     'Two tiers at the same price: Flare is the faster one; Sunburst is the better-quality one, and slower. Explore on Flare, finish on Sunburst.',
-    'The photoreal front-runner for people, and the most reliable model for readable text, ordered panels and exact placement.',
+    'The most reliable model for readable text, ordered panels, designed graphics and exact placement. For photoreal people and video start frames, use Seedream 5.5, the default image model.',
   ],
   columns: [
     [
@@ -456,13 +456,13 @@ const NANO_BANANA: PromptingTipsEntry = {
     [
       {
         heading: 'Cinematic prompt formula',
-        example: 'Film still from [Director] [genre]. Shot on [camera] with [lens]. [Subject + action]. [3-5 details]. [Lighting]. [Color palette]. [Film stock].',
-        note: 'Specific gear beats generic descriptors. "ARRI Alexa 65 with Panavision anamorphic" outperforms "cinematic camera."',
+        example: '[Subject + action], [place], [every garment]. [One light source, where it sits, what stays dark]. [How bright it looks]. [Lens and what it does to the picture]. [Colour]. [One film stock or era].',
+        note: 'Light and exposure do the work. Name at most one or two gear or film words: a pile of them dulls the picture.',
       },
       {
         heading: 'Named lenses + apertures',
         example: '85mm f/1.4 · 135mm f/2.8 · 50mm f/1.2 · 35mm f/2 · Panavision anamorphic · 400mm telephoto',
-        note: 'Describe the intended perspective, depth of field and texture alongside the lens. A model does not guarantee physical lens simulation.',
+        note: 'Describe the intended perspective, depth of field and texture alongside the lens.',
       },
       {
         heading: 'Named film stocks (one per prompt)',
@@ -505,22 +505,22 @@ const NANO_BANANA: PromptingTipsEntry = {
       {
         heading: 'Reference images — say what each one supplies',
         example: 'Marcus (image 1) sits across from the woman (image 2) in the cafe (image 3).',
-        note: `Up to 14 refs (10 object + 4 character — caps don't trade). ${PARTIALS['reference-tips-short']}`,
+        note: `Up to 14 refs. ${PARTIALS['reference-tips-short']}`,
       },
       {
         heading: 'Common fixes',
-        example: 'Hands → "five fingers, natural proportions"\nText → quote-wrap "HEADLINE" + describe the type\nLeft/right → "from the character\'s perspective"',
+        example: 'Hands → say what each one does: "her right hand grips the mug by its handle"\nText → quote-wrap "HEADLINE" + describe the type\nLeft/right → "from the character\'s perspective"',
         note: "Default left/right is the viewer's perspective. Surreal prompts trip uncanny valley — the model drags toward realism. For surrealism, lean hard into \"painted\" / \"illustrated\".",
       },
       {
         heading: 'Resolution tactics',
-        example: '1k = drafts · 2k = hero · 4k = print/final',
+        example: '1k = drafts · 2k = default, hero · 4k = print/final · 8k = delivery that needs the pixels',
         note: 'Pick by need. 2K+ allocates more tokens to surface detail, so texture vocab (pores, fabric weave, grain) compounds at higher resolution.',
       },
     ],
   ],
   footer: [
-    'Boring vs Cinema. Boring: "Wide shot of man on dock looking at forest." Cinema: "Direct overhead drone shot on weathered dock. Single figure climbing up frame bottom. Boot prints leading toward shore. Pale winter light. Anamorphic flare. Desaturated blue/slate palette. Kodak Portra 400 grain. Map of threat."',
+    'Boring vs Cinema. Boring: "Wide shot of man on dock looking at forest." Cinema: "A drone looks straight down on a weathered dock. One man climbs up from the bottom of the frame, wet boot prints trailing behind him toward shore. Low winter sun rakes in from the left and throws his shadow long across the planks; the water beside them stays almost black. Desaturated blue and slate grey, fine film grain."',
     "Three-attempt checkpoint. If three iterations on the same prompt haven't landed, stop re-rolling and diagnose the reference, prompt structure and model fit before the next spend. Usually the structure is wrong, not the seed.",
   ],
 }
@@ -622,7 +622,7 @@ const ELEVEN_SFX: PromptingTipsEntry = {
       },
       {
         heading: 'Know its role',
-        note: 'One precise effect on a known frame. Full rooms and layered scenes are cheaper and better in one Seed Audio pass.',
+        note: 'Check Stock SFX first: common hits, whooshes, risers and clicks are there for free. Generate here for one precise effect the pack lacks. Full rooms and layered scenes are cheaper and better in one Seed Audio pass.',
       },
     ],
   ],
@@ -747,7 +747,7 @@ const SEED_TTS_3: PromptingTipsEntry = {
 const INWORLD_TTS: PromptingTipsEntry = {
   label: 'Inworld TTS-2',
   intro: [
-    'The voice model: one named voice saying one line. Unlike every other surface in Slates, the prompt is not a description of what you want — it IS the words that get spoken, verbatim, and its length is what you are billed for.',
+    'The model for cloning a voice from a clip or designing one in words; for a ready-made narrator use Seed TTS 3.0. The prompt is not a description of what you want — it IS the words that get spoken, verbatim, and its length is what you are billed for.',
     'A voice belongs to a character, the same way a face does. Build it once from a clip or a description, then send it lines.',
   ],
   columns: [
@@ -786,8 +786,8 @@ const INWORLD_TTS: PromptingTipsEntry = {
         note: 'Full stops buy a beat; commas do not. Write the line the way it is said.',
       },
       {
-        heading: 'One line, one take',
-        note: 'Split a paragraph into separate generations so a bad clause costs one re-roll instead of the whole speech. Max 2,000 characters per take.',
+        heading: 'Keep a short speech in one take',
+        note: 'Speech bills in blocks of 250 characters, so splitting a shorter speech costs more. Split a long one where the speaker would pause. Max 2,000 characters per take.',
       },
       {
         heading: 'Spell out anything ambiguous',
@@ -905,7 +905,7 @@ const MUSE_VIDEO_2: PromptingTipsEntry = {
     ],
   ],
   footer: [
-    'Results vary between takes, so judge a prompt on more than one, and keep the user\'s own wording rather than heavily rewriting it.',
+    'If a take misses, change one thing in the prompt before you pay for another.',
   ],
 }
 

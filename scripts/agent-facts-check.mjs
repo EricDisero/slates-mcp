@@ -138,7 +138,8 @@ assert.equal(findBannedTokens(s25, 'video', 'slates-prompting-seedance-2-5').len
 assert.deepEqual(refusableBannedTokens('He walks to the door.', 'video', 'slates-prompting-kling-v4-5'), [])
 assert.equal(findBannedTokens('He walks to the door.', 'video', 'slates-prompting-kling-v4-5').length, 1)
 // The plain ones refuse, and carry the skill's own line for the refusal to quote.
-const [cin] = refusableBannedTokens('quiet cinematic mood', 'image', 'slates-prompting-nano-banana-3')
-assert.equal(cin.token, 'cinematic')
-assert.match(cin.note, /standing alone — always specify \*which cinema\*/)
+const [plain] = refusableBannedTokens('a quiet masterpiece', 'image', 'slates-prompting-nano-banana-3')
+assert.equal(plain.token, 'masterpiece')
+assert.ok(plain.note)
+assert.deepEqual(refusableBannedTokens('quiet cinematic mood', 'image', 'slates-prompting-nano-banana-3'), [], 'only wrong standing alone')
 console.log('agent-facts: never-use lists drop the skills\' positive forms; "edit" refuses only with a reference video; context-only rules stay warnings')
