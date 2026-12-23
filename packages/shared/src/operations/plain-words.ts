@@ -98,7 +98,7 @@ export const PLAIN_WORDS: Readonly<Record<string, string>> = {
   slates_sync_audio_waveform: 'recorded sound separately line up match microphone camera out of multicam',
 
   // How a clip looks and plays
-  slates_update_clip: 'speed up faster slower slow motion fast twice half brighter darker lighter colour black white green screen reverse backwards volume louder quieter loud fade in out blur filter crop',
+  slates_update_clip: 'speed up faster slower slow motion fast twice half brighter darker lighter colour black white green screen reverse backwards volume louder quieter loud fade in out blur blurry filter crop warm warmer cold colder cool cooler temperature orange yellow blue bluer red contrast pop punchy vivid tone down sky blown shadows highlights lut film grain harsh light golden hour saturation',
   slates_set_optical_flow: 'slow motion choppy jerky smooth smoother',
   slates_punch_in: 'zoom closer slowly slow push emphasise face when say',
   slates_set_clip_keyframes: 'zoom move slowly closer animate pan slide grow drift ken burns push keyframe keyframed ease',
@@ -109,9 +109,9 @@ export const PLAIN_WORDS: Readonly<Record<string, string>> = {
   slates_set_camera_shake: 'shaking earthquake bass drum hit rumble impact handheld alive energy',
   slates_freeze_frame: 'hold pause stop still stay on for a second',
   slates_fit_box: 'side by split screen two videos at once picture in corner small',
-  slates_auto_colour_clip: 'colours dull washed out flat better fix match balance too dark yellow blue grade',
-  slates_add_adjustment_layer: 'look filter over whole everything warm old film vintage cinematic mood grade',
-  slates_mask_subject: 'behind person head text title cut out background blur green screen',
+  slates_auto_colour_clip: 'colours dull washed out flat better fix match balance too dark yellow blue orange cold colder warm warmer all same look grade',
+  slates_add_adjustment_layer: 'look filter over whole everything warm old film vintage cinematic mood moody moodier darker warmer colder contrast shot on lut grade',
+  slates_mask_subject: 'behind person head text title cut out background blur blurry blurred focus green screen',
   slates_add_transition: 'fade dissolve melt blend swipe wipe between two clips into each other black smooth',
   slates_update_transition: 'change longer shorter fade dissolve swipe between clips',
   slates_remove_transition: 'delete get rid of take out fade dissolve swipe wipe effect between clips',
