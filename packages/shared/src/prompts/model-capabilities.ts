@@ -638,14 +638,14 @@ export const SEEDANCE_26: Readonly<Record<string, {
   'seedance-2.6': {
     byteplusId: 'dreamina-seedance-2-6-261215',
     falRoot: 'bytedance/seedance-2.6',
-    byteplus: { base: { '720p': 0.253, '1080p': 0.622, '4k': 1.011 }, vref: { '720p': 0.1512, '1080p': 0.374, '4k': 0.6221 } },
+    byteplus: { base: { '720p': 0.253, '1080p': 0.622, '4k': 1.011 }, vref: { '720p': 0.1512, '1080p': 0.37422, '4k': 0.62208 } },
     evolink: { base: { '720p': 0.293 * 1.1, '1080p': 0.721 * 1.1, '4k': 1.164 * 1.1 }, vref: { '720p': 0.176 * 1.1, '1080p': 0.434 * 1.1, '4k': 0.716 * 1.1 } },
     fal: { base: { '720p': 0.50544, '1080p': 1.24416, '4k': 2.02176 }, vref: { '720p': 0.3024, '1080p': 0.74844, '4k': 1.24416 } },
   },
   'seedance-2.6-flash': {
     byteplusId: 'dreamina-seedance-2-6-flash-261215',
     falRoot: 'bytedance/seedance-2.6/flash',
-    byteplus: { base: { '480p': 0.050, '720p': 0.102, '1080p': 0.204 }, vref: { '480p': 0.03072, '720p': 0.06048, '1080p': 0.1215 } },
+    byteplus: { base: { '480p': 0.050, '720p': 0.102, '1080p': 0.204 }, vref: { '480p': 0.030744, '720p': 0.06048, '1080p': 0.1215 } },
     evolink: {
       base: { '480p': 0.059 / 0.8 * 1.1, '720p': 0.115 / 0.8 * 1.1, '1080p': 0.232 / 0.8 * 1.1 },
       vref: { '480p': 0.037 / 0.8 * 1.1, '720p': 0.069 / 0.8 * 1.1, '1080p': 0.138 / 0.8 * 1.1 },
@@ -1802,7 +1802,8 @@ export function checkReferenceSeconds(
   if (opts.face !== undefined && /^seedance-/.test(model) && !model.endsWith('-edit')) {
     const provider = opts.face === 'real' ? 'fal' : opts.face ? 'evolink' : 'byteplus'
     const problem = referenceDurationProblem(kind, known, SEEDANCE_REFERENCE_SECONDS[provider][model === 'seedance-2' ? '2.0' : '2.5'][kind], name)
-    if (problem) return verdict(problem.error)
+    // Audio has no other window: the row's own maximum below is for a route nobody has named yet.
+    if (problem || kind === 'audio') return verdict(problem?.error ?? null)
   }
   const { clip, min, max, basis } = referenceSecondsBounds(model, kind)
   if (clip && known.some((sec) => !referenceClipInBounds(model, kind, sec))) {

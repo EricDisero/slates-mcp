@@ -299,6 +299,18 @@ for (const model of VIDEO_MODELS.filter((m) => MODEL_CAPABILITIES[m].referenceVi
   assert.equal(videoCostKey({ model, duration: 5, videoRefSeconds: 6.9 }), key.replace(/-14s$/, '-12s'), `${model}: videoRefSeconds is one clip`)
 }
 
+// A known Seedance route is held to its provider's audio seconds and nothing else: fal takes up to 30.2 in total, the
+// others up to 30, exactly what the server measures (`SEEDANCE_REFERENCE_SECONDS`).
+for (const model of ['seedance-2.5', 'seedance-2.6', 'seedance-2.6-flash']) {
+  for (const [face, clips, fits] of [
+    ['real', [30.1], true], ['real', [15.1, 15.1], true], ['real', [30.21], false], ['real', [1.79], false],
+    [false, [30], true], [false, [30.04], false], [true, [15, 15], true], [true, [15.1, 15.1], false],
+  ]) {
+    const { error } = checkReferenceSeconds(model, 'audio', clips, { face, measured: true })
+    assert.equal(error === null, fits, `${model}, face ${face}, audio [${clips}]s: ${error ?? 'accepted'}`)
+  }
+}
+
 // Reference images at a resolution with no reference slot are refused from the row, before the quote.
 for (const [model, cap] of Object.entries(MODEL_CAPABILITIES)) {
   for (const videoResolution of cap.noReferenceImagesAt ?? []) {
