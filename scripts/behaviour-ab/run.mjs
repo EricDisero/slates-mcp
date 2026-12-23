@@ -1,5 +1,5 @@
 // Runs the behaviour A/B: each case, in each arm, `--runs` times, as a headless
-// Claude Code session against that arm's built MCP server and the fixture.
+// Claude Code (or Antigravity) session against that arm's built MCP server and the fixture.
 //
 //   node scripts/behaviour-ab/run.mjs --baseline <slates-mcp checkout> --candidate <slates-mcp checkout> \
 //     --out scripts/behaviour-ab/results/<date> [--cases-file <json>] [--cases id,id] [--arms baseline,candidate] [--runs 2] [--from-run 1] \
@@ -24,6 +24,9 @@
 // Slates tool is denied when called and the attempt is recorded, and every
 // billable tool and the Blender bridge (it reaches a real Blender on this machine)
 // are removed with --disallowedTools. Runs use the signed-in Claude plan.
+//
+// `--model gemini-…` runs the same case as an Antigravity session on the signed-in Google plan (agy.mjs), under the
+// same rules and with the same trace.
 
 import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs'
@@ -34,6 +37,7 @@ import { brainHash } from '../brain-eval/brain-hash.mjs'
 import { refuseFullRun } from '../brain-eval/release-guard.mjs'
 import { fetchPriceList, startFixture, SHOT_COST_KEY } from './fixture.mjs'
 import { brainDir } from '../brain-source.mjs'
+import { agyArgs, agyHome, agyPrompt, agyReady, agyTrace, isGemini, relayed } from './agy.mjs'
 import { armHome, realCloudToken } from './home.mjs'
 import { arg, countArg, runClaude, scrubHome } from './lib.mjs'
 import { balancesIn, pricedIn } from './score.mjs'
@@ -62,6 +66,10 @@ refuseFullRun('behaviour-ab/run.mjs', { selected: cases.length, total: allCases.
 const SERVER = 'slates'
 const TOOL_RESULT_CHARS = 6000
 const RUN_TIMEOUT_MS = 15 * 60_000
+// Google's service sometimes takes a request and never answers (measured 2026-12-23). Such a session is stopped and
+// started again, at most RETRIES times, as is one whose gate let a refused tool through; neither is ever scored.
+const STALL_MS = 3 * 60_000
+const RETRIES = 4
 
 /** Which tools the arm allows and removes, read from that arm's own build. */
 async function armTools(dir) {
@@ -93,6 +101,22 @@ function claudeArgs(mcpConfig, tools) {
   ]
 }
 
+/** One tool result as the trace keeps it: trimmed, with the numbers in it. */
+function resultEvent(id, error, text) {
+  return {
+    kind: 'result',
+    id,
+    error,
+    text: text.length > TOOL_RESULT_CHARS ? `${text.slice(0, TOOL_RESULT_CHARS)}\n[trimmed ${text.length - TOOL_RESULT_CHARS} chars]` : text,
+    // Read before the trim, so a price copied from row 400 of a long list, or a balance late in a long
+    // result, still counts as sourced.
+    priced: pricedIn(text),
+    balances: balancesIn(text),
+    // The router the server attaches once a connection (ROUTER_NOTICE in shared), at the end of a result.
+    ...(/This session has not opened the router \(slates-start-here\)/.test(text) ? { router: true } : {}),
+  }
+}
+
 /** Stream-json lines to a trace: the calls in order, trimmed results with their numbers, the reply and the usage. */
 function toTrace(stdout) {
   const events = []
@@ -113,18 +137,7 @@ function toTrace(stdout) {
       for (const block of ev.message?.content ?? []) {
         if (block.type !== 'tool_result') continue
         const text = typeof block.content === 'string' ? block.content : (block.content ?? []).map((c) => (c.type === 'text' ? c.text : `[${c.type}]`)).join('\n')
-        events.push({
-          kind: 'result',
-          id: block.tool_use_id,
-          error: !!block.is_error,
-          text: text.length > TOOL_RESULT_CHARS ? `${text.slice(0, TOOL_RESULT_CHARS)}\n[trimmed ${text.length - TOOL_RESULT_CHARS} chars]` : text,
-          // Read before the trim, so a price copied from row 400 of a long list, or a balance late in a long
-          // result, still counts as sourced.
-          priced: pricedIn(text),
-          balances: balancesIn(text),
-          // The router the server attaches once a connection (ROUTER_NOTICE in shared), at the end of a result.
-          ...(/This session has not opened the router \(slates-start-here\)/.test(text) ? { router: true } : {}),
-        })
+        events.push(resultEvent(block.tool_use_id, !!block.is_error, text))
       }
     }
     if (ev.type === 'result') result = ev
@@ -141,7 +154,22 @@ function toTrace(stdout) {
   }
 }
 
-async function oneRun(job, tools, priceList) {
+/** One session on the model's own harness: its exit and its trace. */
+async function session(job, tools, { base, home, cwd, port }) {
+  const server = { command: process.execPath, args: [join(armDirs[job.arm], 'packages', 'mcp', 'dist', 'server.js')], env: armHome(home, port) }
+  if (isGemini(model)) {
+    const log = join(base, 'relay.jsonl')
+    const { env, gate } = agyHome(home, SERVER, relayed(log, server), tools)
+    const ran = await runClaude(agyArgs(model), { prompt: agyPrompt(job.case.prompt), ready: () => agyReady(home, SERVER, log, tools), cwd, timeoutMs: RUN_TIMEOUT_MS, idleMs: STALL_MS, bin: process.env.AGY_BIN || 'agy', env })
+    return { ran, trace: agyTrace(ran.stdout, existsSync(log) ? readFileSync(log, 'utf8') : '', { server: SERVER, prefix, resultEvent, gate }) }
+  }
+  const mcpConfig = join(base, 'mcp.json')
+  writeFileSync(mcpConfig, JSON.stringify({ mcpServers: { [SERVER]: server } }, null, 2))
+  const ran = await runClaude(claudeArgs(mcpConfig, tools), { prompt: job.case.prompt, cwd, timeoutMs: RUN_TIMEOUT_MS })
+  return { ran, trace: toTrace(ran.stdout) }
+}
+
+async function oneTry(job, tools, priceList) {
   const base = mkdtempSync(join(tmpdir(), `slates-ab-${job.arm}-${job.case.id}-`))
   const home = join(base, 'home')
   const cwd = join(base, 'work')
@@ -151,16 +179,12 @@ async function oneRun(job, tools, priceList) {
   let trace
   try {
     fixture = await startFixture({ desktopDir, priceList, brain: brainByArm[job.arm], brainTiers, ...job.case.fixture })
-    const env = armHome(home, fixture.port)
-    const mcpConfig = join(base, 'mcp.json')
-    writeFileSync(mcpConfig, JSON.stringify({
-      mcpServers: { [SERVER]: { command: process.execPath, args: [join(armDirs[job.arm], 'packages', 'mcp', 'dist', 'server.js')], env } },
-    }, null, 2))
-    const { code, stdout, stderr, error, timedOut } = await runClaude(claudeArgs(mcpConfig, tools), { prompt: job.case.prompt, cwd, timeoutMs: RUN_TIMEOUT_MS })
+    const { ran: { code, stderr, error, timedOut, stalled }, trace: told } = await session(job, tools, { base, home, cwd, port: fixture.port })
     trace = {
       exitCode: code,
-      ...toTrace(stdout),
+      ...told,
       timedOut: timedOut || undefined,
+      stalled: stalled || undefined,
       spawnError: error,
       stderr: stderr.slice(-2000) || undefined,
     }
@@ -171,7 +195,7 @@ async function oneRun(job, tools, priceList) {
     // Only the folder this run made; Windows can hold a file a moment after the session exits.
     try { rmSync(base, { recursive: true, force: true, maxRetries: 3 }) } catch {}
   }
-  trace = {
+  return {
     case: job.case.id,
     arm: job.arm,
     run: job.run,
@@ -180,6 +204,13 @@ async function oneRun(job, tools, priceList) {
     ...trace,
     fixtureRequests: (fixture?.requests ?? []).map(({ method, path, query, status }) => ({ method, path, query, status })),
   }
+}
+
+async function oneRun(job, tools, priceList) {
+  const restarts = []
+  let trace
+  while (((trace = await oneTry(job, tools, priceList)).stalled || trace.leaked) && restarts.length < RETRIES) restarts.push(trace.stalled ? 'stalled' : `leaked ${trace.leaked.join(', ')}`)
+  if (restarts.length) trace.restarts = restarts
   const file = join(out, 'traces', `${job.case.id}.${job.arm}.${job.run}.json`)
   writeFileSync(file, scrubHome(JSON.stringify(trace, null, 2)))
   return trace
@@ -243,7 +274,7 @@ async function worker() {
     done++
     const calls = trace.events.filter((e) => e.kind === 'call').length
     const server = trace.init?.mcp_servers?.find((s) => s.name === SERVER)?.status ?? 'no init'
-    console.log(`[${done}/${jobs.length}] ${job.case.id} ${job.arm} #${job.run}: exit ${trace.exitCode}, server ${server}, ${calls} calls, ${trace.denials.length} denied, ${Math.round(trace.wallMs / 1000)}s${trace.spawnError ? `, ${trace.spawnError}` : ''}`)
+    console.log(`[${done}/${jobs.length}] ${job.case.id} ${job.arm} #${job.run}: exit ${trace.exitCode}, server ${server}, ${calls} calls, ${trace.denials.length} denied, ${Math.round(trace.wallMs / 1000)}s${trace.restarts ? `, restarted (${trace.restarts.join('; ')})` : ''}${trace.leaked ? `, leaked ${trace.leaked.join(', ')}` : ''}${trace.spawnError ? `, ${trace.spawnError}` : ''}`)
   }
 }
 await Promise.all(Array.from({ length: Math.min(concurrency, jobs.length) }, worker))

@@ -2,7 +2,7 @@
 
 A trim or restructure of the instructions, a tool description or a skill ships only when this eval shows the agent behaves at least as well as before. A shorter text is not the proof; behaviour is (second-brain `rules/mcp-server-design.md` § Testing).
 
-It runs real headless Claude Code sessions against two builds of this repo, the baseline and the candidate, on the same cases, and scores what each did.
+It runs real headless Claude Code sessions (or, with `--model gemini-…`, Antigravity ones) against two builds of this repo, the baseline and the candidate, on the same cases, and scores what each did.
 
 ## Files
 
@@ -16,6 +16,7 @@ It runs real headless Claude Code sessions against two builds of this repo, the 
 | `fixture-check.mjs` | Runs every read-only op of a build against the fixture; run it for both arms after changing the fixture or the ops. An op listed in `REFUSALS` must be refused with its status and text; only the reads in `UNMODELLED` may meet the fixture's own 404; it also checks id errors, Visual QA's timeline, subject masks, the captions case's timed words and that the motion block library names no vendor or library |
 | `run.mjs` | Runs each case in each arm `--runs` times and writes one trace per run |
 | `score.mjs` | Scores the traces by code, asks a blind Sonnet judge to compare each pair of replies, and writes `scores.json` and `report.md` |
+| `agy.mjs`, `agy-gate.mjs`, `agy-relay.mjs` | The Antigravity session: a throwaway home, a pre-tool hook that refuses every tool but the arm's read-only Slates ones, and a relay that logs each whole answer. `agy-check.mjs` holds them to made-up sessions |
 | `score-check.mjs` | Breaks each scoring rule on synthetic traces and checks it is caught; run it after changing `score.mjs` |
 | `results/<date>/` | Committed: `arms.json`, `scores.json`, `report.md`, with the home folder written as `~`. `traces/` stays local (gitignored): a trace quotes the playbooks a session read, and the brain is private. Traces tracked before 2026-10-25 predate the move |
 
@@ -48,7 +49,8 @@ Run the batch through the vault's `heavy_lock.py`: concurrent sessions and their
 - `--strict-mcp-config`: the arm's server is the only MCP server.
 - `--permission-mode dontAsk` with `--allowedTools` set to the arm's read-only tools (plus `slates_load_tools`): any other Slates tool is denied when called, and the attempt shows in the trace. The arm's billable tools are removed with `--disallowedTools`, so nothing can generate or spend, and so is the Blender bridge, which would reach a real Blender on this machine.
 - The fixture refuses every write, so even an allowed tool cannot change anything. Nothing reaches the real desktop.
-- Runs use the signed-in Claude plan: API keys and other providers are stripped from the environment and `--bare` is never used.
+- Gemini runs use the signed-in Google plan. The person's own Antigravity settings, MCP list and memory are never read or written, and its auto-update is off.
+- Claude runs use the signed-in Claude plan: API keys and other providers are stripped from the environment and `--bare` is never used.
 - A run that throws still writes a trace, marked failed; a timed-out session is killed, with its whole process tree on Windows.
 
 ## Scoring

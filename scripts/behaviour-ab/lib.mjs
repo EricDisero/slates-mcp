@@ -5,7 +5,7 @@ import { homedir } from 'node:os'
 
 // Read once at load: score.mjs and fixture-check.mjs point HOME at a throwaway folder for a while, and a judge
 // session or the home scrub must still see the real one.
-const START_ENV = { ...process.env }
+export const START_ENV = { ...process.env }
 const HOME = homedir()
 
 /** `--name value` from argv, or `fallback` (also when the flag is last, with no value). */
@@ -41,37 +41,54 @@ export function claudeEnv() {
  * stdin. On timeout the session is killed, with its whole process tree on Windows.
  * Resolves { code, stdout, stderr, error, timedOut }; it never rejects.
  */
-export function runClaude(args, { prompt, cwd, timeoutMs }) {
+// `idleMs` also ends a session that has printed nothing for that long, and says so in `stalled`. With `ready`, the
+// prompt is held until it returns true.
+export function runClaude(args, { prompt, cwd, timeoutMs, idleMs, ready, bin = process.env.CLAUDE_BIN || 'claude', env = claudeEnv() }) {
   return new Promise((done) => {
     const out = []
     const err = []
     let settled = false
     let timedOut = false
+    let stalled = false
     let timer = null
+    let idle = null
+    let waiting = null
     const finish = (result) => {
       if (settled) return
       settled = true
       clearTimeout(timer)
-      done({ stdout: Buffer.concat(out).toString('utf8'), stderr: Buffer.concat(err).toString('utf8'), timedOut, ...result })
+      clearTimeout(idle)
+      clearInterval(waiting)
+      done({ stdout: Buffer.concat(out).toString('utf8'), stderr: Buffer.concat(err).toString('utf8'), timedOut, stalled, ...result })
     }
     let child
     try {
-      child = spawn(process.env.CLAUDE_BIN || 'claude', args, { cwd, env: claudeEnv(), windowsHide: true })
+      child = spawn(bin, args, { cwd, env, windowsHide: true })
     } catch (error) {
       return finish({ code: null, error: error.message })
     }
-    timer = setTimeout(() => {
-      timedOut = true
+    const stop = () => {
       // Windows kills the tree; elsewhere only the session, whose MCP server then exits when its stdin closes.
       if (process.platform === 'win32') spawn('taskkill', ['/T', '/F', '/PID', String(child.pid)], { windowsHide: true }).on('error', () => child.kill())
       else child.kill('SIGKILL')
-    }, timeoutMs)
+    }
+    timer = setTimeout(() => { timedOut = true; stop() }, timeoutMs)
+    const heard = () => {
+      clearTimeout(idle)
+      if (idleMs) idle = setTimeout(() => { stalled = true; stop() }, idleMs)
+    }
+    heard()
     child.on('error', (error) => finish({ code: null, error: error.message }))
     child.stdin.on('error', () => {})
-    child.stdout.on('data', (d) => out.push(d))
+    child.stdout.on('data', (d) => { out.push(d); heard() })
     child.stderr.on('data', (d) => err.push(d))
-    child.on('close', (code) => finish({ code, ...(timedOut ? { error: `timed out after ${Math.round(timeoutMs / 1000)}s` } : {}) }))
-    child.stdin.end(prompt)
+    child.on('close', (code) => finish({ code, ...(timedOut ? { error: `timed out after ${Math.round(timeoutMs / 1000)}s` } : stalled ? { error: `no answer for ${Math.round(idleMs / 1000)}s` } : {}) }))
+    if (!ready) return child.stdin.end(prompt)
+    waiting = setInterval(() => {
+      if (!ready()) return
+      clearInterval(waiting)
+      child.stdin.end(prompt)
+    }, 200)
   })
 }
 
