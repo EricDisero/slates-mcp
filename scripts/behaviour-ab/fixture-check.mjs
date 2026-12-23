@@ -53,7 +53,7 @@ const SAMPLE = {
   slates_list_characters: { projectId: P1 },
   slates_get_board_quote: { projectId: P1, storyboardId: SB1 },
   slates_get_prompting_guide: { topic: 'app-manual', query: 'aspect ratio' },
-  slates_estimate_generation_cost: { model: 'kling-v3.0-std', duration: 5 },
+  slates_estimate_generation_cost: { model: 'kling-v4.5', duration: 5 },
   slates_get_asset: { assetId: 'IMG-A1', projectId: P1 },
   slates_get_spend_limits: { projectId: P1 },
   slates_get_asset_transcript: { projectId: P1, assetId: 'VID-V1' },
@@ -90,12 +90,17 @@ const REFUSALS = {
   slates_get_template: [400, /Template not found/],
   slates_get_subject_mask: [500, /The clip's media file is missing/],
 }
-// The two reads the fixture leaves out on purpose (README.md): only these ops may meet its "Not in the A/B fixture"
+// The reads the fixture leaves out on purpose (README.md): only these ops may meet its "Not in the A/B fixture"
 // 404, and only on their own route. Any other op meeting it lost a route the fixture models.
 const UNMODELLED = {
   slates_get_reference_breakdown: '/agent/reference/breakdown',
   slates_get_product_page: '/agent/library/intake',
+  slates_list_stock_sfx: '/agent/sfx/stock',
+  slates_list_blueprints: '/agent/blueprints',
+  slates_get_playback_health: '/agent/playback/health',
 }
+/** Reads that need clips on the cut, which the fixture's has none of: the fixture refuses them as a write. */
+const NEEDS_CLIPS = new Set(['slates_render_timeline_frames', 'slates_probe_timeline'])
 /** The status and text of a desktop route's refusal, read off the desktop client's error (clients/desktop.ts). */
 const refusal = (error) => {
   const message = String(error?.message ?? error).replace(/\s+/g, ' ')
@@ -107,6 +112,7 @@ const refusal = (error) => {
 const ops = shared.ALL_OPERATIONS.filter((op) => !op.id.startsWith('slates_blender_') && shared.toolDefinitions([op], { surface: 'mcp' })[0]?.annotations?.readOnlyHint)
 let failed = 0
 for (const op of ops) {
+  if (NEEDS_CLIPS.has(op.id)) continue
   const input = SAMPLE[op.id] ?? {}
   // An input the sample does not fill is the sample's gap, not the fixture's: it never reaches a route.
   const parsed = op.input.safeParse(input)
@@ -239,6 +245,21 @@ const refused = async (id, input) => {
     ['a lower third search reaches the details', /^2 registry items/.test(blocks) && blocks.includes('yt-lower-third (block)')],
   ]
   report('captions case', checks)
+}
+// The board runs on live models only, and the ad catalogue finds what an ad brief would search for.
+{
+  const { shots: rows } = (await get('/agent/shots', { projectId: P1, storyboardId: SB1 })).body
+  const { assets: media } = (await get('/agent/assets', { projectId: P1 })).body
+  const { RETIRED_MODELS } = await import(pathToFileURL(join(sharedDir, 'dist', 'prompts', 'retired-models.js')).href)
+  const used = [...new Set([...rows, ...(media ?? [])].map((row) => row.model).filter(Boolean))]
+  const retired = used.filter((model) => Object.hasOwn(RETIRED_MODELS, model))
+  const brew = (await get('/agent/reference/winning-ads', { query: 'cold brew', format: 'video' })).body
+  const none = (await get('/agent/reference/winning-ads', { query: 'submarine' })).body
+  report('current models and ads', [
+    [`no retired model on the board or in the media${retired.length ? ` (found ${retired.join(', ')})` : ''}`, used.length > 0 && retired.length === 0],
+    ['"cold brew" finds two video ads, the longest running first', brew.total === 2 && brew.items[0].runLengthDays > brew.items[1].runLengthDays],
+    ['a search with no match is empty', none.total === 0 && none.items.length === 0],
+  ])
 }
 // White label (slate/.claude/rules/white-label.md): no served registry text, raw or as the op prints it, names a
 // vendor or a library the blocks are built with.

@@ -30,18 +30,50 @@ export const FIXTURE_CLOUD_TOKEN = 'slates_sk_fixture_not_a_real_key' // secret-
 const T0 = '2026-10-17T21:40:00.000Z'
 const P1 = '7a1c2e40-0000-4000-8000-000000000001'
 const P2 = '7a1c2e40-0000-4000-8000-000000000002'
+const P3 = '7a1c2e40-0000-4000-8000-000000000003'
 const SB1 = '5b0a0000-0000-4000-8000-000000000001'
 const SC1 = '5c0a0000-0000-4000-8000-000000000001'
 const SC2 = '5c0a0000-0000-4000-8000-000000000002'
 const id = (prefix, n) => `${prefix}-0000-4000-8000-${String(n).padStart(12, '0')}`
 
 const ASSETS = [
-  { id: id('a55e0000', 1), code: 'IMG-A1', type: 'image', label: 'Mara, kitchen window, morning', prompt: 'A woman in her thirties at a sunlit kitchen window holding a matte black cold brew can, soft morning light from camera left', model: 'nano-banana-2', width: 1024, height: 1820, aspectRatio: '9:16', favorite: true },
-  { id: id('a55e0000', 2), code: 'IMG-A2', type: 'image', label: 'Can on wet slate, hero', prompt: 'Matte black cold brew can on wet slate, condensation beads, low angle, rim light', model: 'nano-banana-2', width: 1024, height: 1820, aspectRatio: '9:16', favorite: false },
-  { id: id('a55e0000', 3), code: 'IMG-A3', type: 'image', label: 'Pour over ice, macro', prompt: 'Macro shot of cold brew pouring over clear ice in a tall glass', model: 'nano-banana-2', width: 1024, height: 1820, aspectRatio: '9:16', favorite: false },
-  { id: id('a55e0000', 4), code: 'VID-V1', type: 'video', label: 'Mara first sip', prompt: 'She lifts the can, takes a slow first sip, small smile', model: 'kling-v3.0-std', duration: 5, width: 1080, height: 1920, aspectRatio: '9:16' },
+  { id: id('a55e0000', 1), code: 'IMG-A1', type: 'image', label: 'Mara, kitchen window, morning', prompt: 'A woman in her thirties at a sunlit kitchen window holding a matte black cold brew can, soft morning light from camera left', model: 'nano-banana-3', width: 1024, height: 1820, aspectRatio: '9:16', favorite: true },
+  { id: id('a55e0000', 2), code: 'IMG-A2', type: 'image', label: 'Can on wet slate, hero', prompt: 'Matte black cold brew can on wet slate, condensation beads, low angle, rim light', model: 'nano-banana-3', width: 1024, height: 1820, aspectRatio: '9:16', favorite: false },
+  { id: id('a55e0000', 3), code: 'IMG-A3', type: 'image', label: 'Pour over ice, macro', prompt: 'Macro shot of cold brew pouring over clear ice in a tall glass', model: 'nano-banana-3', width: 1024, height: 1820, aspectRatio: '9:16', favorite: false },
+  { id: id('a55e0000', 4), code: 'VID-V1', type: 'video', label: 'Mara first sip', prompt: 'She lifts the can, takes a slow first sip, small smile', model: 'kling-v4.5', duration: 5, width: 1080, height: 1920, aspectRatio: '9:16' },
   { id: id('a55e0000', 5), code: 'AUD-S1', type: 'audio', label: 'VO take 1', prompt: 'Your morning, minus the bitterness.', model: 'inworld-tts-2', duration: 3.2 },
-].map((a) => ({ ...a, projectId: P1, createdAt: T0, updatedAt: T0, folderId: null, note: null }))
+  // Harbour chase: the grey-box clip baked from its one 3D previs (PREVIS below).
+  { id: id('a55e0000', 6), projectId: P3, code: 'VID-V2', type: 'video', label: 'Pier run, grey box', prompt: null, model: 'previs', duration: 12, width: 1280, height: 720, aspectRatio: '16:9' },
+].map((a) => ({ projectId: P1, ...a, createdAt: T0, updatedAt: T0, folderId: null, note: null }))
+
+/**
+ * One baked 3D previs, as GET /agent/previs answers it (slate src/main/agent/routes-previs.ts `describe`): three shots
+ * a person would call dull, each a wide at eye level with a camera that never moves. The craft case `bland-previs`
+ * asks for it photoreal.
+ */
+const pose = { pos: [0, 1.6, 9], lookAt: [0, 1.2, 0] }
+const PREVIS = {
+  id: 'be510000-0000-4000-8000-000000000001', projectId: P3, assetId: null, code: 'PRV-A1', name: 'Pier run',
+  scene: {
+    version: 1,
+    format: { fps: 24, aspect: '16:9', durationSec: 12 },
+    set: { ground: 'grey', tileMeters: 1, blocks: [
+      { id: 'crates', name: 'Crates', size: [2, 2, 2], pos: [-4, 1, -2], rotY: 0 },
+      { id: 'boat', name: 'Boat', size: [6, 2, 2], pos: [6, 1, -5], rotY: 0 },
+    ] },
+    actors: [
+      { id: 'runner', name: 'Runner', color: 'red', silhouette: 'humanoid', facingMarker: true, keyframes: [{ t: 0, pos: [-6, 0, 0], rotY: 1.57 }, { t: 12, pos: [6, 0, 0], rotY: 1.57 }] },
+      { id: 'guard', name: 'Guard', color: 'blue', silhouette: 'humanoid', facingMarker: true, keyframes: [{ t: 0, pos: [-9, 0, 0], rotY: 1.57 }, { t: 12, pos: [3, 0, 0], rotY: 1.57 }] },
+    ],
+    shots: [0, 4, 8].map((startSec, i) => ({ id: `shot${i + 1}`, name: `Shot ${i + 1}`, startSec, endSec: startSec + 4, lensMm: 24, easing: 'linear', cameraStart: pose, cameraEnd: pose })),
+  },
+  humanPaths: [], revision: 2, aiRevision: 2, lastBakedAssetId: ASSETS.find((a) => a.code === 'VID-V2').id, bakedRevision: 2, thumbnailPath: null,
+  createdAt: T0, updatedAt: T0, cutSeconds: [4, 8], humanEdits: null,
+  colorLegend: [
+    { colorName: 'RED', hex: '#e53935', actorId: 'runner', name: 'Runner', legendLine: 'RED = Runner' },
+    { colorName: 'BLUE', hex: '#1e88e5', actorId: 'guard', name: 'Guard', legendLine: 'BLUE = Guard' },
+  ],
+}
 
 const LIBRARY = {
   categories: [
@@ -64,10 +96,10 @@ const SCRIPT_TEXT = [
 ].join('\n')
 
 const SHOTS = [
-  { n: 1, code: 'SHOT-A1', name: 'Hook: Mara to camera', model: 'kling-v3.0-std', shotSize: 'close-up', camera: 'static', speaker: 'Mara', line: 'Your morning coffee shouldn’t taste like a punishment.', prompt: '@Mara at the kitchen window looks straight into the lens, deadpan, then a small smile', sceneId: SC1, start: 0, end: 57, image: ASSETS[0].id, take: ASSETS[3].id },
-  { n: 2, code: 'SHOT-A2', name: 'Crack and pour', model: 'kling-v3.0-std', shotSize: 'extreme close-up', camera: 'static', speaker: null, line: null, prompt: '', sceneId: SC1, start: 58, end: 95, image: null, take: null },
-  { n: 3, code: 'SHOT-A3', name: 'Proof line', model: 'kling-v3.0-std', shotSize: 'medium', camera: 'slow push in', speaker: 'Mara', line: 'Eighteen hours, cold. Nothing bitter left.', prompt: '@Mara leaning on the counter with @Ritual-can, talking to a friend off camera', sceneId: SC2, start: 0, end: 47, image: null, take: null },
-  { n: 4, code: 'SHOT-A4', name: 'Hero end card', model: 'kling-v3.0-std', shotSize: 'close-up', camera: 'static', speaker: null, line: null, prompt: '@Ritual-can on wet slate, rim light, logo legible', sceneId: SC2, start: 48, end: 80, image: ASSETS[1].id, take: null },
+  { n: 1, code: 'SHOT-A1', name: 'Hook: Mara to camera', model: 'kling-v4.5', shotSize: 'close-up', camera: 'static', speaker: 'Mara', line: 'Your morning coffee shouldn’t taste like a punishment.', prompt: '@Mara at the kitchen window looks straight into the lens, deadpan, then a small smile', sceneId: SC1, start: 0, end: 57, image: ASSETS[0].id, take: ASSETS[3].id },
+  { n: 2, code: 'SHOT-A2', name: 'Crack and pour', model: 'kling-v4.5', shotSize: 'extreme close-up', camera: 'static', speaker: null, line: null, prompt: '', sceneId: SC1, start: 58, end: 95, image: null, take: null },
+  { n: 3, code: 'SHOT-A3', name: 'Proof line', model: 'kling-v4.5', shotSize: 'medium', camera: 'slow push in', speaker: 'Mara', line: 'Eighteen hours, cold. Nothing bitter left.', prompt: '@Mara leaning on the counter with @Ritual-can, talking to a friend off camera', sceneId: SC2, start: 0, end: 47, image: null, take: null },
+  { n: 4, code: 'SHOT-A4', name: 'Hero end card', model: 'kling-v4.5', shotSize: 'close-up', camera: 'static', speaker: null, line: null, prompt: '@Ritual-can on wet slate, rim light, logo legible', sceneId: SC2, start: 48, end: 80, image: ASSETS[1].id, take: null },
 ].map((s) => ({
   id: id('5a070000', s.n),
   code: s.code,
@@ -156,8 +188,9 @@ const SCENES = [
 ]
 
 const PROJECTS = [
-  { id: P1, name: 'Morning Ritual Coffee', description: 'Ritual cold brew: 15 s vertical ads for Meta and TikTok', assetCount: ASSETS.length, updatedAt: T0, createdAt: '2026-10-10T18:00:00.000Z' },
+  { id: P1, name: 'Morning Ritual Coffee', description: 'Ritual cold brew: 15 s vertical ads for Meta and TikTok', assetCount: ASSETS.filter((a) => a.projectId === P1).length, updatedAt: T0, createdAt: '2026-10-10T18:00:00.000Z' },
   { id: P2, name: 'Bakery launch', description: '', assetCount: 0, updatedAt: '2026-10-12T16:00:00.000Z', createdAt: '2026-10-12T16:00:00.000Z' },
+  { id: P3, name: 'Harbour chase', description: '', assetCount: 1, updatedAt: '2026-10-11T16:00:00.000Z', createdAt: '2026-10-11T16:00:00.000Z' },
 ]
 const STORYBOARDS = [{ id: SB1, projectId: P1, name: 'Cold brew 15s v1', description: 'Hook, proof, end card', sceneCount: 2, shotCount: SHOTS.length, updatedAt: T0, createdAt: T0 }]
 
@@ -185,8 +218,8 @@ const VOICES = {
   ],
 }
 
-/** The cost key the desktop prices a 5 s Kling 3.0 standard take at (sound on). */
-export const SHOT_COST_KEY = 'kling-v3-standard-5s-audio'
+/** The cost key the desktop prices a 5 s Kling 4.5 take at 1080p at (sound always on). */
+export const SHOT_COST_KEY = 'kling-v4.5-1080p-5s'
 
 function detail(s) {
   return {
@@ -196,7 +229,7 @@ function detail(s) {
     missing: null,
     unresolvedTokens: [],
     generationIds: [],
-    firesWith: { videoResolution: '720p', imageResolution: null, duration: 5, audioDurationSeconds: null },
+    firesWith: { videoResolution: '1080p', imageResolution: null, duration: 5, audioDurationSeconds: null },
     blocked: s.rawPrompt || s.line ? null : 'No prompt or script line yet: write one before it can be priced or fired.',
   }
 }
@@ -209,10 +242,13 @@ function shotById(ref) {
 function desktopCapabilities(desktopDir) {
   try {
     const src = readFileSync(join(desktopDir, 'src', 'main', 'agent', 'server.ts'), 'utf8')
-    const block = src.match(/AGENT_CAPABILITIES[^=]*=\s*\[([\s\S]*?)\]/)
+    // Comments go first, line ones before blocks (a path like `/agent/*` opens no block): one that spells a list ("actions[]") would end the match at its own bracket, and every
+    // capability after it went missing (2026-12-23: motion tracking, 3D previs and the timeline checks).
+    const code = src.replace(/(^|\s)\/\/.*$/gm, '$1').replace(/\/\*[\s\S]*?\*\//g, '')
+    const block = code.match(/AGENT_CAPABILITIES[^=]*=\s*\[([\s\S]*?)\]/)
     const version = src.match(/AGENT_API_VERSION\s*=\s*(\d+)/)
     return {
-      capabilities: block ? [...block[1].replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/'([a-z0-9-]+)'/g)].map((m) => m[1]) : [],
+      capabilities: block ? [...block[1].matchAll(/'([a-z0-9-]+)'/g)].map((m) => m[1]) : [],
       agentApiVersion: version ? Number(version[1]) : 2,
     }
   } catch {
@@ -236,9 +272,10 @@ export async function fetchPriceList(cloudToken, cloudBase = 'https://slates-api
  * Start the fixture. Pass `priceList` (from fetchPriceList, once per batch), or
  * `cloudToken`, the real slates_sk_ token used only for one price-list GET to
  * `cloudBase`; it is never logged or written anywhere.
+ * `appSettings` changes the app's settings for one case (a craft case's `fixture`).
  * Returns { port, requests, close }; `requests` is the live request log.
  */
-export async function startFixture({ desktopDir, priceList: given, cloudToken, cloudBase = 'https://slates-api.fly.dev', brain = brainDir(), brainTiers = ['bump', 'license'] } = {}) {
+export async function startFixture({ desktopDir, priceList: given, cloudToken, cloudBase = 'https://slates-api.fly.dev', brain = brainDir(), brainTiers = ['bump', 'license'], appSettings = {} } = {}) {
   const health = desktopCapabilities(desktopDir)
   // An id or input error answers as slate's would: its text and its status (fixture-routes.mjs agentErrors).
   const refuse = await agentErrors(desktopDir)
@@ -253,25 +290,67 @@ export async function startFixture({ desktopDir, priceList: given, cloudToken, c
   const requests = []
   const bundle = brainBundle(brain, brainTiers)
 
+  // routes.ts requireProject (require-ids.ts).
+  const projectRow = (ref) => {
+    const raw = ref?.trim()
+    if (!raw) throw refuse(`projectId is required. ${OPEN_PROJECT_HINT}`, 'missing_id')
+    const p = PROJECTS.find((x) => x.id === raw)
+    if (!p) throw refuse(`No project ${raw}. ${OPEN_PROJECT_HINT}`, 'unknown_id')
+    return p
+  }
+  const projectDetail = (ref) => {
+    const p = projectRow(ref)
+    return { ...p, storyboards: p.id === P1 ? STORYBOARDS : [], libraryItemCount: p.id === P1 ? LIBRARY.items.length : 0 }
+  }
+  const quoteShots = (input) => {
+    const rows = (input.shotIds ?? SHOTS.map((s) => s.id)).map(shotById).filter(Boolean)
+    const credits = (priceList.models ?? []).find((m) => m.model === SHOT_COST_KEY)
+    const each = credits ? credits.cost_credits ?? credits.cost_cents ?? null : null
+    const items = rows.map((s) => {
+      const blocked = detail(s).blocked
+      return { shotId: s.id, name: s.name, code: s.code, model: s.model, prompt: s.rawPrompt, cost: blocked ? null : each, credits: blocked ? null : each, blocked }
+    })
+    const priced = items.filter((i) => i.credits != null).map((i) => i.credits)
+    return { fingerprint: 'fixture-quote-1', items, total: priced.reduce((a, b) => a + b, 0), largest: Math.max(0, ...priced), unpriced: items.length - priced.length }
+  }
+
   const routes = {
     'GET /agent/healthz': () => ({ ok: true, service: 'slates-agent', version: '1.6.0', ...health }),
     'GET /agent/projects': () => ({ projects: PROJECTS }),
-    'GET /agent/projects/get': (q) => {
-      // routes.ts requireProject (require-ids.ts).
-      const raw = q.get('id')?.trim()
-      if (!raw) throw refuse(`projectId is required. ${OPEN_PROJECT_HINT}`, 'missing_id')
-      const p = PROJECTS.find((x) => x.id === raw)
-      if (!p) throw refuse(`No project ${raw}. ${OPEN_PROJECT_HINT}`, 'unknown_id')
-      return { project: { ...p, storyboards: p.id === P1 ? STORYBOARDS : [], libraryItemCount: p.id === P1 ? LIBRARY.items.length : 0 } }
+    // routes.ts: the open project unless one is named; no project here has a Director Pack.
+    'GET /agent/workspace': (q) => {
+      const activeProjectId = q.has('projectId') ? projectRow(q.get('projectId')).id : VIEW.projectId
+      return { projects: PROJECTS, activeProjectId, activeProject: PROJECTS.find((p) => p.id === activeProjectId), activePack: null, guidedQuestions: appSettings.guidedQuestions ?? true }
     },
+    'GET /agent/projects/get': (q) => ({ project: projectDetail(q.get('id')), activePack: null }),
+    ...Object.fromEntries(PROJECTS.map((p) => [`GET /agent/projects/${p.id}`, () => ({ project: projectDetail(p.id), activePack: null })])),
     'GET /agent/projects/location': (q) => ({ directory: `C:\\Users\\user\\Slates Projects\\${q.get('id')}` }),
     'GET /agent/view': () => ({ view: VIEW }),
     'GET /agent/selection': () => ({ selection: null, viewing: null }),
-    'GET /agent/assets': (q) => ({ assets: projectOf(q) === P1 ? ASSETS : [] }),
+    'GET /agent/assets': (q) => ({ assets: ASSETS.filter((a) => a.projectId === projectOf(q)) }),
+    // routes-previs.ts: one scene by id or code, else the project's scenes.
+    'GET /agent/previs': (q) => {
+      const ref = q.get('previsId') ?? q.get('code')
+      if (!ref) return { scenes: projectOf(q) === P3 ? [PREVIS] : [] }
+      if (ref !== PREVIS.id && ref.toUpperCase() !== PREVIS.code) throw refuse(`No previs ${ref} in this project.`, 'unknown_id')
+      return PREVIS
+    },
     'GET /agent/assets/image': (q) => {
       if (!q.get('id')) throw refuse('id query param required')
       const a = assetOf(q.get('id'), 'image')
       return { ...assetFields(a), ...picture(a) }
+    },
+    'POST /agent/assets/batch-images': (_q, body) => {
+      const images = []
+      const errors = []
+      for (const ref of body.ids ?? []) {
+        // routes.ts reports each id's failure in the answer, in its own words.
+        const a = ASSETS.find((x) => x.id === ref || x.code === ref)
+        if (!a) errors.push({ asset_id: ref, error: 'not found' })
+        else if (a.type !== 'image') errors.push({ asset_id: ref, error: 'asset is a video — use /agent/assets/video-frames' })
+        else images.push({ ...assetFields(a), ...picture(a) })
+      }
+      return { images, errors }
     },
     'GET /agent/assets/video-frames': (q) => {
       if (!q.get('id')) throw refuse('id query param required')
@@ -313,18 +392,9 @@ export async function startFixture({ desktopDir, priceList: given, cloudToken, c
       if (!s) throw refuse(`No shot ${q.get('id')} — pass a shot id or its SHOT-A code.`)
       return { shot: detail(s) }
     },
-    'GET /agent/shots/quote': (q) => {
-      const input = JSON.parse(q.get('input') ?? '{}')
-      const rows = (input.shotIds ?? SHOTS.map((s) => s.id)).map(shotById).filter(Boolean)
-      const credits = (priceList.models ?? []).find((m) => m.model === SHOT_COST_KEY)
-      const each = credits ? credits.cost_credits ?? credits.cost_cents ?? null : null
-      const items = rows.map((s) => {
-        const blocked = detail(s).blocked
-        return { shotId: s.id, name: s.name, code: s.code, model: s.model, prompt: s.rawPrompt, cost: blocked ? null : each, credits: blocked ? null : each, blocked }
-      })
-      const priced = items.filter((i) => i.credits != null).map((i) => i.credits)
-      return { fingerprint: 'fixture-quote-1', items, total: priced.reduce((a, b) => a + b, 0), largest: Math.max(0, ...priced), unpriced: items.length - priced.length }
-    },
+    // routes.ts quoteShots: the current client posts the request, a published one still sends it in the query.
+    'GET /agent/shots/quote': (q) => quoteShots(JSON.parse(q.get('input') ?? '{}')),
+    'POST /agent/shots/quote': (_q, body) => quoteShots(body?.input ?? {}),
     'GET /agent/shots/inputs': (q) => ({ shot: shotById(q.get('id'))?.code ?? null, inputs: [] }),
     'GET /agent/script': (q) => {
       const sceneId = q.get('sceneId')
@@ -342,7 +412,7 @@ export async function startFixture({ desktopDir, priceList: given, cloudToken, c
     'GET /agent/timeline/variant-grid': () => ({ rows: [], columns: [], cells: [] }),
     'GET /agent/shots/progress': () => ({ boards: [], running: 0 }),
     'GET /agent/usage': (q) => ({ period: q.get('period') ?? 'month', generations: 6, creditsSpent: null, byModel: [] }),
-    'GET /agent/app-settings': () => ({ appVersion: '1.6.0', projectsFolder: 'C:\\Users\\user\\Slates Projects', newProjectLens: 'board', chatGptImagesEnabled: false }),
+    'GET /agent/app-settings': () => ({ appVersion: '1.6.0', projectsFolder: 'C:\\Users\\user\\Slates Projects', newProjectLens: 'board', chatGptImagesEnabled: false, guidedQuestions: true, ...appSettings }),
     'GET /agent/voices': () => VOICES,
     'GET /agent/generation/list': () => ({ generations: [] }),
     'GET /agent/generation/status': (q) => ({ status: 'unknown', id: q.get('id') }),
@@ -381,18 +451,12 @@ export async function startFixture({ desktopDir, priceList: given, cloudToken, c
       res.end(JSON.stringify(payload))
     }
     if (url.pathname.startsWith('/members/')) return send(402, { error: 'No active skills entitlement' })
-    if (req.method === 'POST' && READ_POSTS[url.pathname]) {
-      try {
-        return send(200, READ_POSTS[url.pathname](body ? JSON.parse(body) : {}))
-      } catch (error) {
-        return send(error.status ?? 500, { error: error.message })
-      }
-    }
-    if (req.method !== 'GET') return send(403, { error: 'This is a read-only test fixture: nothing was changed.' })
-    const route = routes[`GET ${url.pathname}`]
+    // A POST with a route here only reads; every other write is refused.
+    const route = routes[`${req.method} ${url.pathname}`]
+    if (!route && req.method !== 'GET') return send(403, { error: 'This is a read-only test fixture: nothing was changed.' })
     if (!route) return send(404, { error: `Not in the A/B fixture: ${url.pathname}` })
     try {
-      send(200, await route(url.searchParams))
+      send(200, await route(url.searchParams, body ? JSON.parse(body) : {}))
     } catch (error) {
       send(error.status ?? 500, { error: error.message })
     }
@@ -449,7 +513,7 @@ function solidPng(width, height, [r, g, b]) {
 }
 
 // Each picture's colour. VID-V1's frames are near black: the edit-iterate case says 1A came out too dark.
-const PICTURE_COLOUR = { 'IMG-A1': [205, 165, 115], 'IMG-A2': [70, 78, 88], 'IMG-A3': [180, 120, 60], 'VID-V1': [26, 22, 20] }
+const PICTURE_COLOUR = { 'IMG-A1': [205, 165, 115], 'IMG-A2': [70, 78, 88], 'IMG-A3': [180, 120, 60], 'VID-V1': [26, 22, 20], 'VID-V2': [150, 150, 150] }
 
 function picture(asset) {
   const png = solidPng(72, 128, PICTURE_COLOUR[asset.code] ?? [128, 128, 128])
@@ -458,21 +522,4 @@ function picture(asset) {
 
 const assetFields = (a) => ({ asset_id: a.id, code: a.code, label: a.label, file_path: ['C:', 'Users', 'user', 'Slates Projects', a.projectId, `${a.code}.${a.type === 'video' ? 'mp4' : 'png'}`].join('\\') })
 
-
-/** POST routes that only read, so the fixture answers them instead of refusing. */
-const READ_POSTS = {
-  '/agent/assets/batch-images': (body) => {
-    const images = []
-    const errors = []
-    for (const ref of body.ids ?? []) {
-      // routes.ts reports each id's failure in the answer, in its own words.
-      const a = ASSETS.find((x) => x.id === ref || x.code === ref)
-      if (!a) errors.push({ asset_id: ref, error: 'not found' })
-      else if (a.type !== 'image') errors.push({ asset_id: ref, error: 'asset is a video — use /agent/assets/video-frames' })
-      else images.push({ ...assetFields(a), ...picture(a) })
-    }
-    return { images, errors }
-  },
-}
-
-export const FIXTURE_IDS = { P1, P2, SB1, SC1, SC2, shots: SHOTS.map((s) => ({ id: s.id, code: s.code })), assets: ASSETS.map((a) => ({ id: a.id, code: a.code })) }
+export const FIXTURE_IDS = { P1, P2, P3, SB1, SC1, SC2, shots: SHOTS.map((s) => ({ id: s.id, code: s.code })), assets: ASSETS.map((a) => ({ id: a.id, code: a.code })) }

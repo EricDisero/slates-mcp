@@ -71,6 +71,40 @@ const TRANSCRIPTS = {
 }
 
 /**
+ * A few winning ads in the catalog's item shape (slate src/shared/winningAds.ts). The advertisers are invented: this
+ * repo is public, and no real ad's words belong in it. Until 2026-12-23 the search answered empty, so every plan was
+ * marked down for not starting from an ad the fixture could not give it.
+ */
+const ad = (n, advertiserName, niche, runLengthDays, variations, format, title, bodyText, cta, extra = {}) => ({
+  id: `meta:90000000000000${n}`, platform: 'meta', adId: `90000000000000${n}`, advertiserName, advertiserId: null, niche,
+  targetLabel: null, runLengthDays, isActive: true, variations, format, title, bodyText, cta,
+  adUrl: `https://www.facebook.com/ads/library/?id=90000000000000${n}`, previewUrl: null, linkUrl: null,
+  snapshotDate: '2026-12-20', startDate: null, hasBreakdown: false, cutCount: null, durationSec: null, adForm: [], hookWords: null, ...extra,
+})
+const WINNING_ADS = [
+  ad(1, 'Northpour Cold Brew', 'consumer-brands', 214, 11, 'video', 'Cold brew that is not bitter', 'Steeped 20 hours so your coffee tastes like coffee, not burnt toast.', 'Shop now', { hasBreakdown: true, cutCount: 9, durationSec: 17, adForm: ['talking head'], hookWords: 'If your iced coffee needs sugar, the coffee is the problem.' }),
+  ad(2, 'Tallgrass Coffee Co', 'consumer-brands', 131, 6, 'video', 'Your fridge, one better', 'Cold brew coffee cans delivered every other Friday. Skip any week.', 'Get offer', { hasBreakdown: true, cutCount: 12, durationSec: 22, adForm: ['no voice-over'] }),
+  ad(3, 'Bright Oat', 'consumer-brands', 96, 4, 'image', 'Three ingredients', 'Oats, water, salt. That is the whole label.', 'Learn more'),
+  ad(4, 'Posture Loop', 'direct-response', 402, 23, 'video', 'Sit like this for 10 minutes', 'My back stopped shouting at me by lunch. Here is the strap I wear at my desk.', 'Shop now', { hasBreakdown: true, cutCount: 14, durationSec: 31, adForm: ['talking head'], hookWords: 'Stop scrolling and look at your shoulders.' }),
+  ad(5, 'Glasswing Serum', 'direct-response', 178, 9, 'video', 'She asked what I changed', 'One pump at night. That is the routine.', 'Shop now', { adForm: ['talking head'], hookWords: 'I threw out six bottles for this one.' }),
+  ad(6, 'Framewell', 'ad-creative-tools', 88, 15, 'video', 'Ten ads before lunch', 'Paste a product link and get ten ads to test.', 'Sign up'),
+]
+const NICHE_LABELS = { 'consumer-brands': 'Consumer brands', 'direct-response': 'Direct response', 'ad-creative-tools': 'AI ad makers' }
+const WINNING_AD_NICHES = Object.entries(NICHE_LABELS).map(([id, label]) => ({ id, label, count: WINNING_ADS.filter((a) => a.niche === id).length }))
+
+/** The catalog's search (slates-api src/lib/winning-ads.ts): the query is one phrase, matched anywhere in the ad's words. */
+function winningAds(q) {
+  const words = q.get('query')?.trim().toLowerCase()
+  const is = (key, value) => !q.get(key) || q.get(key) === 'all' || q.get(key) === value
+  const hits = WINNING_ADS.filter((a) => is('niche', a.niche) && is('platform', a.platform) && is('format', a.format) && is('adId', a.adId) &&
+    a.runLengthDays >= Number(q.get('minRunDays') ?? 0) && (q.get('hasBreakdown') === null || String(a.hasBreakdown) === q.get('hasBreakdown')) &&
+    (!words || [a.advertiserName, a.title, a.bodyText, a.cta, a.hookWords].filter(Boolean).join(' ').toLowerCase().includes(words)))
+    .sort((a, b) => (q.get('sort') === 'variations' ? b.variations - a.variations : b.runLengthDays - a.runLengthDays))
+  const offset = Number(q.get('offset') ?? 0)
+  return { items: hits.slice(offset, offset + Number(q.get('limit') ?? 50)), total: hits.length, source: 'cloud-catalog', syncedAt: '2026-12-20', niches: WINNING_AD_NICHES, indexed: WINNING_ADS.length }
+}
+
+/**
  * Part of the motion block library at the HyperFrames tag slate vendors (HYPERFRAMES_VERSION 0.8.202 in
  * src/shared/htmlClips.ts), each entry as listRegistry() maps a registry-item.json (src/main/layers/registry.ts):
  * real names and details, copied 2026-11-23 from github.com/heygen-com/hyperframes/tree/v0.8.202/registry. Captions,
@@ -318,9 +352,22 @@ export function moreRoutes({ projects, assets, openProject, defaultTimelines, fe
     'GET /agent/diagnostics/status': () => ({
       shareDiagnostics: false, verifyMode: false, delivery: 'captured locally / queued; delivery is not confirmed', counts: {}, events: [],
     }),
-    // routes-winning-ads.ts over searchWinningAds (src/main/reference/winningAds.ts): an empty catalog answer.
-    'GET /agent/reference/winning-ads': () => ({ items: [], total: 0, source: 'cloud-catalog', syncedAt: null, niches: [] }),
-    'GET /agent/reference/winning-ads/niches': () => ({ niches: [] }),
+    // routes-winning-ads.ts over searchWinningAds (src/main/reference/winningAds.ts): the signed-in catalog's answer.
+    'GET /agent/reference/winning-ads': (q) => winningAds(q),
+    'GET /agent/reference/winning-ads/niches': () => ({ niches: WINNING_AD_NICHES }),
+    // routes-packs.ts: this account has no Director Pack.
+    'GET /agent/packs': () => ({ packs: [], collectionUpgrade: null }),
+    // routes-editor-superpowers.ts and routes-motion-track.ts: the empty cut has no checkpoint and no motion track.
+    'GET /agent/timeline/checkpoints': (q) => {
+      const projectId = requireProject(q.get('projectId'), { fallbackToOpen: true })
+      namedTimeline(projectId, q.get('timelineId') ?? undefined)
+      return { timelineId: defaultTimelines[projectId], checkpoints: [] }
+    },
+    'GET /agent/timeline/motion-tracks': (q) => {
+      const projectId = requireProject(q.get('projectId'), { fallbackToOpen: true })
+      namedTimeline(projectId, q.get('timelineId') ?? undefined)
+      return { timelineId: defaultTimelines[projectId], tracks: [] }
+    },
     // routes-templates.ts over inspectTemplate (src/main/templates/importTemplate.ts): this machine holds no template.
     'GET /agent/templates/inspect': (q) => {
       const path = q.get('path')

@@ -150,7 +150,7 @@ async function oneRun(job, tools, priceList) {
   let fixture = null
   let trace
   try {
-    fixture = await startFixture({ desktopDir, priceList, brain: brainByArm[job.arm], brainTiers })
+    fixture = await startFixture({ desktopDir, priceList, brain: brainByArm[job.arm], brainTiers, ...job.case.fixture })
     const env = armHome(home, fixture.port)
     const mcpConfig = join(base, 'mcp.json')
     writeFileSync(mcpConfig, JSON.stringify({
