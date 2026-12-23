@@ -431,6 +431,14 @@ await assert.rejects(seedSpeech('a'.repeat(9999) + '漢'), /10000.*characters/, 
   // The HappyWan reference key names the input + output bill, including when the registry prices it on demand.
   {
     const { ctx, calls } = makeMockCtx()
+    // The HappyWan 4K key names its input seconds: without that reference it never becomes an output-only take.
+    for (const [clips, said] of [[[], /needs a reference video/], [[3], /price as happywan-vref-4k-5s-in3s/]]) {
+      const primeKey = 'happywan-vref-4k-5s-in5s'
+      const reply = await generateVideo.run(generateVideo.input.parse({ model: primeKey, projectId, prompt: 'She turns.', aspectRatio: '16:9',
+        ...(clips.length ? { videoReferenceAssetIds: ['VID-V9'], videoReferenceSecondsEach: clips } : {}) }), ctx)
+      assert.match(reply.data.message, said, JSON.stringify(reply.data))
+      assert.equal(reply.data.approvedCredits, undefined, 'a key and a request that disagree offer no price')
+    }
     const model = 'happywan-vref-720p-15s'
     // Some registries return this price only when queried by exact key.
     const dynamic = { cloud: () => ({ get: path => path.includes('?') ? ctx.cloud().get(path) : { models: [] } }) }

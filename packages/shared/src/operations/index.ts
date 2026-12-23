@@ -6477,7 +6477,8 @@ function resolveVideoModel(raw: string): {
 } | null {
   let s = raw.trim().toLowerCase()
   const prime = /^happywan-vref-4k-(\d+)s-in(\d+)s$/.exec(s)
-  if (prime) return { model: 'happywan', videoResolution: '4k', duration: Number(prime[1]) }
+  // Its output and input seconds bill at two rates, so the key names both. The total marks it a reference key.
+  if (prime) return { model: 'happywan', videoResolution: '4k', duration: Number(prime[1]), billedSeconds: Number(prime[1]) + Number(prime[2]) }
   const vref = /^happywan-vref-(\d+p)-(\d+)s$/.exec(s)
   if (vref && MODEL_CAPABILITIES.happywan.videoResolution?.options.includes(vref[1] as VideoResolution)) {
     return { model: 'happywan', videoResolution: vref[1] as VideoResolution, billedSeconds: Number(vref[2]) }
@@ -6874,7 +6875,7 @@ export const generateVideo: Operation<{
     // A host can confirm by replaying the parsed input. Preserve the pasted cost key for that second quote.
     input = { ...input }
     const requestedRefKey = resolved.billedSeconds !== undefined ? input.model.trim().toLowerCase() : undefined
-    if (resolved.billedSeconds !== undefined && input.duration === undefined) {
+    if (resolved.billedSeconds !== undefined && resolved.duration === undefined && input.duration === undefined) {
       const clips = referenceVideoClips(input)
       if (clips.length) input.duration = resolved.billedSeconds - checkReferenceSeconds(resolved.model, 'video', clips).billed
     }
