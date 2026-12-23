@@ -4,7 +4,6 @@
     "packages/shared/src/manual/content.ts": [
       "58c848b8f78b",
       "5effae1df027",
-      "68e06eee5233",
       "897643488d5a",
       "21191a52312d"
     ],
@@ -13,7 +12,6 @@
       "941685d08e40"
     ],
     "packages/shared/src/prompts/prompting-tips.ts": [
-      "0ffebc0fc01d",
       "84edcfa2a341",
       "ffdfc7f3df13",
       "d417ad67a2e6",
@@ -23,9 +21,6 @@
       "df8568d28cb5",
       "9497ceb2d61c",
       "5e533b961241"
-    ],
-    "packages/shared/skills/hyperframes/hyperframes-creative/frame-presets/bold-poster/frame-showcase.html": [
-      "4cd8707d060f"
     ]
   }
 }

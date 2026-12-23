@@ -229,7 +229,7 @@ const SEEDANCE_25_EDIT: PromptingTipsEntry = {
       },
       {
         heading: 'Turn Face on when a face is visible',
-        note: 'Without Face, a character face in the clip is refused outright — this is not a price optimisation, it is whether the job runs at all. Editing has no consented real-person option.',
+        note: 'Without Face, Seedance refuses a clip that shows a human character. Choose it so the edit can run, not for its price. Editing has no consented real-person option.',
         critical: true,
       },
       {
