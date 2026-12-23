@@ -219,7 +219,7 @@ const SEEDANCE_26_TIPS: PromptingTipsEntry = {
   ], [
     {
       heading: 'Block the action in whole-second beats',
-      example: '0–2 seconds: the courier rounds the corner. 2–5 seconds: the camera catches up as she stops.',
+      example: '0–2 seconds: she turns into the alley with the parcel. 2–5 seconds: she stops, and the camera settles beside her.',
       note: 'Name what visibly changes in each beat. If you supply a start or end frame, let the frame set the shape.',
     },
   ]],

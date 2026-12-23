@@ -1800,8 +1800,9 @@ export function checkReferenceSeconds(
     return verdict(`A reference ${kind} clip could not be measured. Attach it again.`)
   }
   if (opts.face !== undefined && /^seedance-/.test(model) && !model.endsWith('-edit')) {
-    const provider = opts.face === 'real' ? 'fal' : opts.face ? 'evolink' : 'byteplus'
-    const problem = referenceDurationProblem(kind, known, SEEDANCE_REFERENCE_SECONDS[provider][model === 'seedance-2' ? '2.0' : '2.5'][kind], name)
+    const { fal, evolink, byteplus } = SEEDANCE_REFERENCE_SECONDS
+    const limits = opts.face === 'real' ? fal : opts.face ? evolink : byteplus
+    const problem = referenceDurationProblem(kind, known, limits[model === 'seedance-2' ? '2.0' : '2.5'][kind], name)
     // Audio has no other window: the row's own maximum below is for a route nobody has named yet.
     if (problem || kind === 'audio') return verdict(problem?.error ?? null)
   }
