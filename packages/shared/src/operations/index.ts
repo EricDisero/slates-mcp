@@ -24,6 +24,9 @@ import { NoSlatesAccountError, SlatesAccount } from '../clients/account.js'
 import { withApprovedAccount } from './approved-account.js'
 import { keepingTheSheet, SHEET_ADVISORY_PARAM, SHEET_EXPRESSION_PARAM, sheetAdvisory, sheetAdvisoryAnswer, sheetNotes, uncountedShots, type SheetAdvisory } from './film-craft.js'
 import { creditCost, listCredits, priceOf } from './price.js'
+import { CUT_AIR_SEC, describeSpeech, middleOfPause, rangesInsideWords, speechAround, speechOf } from './speech-cuts.js'
+import { placesOf, type Word } from './speech.js'
+import { refuseAppliedVoiceSpeed, refuseClipSpeed, refusePastedSpeed, refuseVoiceInSlowedPlace, refuseVoiceSpeed, refuseWakingSlowedVoice } from './voice-speed.js'
 import { DesktopTimeoutError, SlatesDesktopClient } from '../clients/desktop.js'
 import { DesktopUnreachableError } from '../auth.js'
 import { BlenderBridgeClient, BLENDER_SETUP_HINT, RENDER_TIMEOUT_MS } from '../clients/blender.js'
@@ -1860,6 +1863,14 @@ export const editAssetTranscript: Operation<{ projectId: string; assetId: string
   },
 }
 
+/** The words of the file a clip plays; null when nobody has transcribed it or the desktop cannot say. */
+async function clipWords(desktop: SlatesDesktopClient, projectId: string, clipId: string): Promise<{ assetId: string; words: Word[] } | null> {
+  const assetId = (await placesOf(desktop, projectId, [clipId]).catch(() => []))[0]?.clip.assetId
+  if (!assetId) return null
+  const heard = await desktop.get<{ transcript: { words?: Word[] } | null }>('/agent/assets/transcript', { assetId }).catch(() => null)
+  return heard?.transcript?.words ? { assetId, words: heard.transcript.words } : null
+}
+
 // Cut by transcript (slate roadmap item 13): the desktop route is POST /agent/timeline/cut-transcript, the same
 // core as the transcript page's Cut (slate `src/main/editor/transcriptCut.ts`).
 export const cutByTranscript: Operation<{
@@ -1869,7 +1880,7 @@ export const cutByTranscript: Operation<{
   id: 'slates_cut_by_transcript',
   billable: false,
   description:
-    "Cut words or pauses out of a video or audio clip on the timeline by its transcript, as Cut on the clip's Transcript page does: each stretch leaves the clip, which splits around it, and the gap closes (ripple), at the clip's own in point and speed. Name words by their index in slates_get_asset_transcript's words (from and to, inclusive), pauses by the index of the word each follows, or stretches of the file's own seconds. A word's cut reaches up to 60 ms before it and 100 ms after it into silence, never into a neighbouring word; a pause keeps 100 ms after the word before and 60 ms before the word after, so no word loses its first or last sound. The clip's linked sound and the captions heard from it are cut the same way; trackIds adds more lanes (a picture above it, a music bed) to keep in sync; linked false cuts only the clip's lane. Words an earlier cut left in later pieces are found there. Time ranges alone also work on a clip nobody has transcribed, for example the silences from slates_get_audio_analysis. Returns the clips written, ids deleted, durationFrames, each stretch cut in timeline seconds (latest first), removedSec, and timing: aligned words land within a frame or two, recognizer words within about a quarter second (transcribe again with force first). Free. Requires transcript-cut; update Slates on capability refusal.",
+    "Cut words or pauses out of a video or audio clip on the timeline by its transcript, as Cut on the clip's Transcript page does: each stretch leaves the clip, which splits around it, and the gap closes (ripple), at the clip's own in point and speed. Name words by their index in slates_get_asset_transcript's words (from and to, inclusive), pauses by the index of the word each follows, or stretches of the file's own seconds. A word's cut reaches up to 60 ms before it and 100 ms after it into silence, never into a neighbouring word; a pause loses only the middle of its silence, measured in the sound as well as the word times, with 150 ms left either side, so no quiet ending is lost; one with something audible in it is left alone and named. Send ranges only inside silence by the word times: one that lands in a word is named back to you. The clip's linked sound and the captions heard from it are cut the same way; trackIds adds more lanes (a picture above it, a music bed) to keep in sync; linked false cuts only the clip's lane. Words an earlier cut left in later pieces are found there. Transcribe a talking clip before you cut it: slates_get_audio_analysis finds quiet, and a quiet word ending is quiet. Returns the clips written, ids deleted, durationFrames, each stretch cut in timeline seconds (latest first), removedSec, and timing: aligned words land within a frame or two, recognizer words within about a quarter second (transcribe again with force first). Free. Requires transcript-cut; update Slates on capability refusal.",
   input: z
     .object({
       projectId: z.string().uuid(),
@@ -1886,9 +1897,25 @@ export const cutByTranscript: Operation<{
   async run(input, ctx) {
     if (!input.words && !input.pauses && !input.ranges) throw new Error('Name words, pauses or ranges to cut.')
     await ctx.desktop().requireCapability('transcript-cut', 'cut by transcript')
-    const r = await ctx.desktop().post<{ cut: Array<{ startSec: number; endSec: number }>; removedSec: number; durationFrames: number; timing: string | null }>('/agent/timeline/cut-transcript', input)
+    const { pauses, ...cut } = input
+    const file = pauses || input.ranges ? await clipWords(ctx.desktop(), input.projectId, input.clipId) : null
+    const words = file?.words, leftAlone: string[] = []
+    let body: typeof input = input
+    if (pauses && file) {
+      const middles: Array<{ startSec: number; endSec: number }> = []
+      for (const after of pauses) {
+        const middle = await middleOfPause(ctx.desktop(), file.assetId, file.words, after)
+        if (typeof middle === 'string') leftAlone.push(middle)
+        else middles.push(middle)
+      }
+      if (!middles.length && !input.words && !input.ranges) throw new Error(`Nothing was cut: ${leftAlone.join('; ')}.`)
+      const ranges = [...(input.ranges ?? []), ...middles]
+      body = { ...cut, ...(ranges.length ? { ranges } : {}) }
+    }
+    const inside = input.ranges && words ? rangesInsideWords(words, input.ranges) : []
+    const r = await ctx.desktop().post<{ cut: Array<{ startSec: number; endSec: number }>; removedSec: number; durationFrames: number; timing: string | null }>('/agent/timeline/cut-transcript', body)
     const rough = r.timing === 'recognizer' ? " These words have the recognizer's rough timing: transcribe again with force for aligned edges." : ''
-    return ok(r, `Cut ${r.cut.length} stretch${r.cut.length === 1 ? '' : 'es'}, ${r.removedSec.toFixed(2)} s in all; the timeline is now ${r.durationFrames} frames.${rough}`)
+    return ok(r, `Cut ${r.cut.length} stretch${r.cut.length === 1 ? '' : 'es'}, ${r.removedSec.toFixed(2)} s in all; the timeline is now ${r.durationFrames} frames.${rough}${inside.length ? ` Check this cut: ${inside.join('; ')}. Undo it and cut between words.` : ''}${leftAlone.length ? ` Left alone: ${leftAlone.join('; ')}.` : ''}`)
   },
 }
 
@@ -7998,7 +8025,7 @@ export const generateAudio: Operation<{
       .regex(/^[0-9a-f]{64}$/i)
       .optional()
       .describe('Internal digest binding voice-cloning consent to the exact clip bytes approved by the user.'),
-    speed: z.number().min(0.5).max(2).optional().describe('seed-audio-1.5 / seed-tts-3 — speech rate 0.5-2.0 (1 = normal).'),
+    speed: z.number().min(0.5).max(2).optional().describe('seed-audio-1.5 sound beds and effects only, 0.5-2.0. A voice is always made at its natural speed: any other is refused.'),
     volume: z.number().min(0.5).max(2).optional().describe('seed-audio-1.5 / seed-tts-3 — output gain 0.5-2.0 (1 = normal).'),
     pitch: z.number().int().min(-12).max(12).optional().describe('seed-audio-1.5 / seed-tts-3 — semitones (-12 to +12). Small moves; ±3 is already a lot.'),
     loop: z.boolean().optional().describe('eleven-sfx only — produce a seamless loop (rain, engine hum, crowd murmur).'),
@@ -8020,6 +8047,7 @@ export const generateAudio: Operation<{
     folderId: folderIdField,
   }),
   run: async (input, ctx) => {
+    refuseVoiceSpeed(input)
     if (input.model === 'seed-tts-3' && input.voiceReferenceAssetId) {
       return ok({
         requires_clarification: true,
@@ -8223,7 +8251,7 @@ export const generateAudio: Operation<{
       voiceDescription: input.voiceDescription,
       voiceInstruction: input.voiceInstruction,
       voiceConsentAccepted: input.voiceConsentAccepted,
-      speed: input.speed,
+      speed: isTtsModel(input.model) ? undefined : input.speed,
       volume: input.volume,
       pitch: input.pitch,
       loop: input.loop,
@@ -9065,7 +9093,7 @@ const dialogueCleanupOptions = z.object({
   pauses: z.boolean().optional().describe('Long pauses. Default on.'),
   repeats: z.boolean().optional().describe('A word or phrase said twice in a row: the first goes. Default on.'),
   minPauseSec: z.number().min(0).optional().describe('A pause counts from this long.'),
-  keepAirSec: z.number().min(0).optional().describe('Air kept at each side of a cut pause.'),
+  keepAirSec: z.number().min(0.12).optional().describe('Air kept at each side of a cut pause, 0.12 or more: a quiet word ending is still speech. Default 0.15.'),
 }).strict()
 export const cleanUpDialogue: Operation<{
   projectId: string; clipId: string; action?: 'scan' | 'apply' | 'restore' | 'nudge'
@@ -9089,7 +9117,8 @@ export const cleanUpDialogue: Operation<{
     if (input.action === 'restore' && !input.range) throw new Error('restore needs range: a join as scan or apply listed it.')
     if (input.action === 'nudge' && (!input.edge || input.deltaFrames === undefined)) throw new Error('nudge needs edge and deltaFrames.')
     await ctx.desktop().requireCapability('dialogue-cleanup', 'dialogue clean-up')
-    return ok(await ctx.desktop().post('/agent/timeline/dialogue-cleanup', input))
+    const scans = input.action === undefined || input.action === 'scan' || input.action === 'apply'
+    return ok(await ctx.desktop().post('/agent/timeline/dialogue-cleanup', scans ? { ...input, options: { keepAirSec: CUT_AIR_SEC, ...input.options } } : input))
   },
 }
 
@@ -9249,7 +9278,7 @@ export const pasteClipSettings: Operation<{ projectId?: string; fromClipId: stri
   id: 'slates_paste_clip_settings',
   billable: false,
   description:
-    "Give many clips one clip's settings: the same colour on every shot, the same caption style on every caption, the same level on every voice clip. Their media, words and timing stay, except with speed, which moves later clips over. A part a clip cannot take is in skipped with why, and the rest lands: a clip from another file keeps its own camera, and voice isolation, stabilise and cut-out subjects do not cross files. One undo step. For a colour to use again in other projects, save it with slates_manage_look. Free. Requires clip-copy; update Slates on capability refusal.",
+    "Give many clips one clip's settings: the same colour on every shot, the same caption style on every caption, the same level on every voice clip. Their media, words and timing stay, except with speed, which moves later clips over and is refused on a voice. A part a clip cannot take is in skipped with why, and the rest lands: a clip from another file keeps its own camera, and voice isolation, stabilise and cut-out subjects do not cross files. One undo step. For a colour to use again in other projects, save it with slates_manage_look. Free. Requires clip-copy; update Slates on capability refusal.",
   input: z.object({
     projectId: z.string().uuid().optional().describe('Default: the open project.'),
     fromClipId: z.string().uuid().describe('The clip whose settings to copy.'),
@@ -9257,8 +9286,11 @@ export const pasteClipSettings: Operation<{ projectId?: string; fromClipId: stri
     parts: z.array(z.enum(CLIP_SETTING_PARTS)).min(1).describe('Which settings. picture is blur, panel, shake, motion blur, stabilise and slow motion.'),
   }).strict(),
   async run(input, ctx) {
-    await ctx.desktop().requireCapability('clip-copy', CLIP_COPY)
-    return ok(await ctx.desktop().post('/agent/timeline/paste-settings', input))
+    const desktop = ctx.desktop()
+    await desktop.requireCapability('clip-copy', CLIP_COPY)
+    if (input.parts.includes('speed')) await refusePastedSpeed(desktop, input)
+    if (input.parts.includes('sound')) await refuseWakingSlowedVoice(desktop, { projectId: input.projectId, clipIds: input.toClipIds })
+    return ok(await desktop.post('/agent/timeline/paste-settings', input))
   },
 }
 
@@ -9767,8 +9799,9 @@ export const visualQaSample: Operation<{ projectId?: string; timelineId?: string
     const stills = r.stills ?? []
     const { stills: _inline, ...data } = r
     const when = new Map((r.samples ?? []).map((s) => [s.id, s.sec]))
+    const speech = describeSpeech(await speechOf(ctx.desktop(), input))
     return {
-      text: `${JSON.stringify(data)}\n\nStills, in order: ${stills.map((s) => `${s.sampleId} (${when.get(s.sampleId) ?? '?'}s)`).join(', ') || 'none could be read'}.`,
+      text: `${speech ? `${speech}\n\n` : ''}${JSON.stringify(data)}\n\nStills, in order: ${stills.map((s) => `${s.sampleId} (${when.get(s.sampleId) ?? '?'}s)`).join(', ') || 'none could be read'}.`,
       images: stills.map((s) => ({ data: s.data, mimeType: s.mimeType })),
       data,
     }
@@ -10106,11 +10139,13 @@ export const getTimeline: Operation<{ projectId: string; timelineId?: string; ob
     // A null says a field is at its default, and more than half of an answer was nulls.
     const view: Record<string, unknown> = withoutNulls(Object.fromEntries(Object.entries(r).filter(([key]) => input.lists || !TIMELINE_LISTS.includes(key))))
     if (!input.lists) view.listsLeftOut = `${TIMELINE_LISTS.join(', ')}: pass lists: true to read them.`
+    const speech = describeSpeech(await speechOf(desktop, input))
     return ok(
       view,
       (notices.length ? `Notices:\n${notices.map((n) => `- ${n}`).join('\n')}\n\n` : '') +
         `Timeline for project ${input.projectId}: ${clipCount} clip(s) on ${t.tracks?.length ?? '?'} track(s), ` +
         `${durationSec ?? '?'}s at ${t.frameRate ?? '?'} fps, ${dims}.\n\n` +
+        (speech ? `${speech}\n\n` : '') +
         JSON.stringify(view)
     )
   },
@@ -10527,10 +10562,15 @@ export const editTimelineClips: Operation<{
       await desktop.requireCapability('clip-panels', 'laying clips out as panels')
       return ok(await desktop.post('/agent/timeline/layout', body))
     }
-    if (action === 'trim') return ok(await desktop.post('/agent/timeline/trim-clip', body))
-    if (action === 'slip') return ok(await desktop.post('/agent/timeline/slip-clip', body))
-    if (action === 'move') return ok(await desktop.post('/agent/timeline/move-clip', body))
-    return ok(await desktop.post('/agent/timeline/split-clip', body))
+    type Edited = { clips?: Array<{ id?: string }> }
+    const done = action === 'trim' ? await desktop.post<Edited>('/agent/timeline/trim-clip', body)
+      : action === 'slip' ? await desktop.post<Edited>('/agent/timeline/slip-clip', body)
+      : action === 'move' ? await desktop.post<Edited>('/agent/timeline/move-clip', body)
+      : await desktop.post<Edited>('/agent/timeline/split-clip', body)
+    // Said while the cut is being made, about the clips it touched: a word cut in half is cheap to fix now.
+    const touched = [input.clipId, ...(input.clipIds ?? []), ...(done.clips ?? []).map((c) => c.id)].filter((id): id is string => !!id)
+    const speech = describeSpeech(await speechAround(desktop, input.projectId, touched))
+    return speech ? okWith(done, `${speech}\n\n`) : ok(done)
   },
 }
 
@@ -10769,7 +10809,7 @@ export const updateClip: Operation<{
   input: z.object({
     projectId: z.string().uuid(),
     clipId: z.string().uuid(),
-    speed: z.number().positive().nullable().optional().describe('1 is normal speed; null is too, at the natural length of the clip.'),
+    speed: z.number().positive().nullable().optional().describe('1 is normal speed; null is too, at the natural length of the clip. Silent pictures, music and effects only: refused on a voice, and on a video where somebody talks unless its sound is off.'),
     volume: z.number().min(0).nullable().optional().describe('Linear gain under the lane fader; 1 is unchanged.'),
     audioOffsetFrames: z.number().int().nullable().optional().describe('Video clips: the split edit, in timeline frames.'),
     fadeInFrames: z.number().int().min(0).nullable().optional(),
@@ -10791,7 +10831,7 @@ export const updateClip: Operation<{
       maskId: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/).optional().describe('A subject mask of the clip: only what is around the subject blurs.'),
     }).strict().nullable().optional().describe('A lens blur with bright soft highlights; null takes it off.'),
     effects: audioEffectList.nullable().optional().describe("A clip with sound: its effect list, sent whole; null clears it. A split picture's go to its sound clip."),
-    speedRamp: keyframeKeys.max(4000).nullable().optional().describe("Speeds (0.05 to 20) keyed in frames from the clip's start; null goes back to one speed. Its linked sound follows."),
+    speedRamp: keyframeKeys.max(4000).nullable().optional().describe("Speeds (0.05 to 20) keyed in frames from the clip's start; null goes back to one speed. Its linked sound follows. Refused where somebody talks, as speed is."),
     speedSound: z.enum(['tape', 'keep-pitch']).nullable().optional().describe("How a constant speed's sound plays: tape moves pitch with speed; keep-pitch (or null) holds it. A ramp's is always tape."),
     ripple: z.boolean().optional().describe("With speed, speedRamp or a sound clip's new media out: move the lane's later clips instead of covering them."),
     ...soundEdgesInput,
@@ -10819,6 +10859,10 @@ export const updateClip: Operation<{
     if (asksSoundEdges(input)) {
       if (input.speed !== undefined || input.speedRamp !== undefined) throw new Error("Set a clip's speed and its edges in seconds or samples in two calls.")
       await requireSoundPrecision(desktop)
+    }
+    await refuseClipSpeed(desktop, { projectId: input.projectId, clipIds: [input.clipId], speed: input.speed, speedRamp: input.speedRamp, silenced: input.volume === 0 })
+    if (input.volume !== 0 && input.volume !== undefined && input.speed === undefined && input.speedRamp === undefined) {
+      await refuseWakingSlowedVoice(desktop, { projectId: input.projectId, clipIds: [input.clipId] })
     }
     return ok(await desktop.post('/agent/timeline/update-clip', input))
   },
@@ -11615,6 +11659,7 @@ export const updateTimelineTrack: Operation<{
     if (input.sends !== undefined) await desktop.requireCapability('shared-effects', SHARED_EFFECTS)
     if (input.above !== undefined && input.below !== undefined) throw new Error('Send above or below, not both.')
     if (input.above !== undefined || input.below !== undefined) await desktop.requireCapability('clip-panels', 'placing a lane among the others')
+    if (input.muted === false || input.volume) await refuseWakingSlowedVoice(desktop, { projectId: input.projectId, trackId: input.trackId })
     return ok(await desktop.post('/agent/timeline/update-track', input))
   },
 }
@@ -11773,10 +11818,11 @@ export const exportVideo: Operation<{
       captionFile: input.captionFile,
     })
     const mb = r.fileSizeBytes != null ? (r.fileSizeBytes / (1024 * 1024)).toFixed(1) : '?'
+    const speech = describeSpeech(await speechOf(desktop, input))
     const images = (r.verification?.frames ?? [])
       .filter((f): f is { sec: number; data: string; mimeType: string } => typeof f.data === 'string' && typeof f.mimeType === 'string')
       .map((f) => ({ data: f.data, mimeType: f.mimeType }))
-    const summary = `Exported ${r.durationSec ?? '?'}s ${/\.mov$/i.test(input.outputPath) ? 'MOV' : 'MP4'} (${mb} MB) to ${r.outputPath ?? input.outputPath}.${r.tenBit ? ' It kept 10 bits of colour.' : ''}${r.captionPath ? ` Captions: ${r.captionPath}.${r.captionKept ? ` ${r.captionKept} was already there and not ours, so it was left as it was.` : ''}` : r.captionPath === null ? ' No caption file: the timeline has no captions.' : ''}${verify ? exportVerificationText(r.verification) : ''}`
+    const summary = `Exported ${r.durationSec ?? '?'}s ${/\.mov$/i.test(input.outputPath) ? 'MOV' : 'MP4'} (${mb} MB) to ${r.outputPath ?? input.outputPath}.${r.tenBit ? ' It kept 10 bits of colour.' : ''}${r.captionPath ? ` Captions: ${r.captionPath}.${r.captionKept ? ` ${r.captionKept} was already there and not ours, so it was left as it was.` : ''}` : r.captionPath === null ? ' No caption file: the timeline has no captions.' : ''}${verify ? exportVerificationText(r.verification) : ''}${speech ? `\n${speech}` : ''}`
     if (images.length > 0) {
       const clean = {
         ...r,
@@ -12003,6 +12049,7 @@ export const applyTimeline: Operation<{
     await ctx.desktop().requireCapability('layered-editing', LAYERED_EDITING)
     if (!input.tracks === !input.blueprint) throw new Error('Send tracks, or a blueprint from slates_list_blueprints: one of them.')
     if (input.blueprint || input.tracks?.some((t) => t.clips?.some((c) => c.attachTo !== undefined))) await ctx.desktop().requireCapability('blueprints', BLUEPRINTS)
+    await refuseAppliedVoiceSpeed(ctx.desktop(), input)
     return ok(await ctx.desktop().post('/agent/timeline/apply', input))
   },
 }
@@ -12127,7 +12174,7 @@ export const getAudioAnalysis: Operation<{
   id: 'slates_get_audio_analysis',
   billable: false,
   description:
-    'Analyze audio energy and events for a clip, asset, track, or full timeline mix: returns peak and RMS dBFS envelopes, audio-energy silence spans (independent of speech transcripts — works on music, SFX, and ambience), and transient/impact onset timestamps (with timeline frame numbers) for snapping cuts, zoom punch-ins, speed ramps, flashes, and SFX hits. Free. Requires editor-superpowers; update Slates on capability refusal.',
+    'Analyze audio energy and events for a clip, asset, track, or full timeline mix: returns peak and RMS dBFS envelopes, audio-energy quiet spans (loudness alone, for music, effects and ambience: a quiet word ending reads as silence, so never cut speech by them; use the word times of slates_get_asset_transcript), and transient/impact onset timestamps (with timeline frame numbers) for snapping cuts, zoom punch-ins, speed ramps, flashes, and SFX hits. Free. Requires editor-superpowers; update Slates on capability refusal.',
   input: z.object({
     projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
     timelineId: z.string().min(1).optional().describe("Analyze this timeline's mix (defaults to the project's default timeline when clipId/assetId are omitted)."),
@@ -12244,6 +12291,7 @@ export const muteClips: Operation<{ projectId?: string; clipIds: string[]; muted
   }).strict(),
   async run(input, ctx) {
     await ctx.desktop().requireCapability('editor-superpowers', SUPERPOWERS)
+    if (!input.muted) await refuseWakingSlowedVoice(ctx.desktop(), input)
     return ok(await ctx.desktop().post('/agent/timeline/mute-clips', input))
   },
 }
@@ -16054,7 +16102,9 @@ export const editCut: Operation<{
     await ctx.desktop().requireCapability('cut-edit', 'editing a cut')
     // A timeline clip is the one reference that may point into another project, so an id from one passes.
     const refs = input.assetId ? await resolveAssetRefs(ctx, input.projectId, [input.assetId], { anyProject: true }) : new AssetRefs()
-    return ok(await ctx.desktop().post('/agent/timeline/cut', { ...input, assetId: input.assetId ? refs.id(input.assetId) : undefined }))
+    const assetId = input.assetId ? refs.id(input.assetId) : undefined
+    if (input.action === 'replace' && input.clipId && assetId) await refuseVoiceInSlowedPlace(ctx.desktop(), { projectId: input.projectId, clipId: input.clipId, assetId })
+    return ok(await ctx.desktop().post('/agent/timeline/cut', { ...input, assetId }))
   },
 }
 

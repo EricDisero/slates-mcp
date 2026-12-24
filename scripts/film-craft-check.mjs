@@ -36,7 +36,7 @@ const NOT_SHEETS = [
   'Product turnaround of a skincare bottle, front view, side view and back view, white background, a woman\'s hand for scale.',
   'Vehicle model sheet of a 1978 van, front, side and back views on a neutral background.',
   'The woman from the character sheet in image 1 cooks at a tiny noodle counter at night, medium close-up, lit only by the stove flame.',
-  'Reference image 1 is a character identity sheet showing one woman across several panels: the face in the large portrait panel is the authority for her identity. Use that exact woman, on a wet street at night.',
+  'Image 1 is her character identity sheet, several views of the same person. Take her face from the biggest picture in it, and stand her on a wet street at night.',
   'Match her character sheet. She ladles broth, seen from the front, then the camera finds her from behind.',
   'An animator\'s desk at midnight, a character sheet pinned to the wall behind the lamp.',
   'The cook wipes his counter alone, seen from behind through a rain-streaked window, a red lantern the only light.',

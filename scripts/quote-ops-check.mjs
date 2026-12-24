@@ -665,6 +665,8 @@ try {
     const d = await desktop({
       ...assetRoutes,
       'GET /agent/assets/get': () => ({ asset: { id: foreign, projectId: otherProject, prompt: 'private' } }),
+      'GET /agent/timeline': () => ({ timeline: { id: id(60), projectId, frameRate: 24, tracks: [] } }),
+      'GET /agent/timelines': () => ({ timelines: [] }),
       'POST /agent/timeline/cut': (body) => ({ replaced: body.assetId }),
     })
     await assert.rejects(getAsset.run({ projectId, assetId: foreign }, ctxFor(d)), /No asset matching "bbbbbbbb-.*" in this project/, "another project's asset id is refused by slates_get_asset")

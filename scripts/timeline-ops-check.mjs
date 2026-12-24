@@ -25,6 +25,8 @@ async function call(name, input, { without, answers = {} } = {}) {
   const answer = (method) => async (path, body) => {
     if (path === '/agent/assets') return { assets: [{ id: assetId, code: 'IMG-A8', type: 'image', projectId }] }
     if (path === '/agent/view' && method === 'GET') return { view: null }
+    // The voice speed refusal looks the clips up before a paste (operations/voice-speed.ts; tested in voice-speed-check).
+    if (path === '/agent/timelines' && method === 'GET' && !answers[path]) return { timelines: [] }
     sent.push({ method, path, body })
     return answers[path] ?? { ok: true }
   }
