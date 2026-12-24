@@ -4,7 +4,6 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { APP_MANUAL, appManualIndex, appManualSections, ALL_OPERATIONS, brainFiles, toolDefinition, useBrainSource } from '../packages/shared/dist/index.js'
 import { brainDir } from './brain-source.mjs'
-import { desktopSource } from './desktop-source.mjs'
 
 // Every op the manual, a skill or a tool definition may name. `present_plan` is the Studio Agent's loop
 // tool, not an op.
@@ -52,16 +51,10 @@ if (!brain) {
 useBrainSource(brain)
 const SKILLS = brainFiles()
 
-// slates-web may pin the docs to a slate commit that buyers have (scripts/llm-docs/desktop-docs-ref.json,
-// SLATES_DOCS_REF overrides). Pinned, this package ships that commit's manual, so the copy to match is the
-// generator's own output of it, slates-web's public/slates-reference.md, not slate's main.
+// This package ships the manual slates-web serves, which describes the app people have (its
+// scripts/llm-docs/desktop-docs-ref.mjs), not slate's main: both copies come from one run of its generator.
 const web = resolve(process.env.SLATES_WEB_DIR || resolve(dirname(fileURLToPath(import.meta.url)), '../../slates-web'))
-const pinFile = resolve(web, 'scripts/llm-docs/desktop-docs-ref.json')
-const docsRef = process.env.SLATES_DOCS_REF !== undefined
-  ? process.env.SLATES_DOCS_REF || null
-  : existsSync(pinFile) ? JSON.parse(readFileSync(pinFile, 'utf8')).ref : null
-const canonical = docsRef ? resolve(web, 'public/slates-reference.md') : desktopSource('docs/slates-llm-manual.md')
-if (docsRef) console.error(`[sources] manual: slates-web reference, pinned to slate ${docsRef.slice(0, 7)}`)
+const canonical = resolve(web, 'public/slates-reference.md')
 if (existsSync(canonical)) {
   assert.equal(APP_MANUAL, readFileSync(canonical, 'utf8'), 'Manual drift: run npm run build:llm-docs in slates-web')
 } else console.warn('Canonical sibling absent; checking the published snapshot only.')

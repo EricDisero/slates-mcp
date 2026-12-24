@@ -6408,7 +6408,6 @@ export function museVideo2EditCostKey(model: 'muse-video-2-edit' | 'muse-video-2
 /** Seedance 2.5 source-clip bounds for the edit task type — READ from the
  *  capability SSOT, not typed. Kept as named exports because published builds
  *  import them. */
-export const SEEDANCE_25_EDIT_MIN_SECONDS = editClipBounds('seedance-2.5-edit').min
 export const SEEDANCE_25_EDIT_MAX_SECONDS = editClipBounds('seedance-2.5-edit').max
 
 // Seedance 2.5 video-edit cost key — mirrors seedanceCreditKey() in
@@ -8343,7 +8342,7 @@ export const editVideo: Operation<{
     // point to in a tool result) and go stale on the next rate change; the
     // windows are owned by MODEL_CAPABILITIES and are generated below into the
     // params that enforce them.
-    'Edit a video that is in Media and get a new clip: swap the person or the place, or change the style, from one instruction, with no masking. For an edit stacked on part of a timeline clip, use slates_edit_v2v_pass. Original motion, camera, and audio are preserved; only what the prompt names changes. Use when a clip is ~90% right (fix it, don\'t re-roll it) or to AI-edit the user\'s own footage. Engine routing, clip-length and resolution windows are on the `model` param (subject and style refs: ' + EDIT_VIDEO_ELEMENT_MODELS.join(', ') + ' only); seedanceFace:true for AI-character faces on seedance-2.5-edit. Cost is per second: output seconds on Omni Flash, input + output on Seedance and Muse Video 2; quote it with slates_estimate_generation_cost. muse-video-2-continue CONTINUES the clip instead: the prompt says only what happens next, and the result is the new footage alone. Subjects to swap IN go as characterAssetIds; style refs as styleAssetIds (up to the model\'s reference cap combined). The edited clip saves as a NEW asset linked to its parent (chain edits freely). Routing: the `model` param and slates-model-selection. Prompting: slates-prompting-seedance-2-5 / slates-prompting-omni-flash / slates-prompting-muse-video-2. ' +
+    'Edit a video that is in Media and get a new clip: swap the person or the place, or change the style, from one instruction, with no masking. For an edit stacked on part of a timeline clip, use slates_edit_v2v_pass. Motion, camera and sound stay as they were and only what the prompt names changes (Muse Video 2 makes new sound unless the prompt says to keep it). Use when a clip is ~90% right (fix it, don\'t re-roll it) or to AI-edit the user\'s own footage. Engine routing, clip-length and resolution windows are on the `model` param (subject and style refs: ' + EDIT_VIDEO_ELEMENT_MODELS.join(', ') + ' only); seedanceFace:true for AI-character faces on seedance-2.5-edit. Cost is per second: output seconds on Omni Flash, input + output on Seedance and Muse Video 2; quote it with slates_estimate_generation_cost. muse-video-2-continue CONTINUES the clip instead: the prompt says only what happens next, and the result is the new footage alone. Subjects to swap IN go as characterAssetIds; style refs as styleAssetIds (up to the model\'s reference cap combined). The edited clip saves as a NEW asset linked to its parent (chain edits freely). Routing: the `model` param and slates-model-selection. Prompting: slates-prompting-seedance-2-5 / slates-prompting-omni-flash / slates-prompting-muse-video-2. ' +
     confirmGateSentence('any character or style reference'),
   input: z.object({
     projectId: z.string().uuid().describe('Project the source clip lives in.'),
@@ -8366,7 +8365,7 @@ export const editVideo: Operation<{
     videoResolution: zEnum(EDIT_VIDEO_RESOLUTIONS).optional().describe(
       `seedance-2.5-edit (default ${defaultVideoResolutionFor('seedance-2.5-edit')}) and omni-flash-1-2-edit (default ${defaultVideoResolutionFor('omni-flash-1-2-edit')}; its 1080p and 4K are upscales).`
     ),
-    seedanceFace: z.boolean().optional().describe(`seedance-2.5-edit ONLY: set true when a CHARACTER FACE is visible in the clip. Without it a face is blocked outright; with it the edit is priced higher: quote it with slates_estimate_generation_cost by its cost key as model (${seedanceEditCostKey({ duration: SEEDANCE_25_EDIT_MIN_SECONDS, videoResolution: defaultVideoResolutionFor('seedance-2.5-edit') as VideoResolution, seedanceFace: true })} for ${SEEDANCE_25_EDIT_MIN_SECONDS}s at ${defaultVideoResolutionFor('seedance-2.5-edit')}). A face edit submitted without this flag is rejected, not silently downgraded.`),
+    seedanceFace: z.boolean().optional().describe(`seedance-2.5-edit ONLY: set true when a CHARACTER FACE is visible in the clip. Without it a face is blocked outright; with it the edit is priced higher: quote it with slates_estimate_generation_cost and the same flag. A face edit submitted without this flag is rejected, not silently downgraded.`),
     background: z.boolean().optional().describe(BACKGROUND_DESCRIBE),
     confirm: z.boolean().optional().describe(CONFIRM_PARAM),
     approvedCredits: approvedCreditsField,
@@ -13960,7 +13959,7 @@ export const updateFrame: Operation<{
     // of what the Shot in this slot already encodes — the image's role and the
     // beat's words — and they were backfilled into Shots on 2026-08-31. Use
     // slates_update_shot for either.
-    'Move or reorder a Shot on its board, pick the take the timeline uses for it, or change its tile\'s label and notes. It also changes the bound asset (assetId=null unbinds) and the scene. A scene or position change carries the words in this slot with it on the Script page. preferredClipId picks the clip the timeline takes for this slot (a video asset id or VID code; null goes back to the newest linked video), as the take menu\'s "Use in the timeline" does. The BEAT — its line, references, model, prompt and framing — lives on the Shot in this slot; use slates_update_shot for that.',
+    'Move or reorder a Shot on its board, pick the take the timeline uses for it, or change its tile\'s label and notes. It also changes the bound asset (assetId=null unbinds) and the scene. A scene or position change carries the words in this slot with it on the Script page. preferredClipId picks the clip the timeline takes for this slot (a video asset id or VID code; null goes back to the newest linked video), as Use as › Timeline take in the take\'s menu does. The BEAT — its line, references, model, prompt and framing — lives on the Shot in this slot; use slates_update_shot for that.',
   input: z.object({
     frameId: z.string().uuid(),
     shotLabel: z.string().optional(),
@@ -14054,7 +14053,7 @@ export const batchUpdateFrames: Operation<{
 
 export const deleteFrame: Operation<{ frameId: string }> = {
   id: 'slates_delete_frame',
-  description: 'Delete a Shot by deleting its slot (frame): this is the delete-Shot tool, and it also removes an exploration slot. The takes stay in Media. The user can press Ctrl+Z in the app to bring a deleted Shot back.',
+  description: 'Delete a Shot by deleting its slot (frame): this is the delete-Shot tool, and it also removes an exploration slot. The takes stay in Media. Ctrl+Z in the app brings back only a Shot the user deleted there, never one you delete, so confirm with the user first.',
   input: z.object({ frameId: z.string().uuid() }),
   async run(input, ctx) {
     return ok(await ctx.desktop().post('/agent/frames/delete', { id: input.frameId }))
@@ -15194,7 +15193,7 @@ export const refileTake: Operation<{ assetId: string; fromShotId?: string | null
 export const mergeShots: Operation<{ firstId: string; secondId: string; projectId?: string }> = {
   id: 'slates_merge_shots',
   description:
-    "Merge two adjacent Shots into one. Texts join, references union, the FIRST Shot's model and params win, and the durations SUM — which may exceed the model's window, in which case it is shown and never blocked. Lossy in one direction: the second Shot's model and params are discarded. There is no undo op; the user can press Ctrl+Z in the app straight after, and the takes stay as the history.",
+    "Merge two adjacent Shots into one. Texts join, references union, the FIRST Shot's model and params win, and the durations SUM — which may exceed the model's window, in which case it is shown and never blocked. Lossy in one direction: the second Shot's model and params are discarded. A merge you make cannot be undone (Ctrl+Z in the app covers only the user's own), so confirm with the user first; the takes stay as the history.",
   input: z.object({
     firstId: z.string().describe('The Shot that survives — its model and params win. Id or SHOT-A code.'),
     secondId: z.string().describe('The Shot folded into it. Id or SHOT-A code.'),
