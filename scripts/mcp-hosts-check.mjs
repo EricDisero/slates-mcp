@@ -54,7 +54,7 @@ process.env.APPDATA = join(home, 'AppData', 'Roaming')
 try {
   const shared = await import(new URL('../packages/shared/dist/index.js', import.meta.url))
   const { SlatesCloudHttpError } = await import(new URL('../packages/shared/dist/clients/cloud.js', import.meta.url))
-  const { throughApp } = await import('./desktop-double.mjs')
+  const { connection: readyConnection, throughApp } = await import('./desktop-double.mjs')
   const { buildOpInput, prepareOpCall } = await import(new URL('../packages/cli/dist/commands/op.js', import.meta.url))
   const { EXIT, exitFor } = await import(new URL('../packages/cli/dist/exit-codes.js', import.meta.url))
   const { inspectJsonMcpConfigs } = await import(new URL('../packages/cli/dist/commands/mcp-config.js', import.meta.url))
@@ -270,6 +270,7 @@ try {
   let videoQuote = { costKey: 'seedance-2.5-720p-5s', credits: 60 }
   const videoSent = []
   const videoCtx = throughApp({
+    guidesRead: readyConnection(),
     cloud: () => ({ get: async (path) => { const key = new URL(path, 'http://x').searchParams.get('costKey'); return { models: [{ model: key ?? videoQuote.costKey, cost_credits: videoQuote.credits }] } } }),
     desktop: () => ({
       hasCapability: async () => true, requireCapability: async () => {},
@@ -314,6 +315,7 @@ try {
     let list = 30
     const sends = []
     const ctx = throughApp({
+      guidesRead: readyConnection(),
       cloud: () => ({ get: async path => ({ models: [{ model: new URL(path, 'http://x').searchParams.get('costKey'), cost_credits: 24, list_credits: list }] }) }),
       desktop: () => ({ ...upscaleCtx.desktop(), post: async (_path, body) => {
         sends.push(body)

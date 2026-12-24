@@ -72,6 +72,9 @@ for (const flags of [[], ['--tools=compact'], ['--tools=flat']]) {
 const fixtureDir = mkdtempSync(join(tmpdir(), 'slates-elicit-'))
 const fixture = join(fixtureDir, 'fixture.mjs')
 writeFileSync(fixture, `import { ALL_OPERATIONS } from ${JSON.stringify(new URL('../packages/shared/dist/index.js', import.meta.url).href)};
+import { SlatesAccount } from ${JSON.stringify(new URL('../packages/shared/dist/clients/account.js', import.meta.url).href)};
+// An app from before accounts were named. Which account a yes was for is quote-ops-check's subject.
+SlatesAccount.prototype.signedIn = async () => undefined;
 globalThis.fetch = async () => { throw Error('Network forbidden in MCP approval test') };
 ALL_OPERATIONS.find(o => o.id === 'slates_generate_image').run = async input => input.confirm && input.approvedCredits === 10
   ? {text: 'Completed fixture generation', data: {status: 'completed', assetId: 'fixture-only', ...(input.prompt === 'warn' ? {prompt_warning: 'fixture warning'} : {})}}
@@ -95,7 +98,7 @@ let approvalRequests = 0
 approvalClient.setRequestHandler(ElicitRequestSchema, async () => { approvalRequests++; return {action: 'accept', content: {confirm: true}} })
 try {
   await approvalClient.connect(approvalTransport)
-  const result = await approvalClient.callTool({name: 'slates_generate_image', arguments: {prompt: 'fixture'}})
+  const result = await approvalClient.callTool({name: 'slates_generate_image', arguments: {projectId: '8652884a-16ac-4531-b1f0-3d5ec5ea2b52', prompt: 'fixture'}})
   assert.equal(approvalRequests, 1)
   // A billable op's result never carries the router, first result of the connection or not: it reports a spend,
   // and the router read there comes after the money is gone.
@@ -140,7 +143,7 @@ async function approvalSession(capabilities, run, preloads = [], name = 'claimed
   } finally { await client.close(); await transport.close(); await isolated.close() }
 }
 // The fixture quotes 10 credits. `true` is a yes that names them, `'bare'` one that names no price.
-const generate = (client, prompt, confirm) => client.callTool({name: 'slates_generate_image', arguments: {prompt, ...(confirm ? {confirm: true} : {}), ...(confirm === true ? {approvedCredits: 10} : {})}})
+const generate = (client, prompt, confirm) => client.callTool({name: 'slates_generate_image', arguments: {projectId: '8652884a-16ac-4531-b1f0-3d5ec5ea2b52', prompt, ...(confirm ? {confirm: true} : {}), ...(confirm === true ? {approvedCredits: 10} : {})}})
 const textOf = async (call) => (await call).content[0].text
 const SPENT = 'Completed fixture generation'
 const QUOTED = 'Approve fixture spend'
@@ -211,7 +214,7 @@ try {
   const tool = (client, name, args) => client.callTool({name, arguments: args})
   const project = '8652884a-16ac-4531-b1f0-3d5ec5ea2b52'
   const calls = {
-    slates_generate_image: [{prompt: 'fixture', confirm: true, approvedCredits: 10}, SPENT],
+    slates_generate_image: [{projectId: project, prompt: 'fixture', confirm: true, approvedCredits: 10}, SPENT],
     slates_delete_project: [{id: project, confirm: true}, 'Completed fixture delete'],
     slates_generate_from_shots: [{shotIds: ['SHOT-A1'], confirm: true, fingerprint: 'quote-1'}, 'Completed fixture batch'],
     slates_finish_draft: [{projectId: project, assetId: 'VID-A1', resolution: '1080p', confirm: true, maxCredits: 500}, 'Completed fixture finish'],
