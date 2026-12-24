@@ -66,10 +66,9 @@ Add the same entry to `~/.cursor/mcp.json`:
 
 ## Connecting your account
 
-The server reads its credentials from `~/.slates/agent-connection.json`. Two ways to create it:
+In the Slates app: **Settings → AI tools → enter your email → Email authorization link**. Click the link in your email. Done. While the app is open and signed in, every agent on this computer prices and makes generations on that sign-in, and several can share it.
 
-1. In the Slates app: **Settings → AI tools → enter your email → Email authorization link**. Click the link in your email. Done.
-2. From a terminal: `npx @slatesvideo/cli login`.
+To work without the app, `npx @slatesvideo/cli login` saves a cloud key for this computer. A call that names no project uses it.
 
 No environment variables, no API keys to paste into config files.
 

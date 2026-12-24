@@ -144,6 +144,6 @@ export function runMcp(opts: McpOptions): void {
 
   console.log('\n── Next steps ──')
   console.log('  1. Connect your account: open Slates → Settings → AI tools → Email authorization link')
-  console.log('     (or run `slates login`)')
+  console.log('     (to work without the app, run `slates login`)')
   console.log('  2. Install the agent skills: `slates install-skills`')
 }

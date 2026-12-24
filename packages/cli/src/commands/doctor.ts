@@ -5,15 +5,14 @@ import { fileURLToPath } from 'node:url'
 import {
   readConnection,
   CONNECTION_FILE,
-  SlatesCloudClient,
   SlatesDesktopClient,
   brainFiles,
-  type SlatesUserInfo,
   type DesktopHealth,
   refreshLatestVersion,
   compareVersions,
 } from '@slatesvideo/shared'
 import { EXIT } from '../exit-codes.js'
+import { readAccount } from './account.js'
 import { skillInstallTargets, inspectSkillInstallation } from './install-skills.js'
 import { CODEX_MCP_SETUP, inspectCodexMcpConfig, inspectJsonMcpConfigs } from './mcp-config.js'
 
@@ -218,34 +217,24 @@ export async function runDoctor(): Promise<void> {
     name: 'Connection file',
     ok: existsSync(CONNECTION_FILE),
     detail: existsSync(CONNECTION_FILE) ? CONNECTION_FILE : `not found at ${CONNECTION_FILE}`,
-    fix: 'Run `slates login`, or open Slates → Settings → AI tools → Email authorization link.',
+    fix: 'Open Slates → Settings → AI tools → Email authorization link. To work without the app, run `slates login`.',
   })
 
-  // 2. The cloud token, verified against the API rather than merely present.
-  if (!conn.cloud.token) {
+  // 2. The account agents here use, asked of the server: the app's sign-in, else the cloud key.
+  try {
+    const { me, credits, via } = await readAccount()
     checks.push({
-      name: 'Cloud account',
-      ok: false,
-      detail: 'no token',
-      fix: 'Run `slates login` (or connect from Slates → Settings → AI tools).',
+      name: 'Slates account',
+      ok: true,
+      detail: `${me.user.email} · ${me.user.tier} · ${credits.toLocaleString('en-US')} credits · ${via}`,
     })
-  } else {
-    try {
-      const me = await new SlatesCloudClient().get<SlatesUserInfo>('/api/agent/me')
-      const balance = me.user.credit_balance ?? me.user.credit_balance_cents ?? 0
-      checks.push({
-        name: 'Cloud account',
-        ok: true,
-        detail: `${me.user.email} · ${me.user.tier} · ${balance.toLocaleString('en-US')} credits`,
-      })
-    } catch (err) {
-      checks.push({
-        name: 'Cloud account',
-        ok: false,
-        detail: err instanceof Error ? err.message : String(err),
-        fix: 'The token is expired or was revoked — run `slates login` again.',
-      })
-    }
+  } catch (err) {
+    checks.push({
+      name: 'Slates account',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+      fix: 'Open the Slates app and sign in. To work without the app, run `slates login`.',
+    })
   }
 
   // 3. The desktop server: enabled, on a port, and actually answering.

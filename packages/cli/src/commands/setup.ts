@@ -39,15 +39,13 @@ export function runSetup(opts: SetupOptions): void {
   const conn = readConnection()
   const hasCloud = !!conn.cloud?.token
   const hasDesktop = !!conn.desktop?.token
-  if (hasCloud && hasDesktop) {
-    console.log('  ✓ Already connected (cloud + desktop tokens present).')
+  if (hasDesktop) {
+    console.log('  ✓ Connected to the Slates app. Stay signed in there and every agent on this computer works through it.')
   } else {
-    if (hasCloud || hasDesktop) {
-      console.log(`  Partially connected (${hasCloud ? 'cloud' : 'desktop'} only) — finish the link below.`)
-    }
+    if (hasCloud) console.log('  Only a cloud key is here, which works without the app. For work in your projects, connect the app:')
     console.log('  Open Slates desktop → Settings → AI tools → enter your email → Email authorization link,')
-    console.log('  then click the link in your email. (Or run `slates login`.)')
-    console.log('  That one step authorizes the agent AND starts the local server the tools talk to.')
+    console.log('  then click the link in your email. (To work without the app, run `slates login`.)')
+    console.log('  That one step starts the local server the tools talk to. Work in your projects uses the account signed in to the app.')
   }
 
   console.log('\nDone. Restart your AI tool to load Slates, then verify with: slates status')

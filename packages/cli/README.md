@@ -14,8 +14,8 @@ Requires Node.js 18+ and the Slates desktop app ([slates.video](https://slates.v
 
 | Command | What it does |
 |---|---|
-| `slates login` | Authorize this machine via magic link (or `--token-stdin` to pipe in a `slates_sk_...` key) |
-| `slates logout` | Clear the stored cloud token |
+| `slates login` | Get a cloud key for work without the app, via magic link (or `--token-stdin` to pipe in a `slates_sk_...` key) |
+| `slates logout` | Clear the stored cloud key |
 | `slates status` | Show connection state, account, and credit balance |
 | `slates mcp` | Detect Codex, Claude and Cursor; print the Codex/Claude Code setup commands or the JSON config; `--write` merges it into Claude Desktop / Cursor configs (with a `.bak` backup) |
 | `slates install-skills` | Install the same bundled skills for Claude Code and Codex; `--client claude` or `--client codex` selects one, and `--global` covers every project |
@@ -70,7 +70,9 @@ Notes for agent use:
 
 1. Install and open the Slates desktop app.
 2. **Settings → AI tools → enter your email → Email authorization link.** Click the emailed link.
-3. `slates status` should now show your account. (Alternative: `slates login`.)
+3. `slates status` should now show your account.
+
+While the app is open and signed in, every agent on this computer prices and makes generations on that sign-in: no key to set up, and several agents can share it. `slates login` adds a cloud key for work without the app, such as a single picture with no project.
 
 Credentials live in `~/.slates/agent-connection.json`. No env vars.
 

@@ -70,7 +70,7 @@ Or step by step:
 
 ```bash
 npm i -g @slatesvideo/cli
-slates login                  # only if you haven't connected via Settings
+slates login                  # only for work without the app: it uses the app's sign-in otherwise
 slates install-skills         # installs the same skills for Claude Code and Codex
 slates mcp --write            # detect clients, configure or print setup commands
 slates status                 # show connection state

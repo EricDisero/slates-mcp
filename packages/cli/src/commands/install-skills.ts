@@ -1,7 +1,8 @@
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs'
-import { SlatesCloudClient, brainFiles, parseSkillMetadata, refreshServedBrain } from '@slatesvideo/shared'
+import { brainFiles, parseSkillMetadata, refreshServedBrain } from '@slatesvideo/shared'
+import { slatesAccount } from './account.js'
 
 const CLIENT_DIRECTORIES = { claude: '.claude', codex: '.agents' } as const
 export type SkillClient = keyof typeof CLIENT_DIRECTORIES | 'both'
@@ -44,9 +45,9 @@ export function inspectSkillInstallation(roots: string[], skills: Readonly<Recor
 
 /** The card and router ship in this package; the playbooks, rules and guides come from the connected account's brain. */
 export async function runInstallSkillsFromAccount(opts: InstallSkillsOptions): Promise<void> {
-  const brain = await refreshServedBrain(() => new SlatesCloudClient(), { force: true })
+  const brain = await refreshServedBrain(slatesAccount, { force: true })
   runInstallSkills(opts)
-  if (brain.source === 'none') console.log(`Only the Director card and the router are installed: the playbooks come from your Slates account (${brain.problem ?? 'not reached'}). Run slates login, then slates install-skills again.`)
+  if (brain.source === 'none') console.log(`Only the Director card and the router are installed: the playbooks come from your Slates account (${brain.problem ?? 'not reached'}). Open the Slates app and sign in (or run slates login), then run slates install-skills again.`)
 }
 
 /** Both clients consume the same portable SKILL.md source. */

@@ -27,7 +27,7 @@ export const EXIT = {
   CLARIFICATION_REQUIRED: 4,
   /** The Slates desktop app is not running, or its local server is off (Settings → AI tools). */
   DESKTOP_UNREACHABLE: 5,
-  /** No cloud token, or it was revoked. Run `slates login`. */
+  /** No account to use: signed out of the Slates app, and no working cloud key. */
   NOT_SIGNED_IN: 6,
 } as const
 

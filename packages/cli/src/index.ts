@@ -26,9 +26,10 @@ import { ALL_OPERATIONS, type Operation } from '@slatesvideo/shared'
 //
 // First-time use:
 //   1. Open Slates desktop → Settings → AI tools → Email authorization link.
-//   2. Click the link in your email (or run `slates login`).
-//   3. The connection is written to ~/.slates/agent-connection.json —
-//      cloud token + the desktop app's local port + token.
+//   2. Click the link in your email. (To work without the app: `slates login`.)
+//   3. The connection is written to ~/.slates/agent-connection.json. Agents
+//      price and pay through the app's own sign-in; the cloud key in the
+//      file is for work without it.
 //
 // Inside Claude Code:
 //   slates run slates_create_project --name "neon samurai"
