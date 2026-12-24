@@ -101,19 +101,20 @@ try {
   // and the router read there comes after the money is gone.
   assert.equal(result.content[0].text, 'Completed fixture generation')
   assert.equal(result.content.length, 1, 'the router does not ride a billable result')
-  assert.deepEqual(result.structuredContent, {status: 'completed', assetId: 'fixture-only'})
+  assert.deepEqual(result.structuredContent, {tool_note: 'Completed fixture generation', status: 'completed', assetId: 'fixture-only'}, 'a line only the text has rides the structured content')
   // The first result of an op that spends nothing carries it, once: a guide for a topic other than the router
   // counts, as its own text block (the op's text stays as it was) and in the structured content.
   const playbook = await approvalClient.callTool({name: 'slates_get_prompting_guide', arguments: {topic: 'slates-cuts'}})
   assert.notEqual(playbook.content[0].text, ROUTER_NOTICE)
   assert.equal(playbook.structuredContent.guide, playbook.content[0].text, "the guide's own text is unchanged")
+  assert.equal(playbook.structuredContent.tool_note, undefined, 'a guide is not sent twice')
   assert.equal(playbook.content[1]?.text, ROUTER_NOTICE, 'the router rides the first non-billable result')
   assert.equal(playbook.structuredContent.brain_router, ROUTER_NOTICE)
   const batch = await approvalClient.callTool({name: 'slates_generate_from_shots', arguments: {shotIds: ['SHOT-A1']}})
   assert.equal(approvalRequests, 2)
   assert.equal(batch.content[0].text, 'Completed fixture batch', 'an approved batch fires with the fingerprint of the quote shown')
   assert.equal(batch.content.length, 1)
-  assert.deepEqual(batch.structuredContent, {results: [], total: 0})
+  assert.deepEqual(batch.structuredContent, {tool_note: 'Completed fixture batch', results: [], total: 0})
   const again = await approvalClient.callTool({name: 'slates_load_tools', arguments: {query: 'animate these photos'}})
   assert.equal(again.content.length, 1, 'the router is not sent twice')
   assert.equal(again.structuredContent.brain_router, undefined)

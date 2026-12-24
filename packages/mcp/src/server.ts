@@ -45,6 +45,7 @@ import {
   type Operation,
 } from '@slatesvideo/shared'
 import { DECLINED_TEXT, confirmGate, personAt, runWithConsent } from './confirm-gate.js'
+import { toolNote } from './tool-note.js'
 
 // Slates MCP server. Stdio transport. Wires every operation in
 // @slatesvideo/shared as an MCP tool. Both the desktop server and the
@@ -362,6 +363,11 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
 
     if (typeof data?.prompt_warning === 'string' && data.prompt_warning) {
       warn(data.prompt_warning)
+    }
+
+    if (data && typeof data === 'object' && !Array.isArray(data)) {
+      const note = toolNote(result.text, data)
+      if (note) data = { tool_note: note, ...data }
     }
 
     // The router rides the first result of a connection that has not opened it (ROUTER_NOTICE says why): as its
