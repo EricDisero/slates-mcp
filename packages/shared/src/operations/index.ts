@@ -24,6 +24,7 @@ import { NoSlatesAccountError, SlatesAccount } from '../clients/account.js'
 import { withApprovedAccount } from './approved-account.js'
 import { keepingTheSheet, SHEET_ADVISORY_PARAM, SHEET_EXPRESSION_PARAM, sheetAdvisory, sheetAdvisoryAnswer, sheetNotes, uncountedShots, type SheetAdvisory } from './film-craft.js'
 import { creditCost, listCredits, priceOf } from './price.js'
+import { JOINS_ASKED_FOR, JOINS_SENT_ALONG, joinPictures } from './join-pictures.js'
 import { CUT_AIR_SEC, describeSpeech, middleOfPause, rangesInsideWords, speechAround, speechOf } from './speech-cuts.js'
 import { placesOf, type Word } from './speech.js'
 import { refuseAppliedVoiceSpeed, refuseClipSpeed, refusePastedSpeed, refuseVoiceInSlowedPlace, refuseVoiceSpeed, refuseWakingSlowedVoice } from './voice-speed.js'
@@ -8885,13 +8886,16 @@ interface ExportRun {
   note?: string
 }
 
-/** A finished export in words, with the stills its check took. */
-function exportedAnswer(r: VideoExportAnswer, askedPath: string, verify: boolean, speech: string): OperationResult {
+/** A finished export in words, with the stills its check took and pictures of the sound at its speech joins. */
+async function exportedAnswer(desktop: SlatesDesktopClient, where: { projectId?: string; timelineId?: string }, r: VideoExportAnswer, askedPath: string, verify: boolean): Promise<OperationResult> {
+  const check = await speechOf(desktop, where), speech = describeSpeech(check)
+  const joins = await joinPictures(desktop, where, check, 1, JOINS_SENT_ALONG)
   const mb = r.fileSizeBytes != null ? (r.fileSizeBytes / (1024 * 1024)).toFixed(1) : '?'
-  const images = (r.verification?.frames ?? [])
+  const frames = (r.verification?.frames ?? [])
     .filter((f): f is { sec: number; data: string; mimeType: string } => typeof f.data === 'string' && typeof f.mimeType === 'string')
     .map((f) => ({ data: f.data, mimeType: f.mimeType }))
-  const summary = `Exported ${r.durationSec ?? '?'}s ${/\.mov$/i.test(askedPath) ? 'MOV' : 'MP4'} (${mb} MB) to ${r.outputPath ?? askedPath}.${r.tenBit ? ' It kept 10 bits of colour.' : ''}${r.captionPath ? ` Captions: ${r.captionPath}.${r.captionKept ? ` ${r.captionKept} was already there and not ours, so it was left as it was.` : ''}` : r.captionPath === null ? ' No caption file: the timeline has no captions.' : ''}${verify ? exportVerificationText(r.verification) : ''}${speech ? `\n${speech}` : ''}`
+  const images = [...frames, ...joins.images]
+  const summary = `Exported ${r.durationSec ?? '?'}s ${/\.mov$/i.test(askedPath) ? 'MOV' : 'MP4'} (${mb} MB) to ${r.outputPath ?? askedPath}.${r.tenBit ? ' It kept 10 bits of colour.' : ''}${r.captionPath ? ` Captions: ${r.captionPath}.${r.captionKept ? ` ${r.captionKept} was already there and not ours, so it was left as it was.` : ''}` : r.captionPath === null ? ' No caption file: the timeline has no captions.' : ''}${verify ? exportVerificationText(r.verification) : ''}${speech ? `\n${speech}` : ''}${joins.text ? `\n${joins.text}${frames.length ? ` They come after the ${frames.length} frame(s).` : ''}` : ''}`
   if (images.length > 0) {
     const clean = {
       ...r,
@@ -8922,7 +8926,7 @@ export const getExportBatch: Operation<{ projectId: string; batchId?: string; ex
       for (;;) {
         const run = await desktop.get<ExportRun>('/agent/timeline/export-cuts/status', { projectId: input.projectId, exportId: input.exportId })
         if (run.status === 'completed' && run.result) {
-          return exportedAnswer(run.result, run.outputPath, run.result.verification !== undefined, describeSpeech(await speechOf(desktop, { timelineId: run.timelineId })))
+          return exportedAnswer(desktop, { projectId: run.projectId, timelineId: run.timelineId }, run.result, run.outputPath, run.result.verification !== undefined)
         }
         const going = run.status === 'waiting' || run.status === 'running'
         if (!going || Date.now() >= deadline) {
@@ -9885,10 +9889,11 @@ export const visualQaSample: Operation<{ projectId?: string; timelineId?: string
     const stills = r.stills ?? []
     const { stills: _inline, ...data } = r
     const when = new Map((r.samples ?? []).map((s) => [s.id, s.sec]))
-    const speech = describeSpeech(await speechOf(ctx.desktop(), input))
+    const check = await speechOf(ctx.desktop(), input), speech = describeSpeech(check)
+    const joins = await joinPictures(ctx.desktop(), input, check, 1, JOINS_SENT_ALONG)
     return {
-      text: `${speech ? `${speech}\n\n` : ''}${JSON.stringify(data)}\n\nStills, in order: ${stills.map((s) => `${s.sampleId} (${when.get(s.sampleId) ?? '?'}s)`).join(', ') || 'none could be read'}.`,
-      images: stills.map((s) => ({ data: s.data, mimeType: s.mimeType })),
+      text: `${speech ? `${speech}\n\n` : ''}${JSON.stringify(data)}\n\nStills, in order: ${stills.map((s) => `${s.sampleId} (${when.get(s.sampleId) ?? '?'}s)`).join(', ') || 'none could be read'}.${joins.text && ` ${joins.text}`}`,
+      images: [...stills.map((s) => ({ data: s.data, mimeType: s.mimeType })), ...joins.images],
       data,
     }
   },
@@ -10198,7 +10203,7 @@ async function requireNamedCut(desktop: SlatesDesktopClient, timelineId: string 
 /** What can be picked, not what is on the timeline: the same on every read, so it is sent when asked for. */
 const TIMELINE_LISTS: readonly string[] = ['transitionKinds', 'audioEffects', 'eq', 'textStyles', 'textFonts', 'captionPalette', 'safeArea', 'audioBitrates', 'speedRampRange']
 
-export const getTimeline: Operation<{ projectId: string; timelineId?: string; objectWipes?: boolean; lists?: boolean }> = {
+export const getTimeline: Operation<{ projectId: string; timelineId?: string; objectWipes?: boolean; lists?: boolean; joinPictures?: number }> = {
   id: 'slates_get_timeline',
   description:
     'Get (or lazily create) a named editing timeline, or the stable legacy default when timelineId is omitted, with all tracks, clips, markers, and a flat clipIndex mapping every clip back to its source asset (assetId + code + label). Frames are the unit of time; durationSec is provided. Call this before adding, reordering, or removing clips, and before exporting — it tells you the timeline id, frame rate, resolution, and current end frame. A field left out is at its default. A clip whose file has or needs a proxy carries proxy (needed with a reason, making, ready, failed; playsSlowly when the monitor measured it stuttering); notices, printed first, name the clips that may show no picture or play slowly: tell the user and offer the proxy, making one only on their yes. eqs reads every EQ on a clip, a lane or the master as its bands, each with its id, and its level in dB by octave. objectWipes: true adds objectWipes: candidates, the cuts a subject crossing the frame could carry as an object wipe, best first, each with its confidence, the transition to add and the trim that puts the crossing on the cut (make the trim with slates_edit_timeline_clips in the trim’s mode: roll where the other clip has the media to give, else ripple; then slates_add_transition); and unmasked, the clips at a cut whose footage has no subject mask yet: make the mask of what moves there and ask again. lists: true adds what can be picked: transition kinds, sound effects, title styles and fonts, safe areas.',
@@ -10206,6 +10211,7 @@ export const getTimeline: Operation<{ projectId: string; timelineId?: string; ob
     projectId: z.string().uuid(), timelineId: z.string().uuid().optional(),
     objectWipes: z.boolean().optional().describe('Also find object wipes: cuts a moving subject could carry, read from the subject masks the clips already have.'),
     lists: z.boolean().optional().describe(`Also send what can be picked (${TIMELINE_LISTS.join(', ')}), with defaults and ranges. Ask once, before you add a transition, a sound effect, a title or captions.`),
+    joinPictures: z.number().int().min(1).optional().describe(`Also draw the sound at the speech joins, ${JOINS_ASKED_FOR} at a time, the doubtful ones first: 1 for the first, then the number the last answer names. Look at them before you call speech cut well.`),
   }),
   async run(input, ctx) {
     const desktop = ctx.desktop()
@@ -10225,15 +10231,18 @@ export const getTimeline: Operation<{ projectId: string; timelineId?: string; ob
     // A null says a field is at its default, and more than half of an answer was nulls.
     const view: Record<string, unknown> = withoutNulls(Object.fromEntries(Object.entries(r).filter(([key]) => input.lists || !TIMELINE_LISTS.includes(key))))
     if (!input.lists) view.listsLeftOut = `${TIMELINE_LISTS.join(', ')}: pass lists: true to read them.`
-    const speech = describeSpeech(await speechOf(desktop, input))
-    return ok(
+    const check = await speechOf(desktop, input), speech = describeSpeech(check)
+    const joins = input.joinPictures ? await joinPictures(desktop, input, check, input.joinPictures, JOINS_ASKED_FOR) : null
+    const read = ok(
       view,
       (notices.length ? `Notices:\n${notices.map((n) => `- ${n}`).join('\n')}\n\n` : '') +
         `Timeline for project ${input.projectId}: ${clipCount} clip(s) on ${t.tracks?.length ?? '?'} track(s), ` +
         `${durationSec ?? '?'}s at ${t.frameRate ?? '?'} fps, ${dims}.\n\n` +
         (speech ? `${speech}\n\n` : '') +
+        (joins ? `${joins.text}\n\n` : '') +
         JSON.stringify(view)
     )
+    return joins ? { ...read, images: joins.images } : read
   },
 }
 
@@ -11887,7 +11896,7 @@ export const exportVideo: Operation<{
     if (r.exportId) {
       return ok(r, `The export has started, exportId ${r.exportId}. It writes ${r.outputPath ?? input.outputPath}, and a long cut takes minutes: ask slates_get_export_batch with projectId ${r.projectId}, that exportId and waitSeconds 45 until it says completed or failed.`)
     }
-    return exportedAnswer(r, input.outputPath, verify === true, describeSpeech(await speechOf(desktop, input)))
+    return exportedAnswer(desktop, input, r, input.outputPath, verify === true)
   },
 }
 

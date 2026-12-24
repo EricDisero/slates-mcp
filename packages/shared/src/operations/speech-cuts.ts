@@ -27,8 +27,16 @@ export interface SpeechJoin {
   after: string
   /** Silence between the two words by the word times; below 0 they overlap. Null where only one side speaks. */
   gapMs: number | null
+  /** Where the first clip's sound ends and the second's starts. */
+  edges: [number | null, number | null]
 }
-export interface SpeechCheck { findings: SpeechFinding[]; joins: SpeechJoin[]; notTranscribed: string[] }
+export interface SpeechCheck {
+  findings: SpeechFinding[]
+  joins: SpeechJoin[]
+  notTranscribed: string[]
+  /** The cuts of the clips nobody has transcribed: places to look at, with no words to read. */
+  unread: SpeechJoin[]
+}
 
 interface Voice { clip: TimelineClip; name: string; start: number; end: number; from: number; to: number; words: Word[]; rough: boolean; gain: number; laneId: string }
 
@@ -138,16 +146,16 @@ export function speechJoins(voices: readonly Voice[]): SpeechJoin[] {
   const before = (p: Phrase): string => said(p.words.slice(Math.max(0, p.to - 6), p.to)), after = (p: Phrase): string => said(p.words.slice(p.from, p.from + 6))
   const first = phrases[0], last = phrases.at(-1)
   if (!first || !last) return []
-  const joins: SpeechJoin[] = [{ atSec: first.v.start, clipIds: [null, first.v.clip.id], before: '', after: after(first), gapMs: null }]
+  const joins: SpeechJoin[] = [{ atSec: first.v.start, clipIds: [null, first.v.clip.id], before: '', after: after(first), gapMs: null, edges: [null, first.v.start] }]
   phrases.slice(1).forEach((b, i) => {
     const a = phrases[i]
     // A split that plays straight on is not a cut anyone hears.
     const playsOn = a.v.clip.assetId === b.v.clip.assetId && Math.abs(b.v.start - a.v.end) <= 0.06 && Math.abs(b.v.from - a.v.to) <= 0.06
     if (a.v === b.v || playsOn) return
     const between = (t: number): boolean => t >= a.end - 0.05 && t <= b.start + 0.05
-    joins.push({ atSec: between(b.v.start) ? b.v.start : between(a.v.end) ? a.v.end : b.start, clipIds: [a.v.clip.id, b.v.clip.id], before: before(a), after: after(b), gapMs: Math.round((b.start - a.end) * 1000) })
+    joins.push({ atSec: between(b.v.start) ? b.v.start : between(a.v.end) ? a.v.end : b.start, clipIds: [a.v.clip.id, b.v.clip.id], before: before(a), after: after(b), gapMs: Math.round((b.start - a.end) * 1000), edges: [a.v.end, b.v.start] })
   })
-  joins.push({ atSec: last.v.end, clipIds: [last.v.clip.id, null], before: before(last), after: '', gapMs: null })
+  joins.push({ atSec: last.v.end, clipIds: [last.v.clip.id, null], before: before(last), after: '', gapMs: null, edges: [last.v.end, null] })
   return joins
 }
 
@@ -157,11 +165,11 @@ export async function checkSpeech(desktop: Desktop, timeline: CutTimeline, only?
   const fps = timeline.frameRate
   const heard = timeline.tracks.flatMap((track) => (track.type === 'overlay' ? [] : track.clips.map((clip) => ({ clip, track }))))
     .filter(({ clip, track }) => !clip.kind && !!clip.assetId && clip.endFrame > clip.startFrame && clip.sourceOutFrame > clip.sourceInFrame && clip.sourceFps > 0 && !soundIsOff(clip, track))
-  const voices: Voice[] = [], unheard = new Set<string>(), changed: SpeechFinding[] = []
+  const voices: Voice[] = [], unheard = new Set<string>(), unreadClips = new Set<TimelineClip>(), changed: SpeechFinding[] = []
   const one = async ({ clip, track }: { clip: TimelineClip; track: TimelineTrack }): Promise<void> => {
     const [asset, stored] = await Promise.all([speech.asset(clip.assetId!), speech.words(clip.assetId!)])
     const name = nameOf(asset, clip.assetId)
-    if (!stored) { if (!/(?:^|-)sfx(?:-|$)/i.test(asset?.model ?? '') && !asset?.settings?.stockSfxId) unheard.add(name); return }
+    if (!stored) { if (!/(?:^|-)sfx(?:-|$)/i.test(asset?.model ?? '') && !asset?.settings?.stockSfxId) { unheard.add(name); unreadClips.add(clip) } return }
     const { from, to } = spanSec(clip)
     if (!spokenWords(stored.words).some((w) => w.end > from && w.start < to)) return
     const start = startSec(clip, fps), end = endSec(clip, fps)
@@ -189,12 +197,23 @@ export async function checkSpeech(desktop: Desktop, timeline: CutTimeline, only?
   const findings = [...changed, ...speechFindings(talking)]
     .filter((f) => !only || f.clipIds.some((id) => only.has(id))).sort((a, b) => a.atSec - b.atSec)
   const joins = speechJoins(talking).filter((j) => !only || j.clipIds.some((id) => id !== null && only.has(id)))
-  return { findings, joins, notTranscribed: only ? [] : [...unheard] }
+  // Every edge of a clip nobody has transcribed, beside whatever sounds next to it on its lane.
+  const unread = only ? [] : timeline.tracks.flatMap((track) => {
+    const lane = heard.filter((h) => h.track === track).map((h) => h.clip).sort((a, b) => a.startFrame - b.startFrame)
+    return [null, ...lane].flatMap((a, i): SpeechJoin[] => {
+      const b = lane[i] ?? null
+      if (!(a && unreadClips.has(a)) && !(b && unreadClips.has(b))) return []
+      const out = a && endSec(a, fps), next = b && startSec(b, fps)
+      if (a && b && a.assetId === b.assetId && Math.abs(next! - out!) <= 0.06 && Math.abs(spanSec(b).from - spanSec(a).to) <= 0.06) return []
+      return [{ atSec: next ?? out ?? 0, clipIds: [a?.id ?? null, b?.id ?? null], before: '', after: '', gapMs: null, edges: [out, next] }]
+    })
+  }).sort((a, b) => a.atSec - b.atSec)
+  return { findings, joins, notTranscribed: only ? [] : [...unheard], unread }
 }
 
 const MOST_LINES = 12, MOST_JOINS = 40
-const joinLine = (j: SpeechJoin): string => {
-  const at = `- ${sec(j.atSec)}: `
+const joinLine = (j: SpeechJoin, i: number): string => {
+  const at = `${i + 1}. ${sec(j.atSec)}: `
   if (!j.before) return `${at}starts “${j.after}”`
   if (!j.after) return `${at}ends “${j.before}”`
   return `${at}“${j.before}” | ${j.gapMs! < 0 ? `overlap ${-j.gapMs!} ms` : `${j.gapMs} ms`} | “${j.after}”`

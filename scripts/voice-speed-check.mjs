@@ -6,7 +6,9 @@
 //      here until it asks the refusal;
 //   3. a clip edge inside a word, an unfinished sentence and two voices at once are named with the clip, the time and
 //      the words, on the reads and exports an agent reviews with, on real word times; a clean cut says nothing;
-//   4. a pause loses only the middle of a silence the sound agrees is silent.
+//   4. a pause loses only the middle of a silence the sound agrees is silent;
+//   5. the sound at the joins comes back as pictures with a review and an export, the doubtful first and the rest when
+//      asked for; an app that cannot draw them says so, and a drawing that fails never costs the call.
 // Reads the built package: run after `npm run build -w packages/shared`.
 import assert from 'node:assert/strict'
 import { throughApp } from './desktop-double.mjs'
@@ -51,11 +53,11 @@ const lane = (type, clips, more = {}) => ({ id: uuid(5000 + made++), type, muted
 const cut = (tracks, more = {}) => ({ id: uuid(9000 + made++), projectId, name: 'Main', frameRate: 24, width: 1080, height: 1920, tracks, ...more })
 
 const READS = new Set()
-function app(timelines, { loud } = {}) {
-  const sent = [], heard = new Map()
+function app(timelines, { loud, older, draws } = {}) {
+  const sent = [], drawn = [], heard = new Map()
   const desktop = {
     requireCapability: async () => {},
-    hasCapability: async (cap) => cap !== 'selection',
+    hasCapability: async (cap) => cap !== 'selection' && cap !== older,
     get: async (path, q = {}) => {
       READS.add(path)
       if (path === '/agent/timeline') { const t = q.timelineId ? timelines.find((x) => x.id === q.timelineId) : timelines[0]; if (!t) throw new Error('Timeline not found'); return { success: true, timeline: t, clipIndex: t.tracks.flatMap((l) => l.clips.map((c) => ({ clipId: c.id, assetId: c.assetId }))) } }
@@ -75,18 +77,23 @@ function app(timelines, { loud } = {}) {
         const said = (t) => VO.some(([, a, b]) => t >= a && t < b)
         return { binsPerSec: rate, rmsDbSeries: Array.from({ length: Math.round((to - from) * rate) }, (_, i) => { const t = from + (i + 0.5) / rate; const l = (loud ?? []).find(([a, b]) => t >= a && t < b); return l ? l[2] : said(t) ? -20 : -70 }) }
       }
+      if (path === '/agent/timeline/join-pictures') {
+        drawn.push(body)
+        if (draws) return draws(body)
+        return { pictures: body.joins.map((_, join) => ({ join, data: `picture ${join}`, mimeType: 'image/jpeg' })), notDrawn: [] }
+      }
       sent.push({ path, body })
       return { success: true, clips: [], cut: [{}], removedSec: 0, durationFrames: 1, timing: 'aligned', asset: { id: uuid(8) }, stills: [], outputPath: 'C:/a.mp4' }
     },
   }
   const cloud = { get: async (path) => ({ models: [{ model: new URL(path, 'http://x').searchParams.get('costKey') ?? 'seed-tts-3', cost_credits: 8 }] }) }
-  return { ctx: throughApp({ desktop: () => desktop, cloud: () => cloud }), sent }
+  return { ctx: throughApp({ desktop: () => desktop, cloud: () => cloud }), sent, drawn }
 }
 const run = async (id, input, timelines, options) => {
-  const { ctx, sent } = app(timelines ?? [cut([])], options)
+  const { ctx, sent, drawn } = app(timelines ?? [cut([])], options)
   const parsed = op(id).input.parse(input)
-  const r = await op(id).run(parsed, ctx).then((ok) => ({ text: ok.text ?? '', data: ok.data }), (error) => ({ error: error.message }))
-  return { ...r, sent }
+  const r = await op(id).run(parsed, ctx).then((ok) => ({ text: ok.text ?? '', data: ok.data, images: ok.images ?? [] }), (error) => ({ error: error.message }))
+  return { ...r, sent, drawn }
 }
 const refused = (r, what) => {
   assert.match(r.error ?? '(it went through)', /^Refused, and nothing was changed/, `not refused: ${what}`)
@@ -245,15 +252,15 @@ const joinsOf = (text) => (/Speech joins[^\n]*\n([\s\S]*?)(?=\n\n)/.exec(text)?.
   // Every join, clean or not, with the words that play either side and the gap: an agent reads the flow back.
   const joins = async (tracks) => joinsOf((await look(tracks)).text)
   assert.deepEqual(await joins([lane('audio', [clip('recorded', 0, 0, 1.75), clip('recorded', 1.75, 2.0, 4.95)])]), [
-    '- 0 s: starts “This is a voice test in”', '- 1.75 s: “is a voice test in slates.” | 381 ms | “The recording should sound like me”', '- 4.71 s: ends “should sound like me with clear.”',
+    '1. 0 s: starts “This is a voice test in”', '2. 1.75 s: “is a voice test in slates.” | 381 ms | “The recording should sound like me”', '3. 4.71 s: ends “should sound like me with clear.”',
   ], 'the joins of a clean cut')
   const chopped = await joins([lane('audio', [clip('recorded', 0, 0, 3.4), clip('recorded', 3.4, 2.6, 4.95)])])
   assert.match(chopped[1], /sound like…” \| 17 ms \| “…recording should/, `a word cut in half is not shown cut: ${chopped}`)
   assert.equal((await joins([lane('audio', [clip('recorded', 0, 0, 3.4), clip('recorded', 3.4, 3.4, 4.95)])])).length, 2, 'a split that plays straight on is shown as a cut')
   const lanes = await joins([lane('video', [clip('talk', 0, 0, 8)]), lane('audio', [clip('recorded', 3, 0, 1.85), clip('recorded', 9, 2, 4.95)])])
-  assert.match(lanes[0], /^- 3 s: starts “This is a voice/, `the first voice heard is not the first shown: ${lanes}`)
-  assert.match(lanes[1], /^- 4 s: “is a voice test in slates\.” \| overlap 5\d\d ms \| “Hello there friend\.”/, `narration over a line is not shown as an overlap: ${lanes}`)
-  assert.match(lanes[2], /^- 9 s: “Hello there friend\.” \| 39\d\d ms \| “The recording/, `the voice heard last, on the other lane, is not the one shown before: ${lanes}`)
+  assert.match(lanes[0], /^1\. 3 s: starts “This is a voice/, `the first voice heard is not the first shown: ${lanes}`)
+  assert.match(lanes[1], /^2\. 4 s: “is a voice test in slates\.” \| overlap 5\d\d ms \| “Hello there friend\.”/, `narration over a line is not shown as an overlap: ${lanes}`)
+  assert.match(lanes[2], /^3\. 9 s: “Hello there friend\.” \| 39\d\d ms \| “The recording/, `the voice heard last, on the other lane, is not the one shown before: ${lanes}`)
   // A line dropped into a pause of a longer take: both of its sides are joins.
   const inside = await joins([lane('audio', [clip('recorded', 0, 0, 6.6)]), lane('audio', [clip('talk', 1.6, 4.0, 4.42)])])
   assert.equal(inside.length, 4, `a line inside a pause: ${inside}`); assert.match(inside[1], /slates\.” \| \d+ ms \| “Hello”/); assert.match(inside[2], /“Hello” \| \d+ ms \| “The recording/)
@@ -290,4 +297,38 @@ const joinsOf = (text) => (/Speech joins[^\n]*\n([\s\S]*?)(?=\n\n)/.exec(text)?.
   assert.ok(quietUnder([...Array(80).fill(-20), ...Array(20).fill(-90)]) > -70, 'the hiss of a clean voice counts as speech')
   assert.match(op('get_audio_analysis').description, /never cut speech by them/)
 }
-console.log(`[voice-speed] a voice keeps its speed in ${7} tools and ${checked} kinds of case, a cut in a word is named, and a pause keeps its air`)
+
+// ── 5. The joins as pictures ──
+{
+  // Ten clean pieces, then one that ends inside "like", then a file nobody has transcribed.
+  const pieces = Array.from({ length: 10 }, (_, i) => clip('recorded', i * 2, 0, 1.85)), bad = clip('recorded', 20, 0, 3.4), unread = clip('unheard', 24, 0, 6)
+  const film = [cut([lane('audio', [...pieces, bad, unread])])]
+  for (const [id, input] of [['visual_qa_sample', { projectId }], ['export_video', { projectId, outputPath: 'C:/a.mp4' }]]) {
+    const r = await run(id, input, film)
+    passes(r, id)
+    assert.equal(r.images.length, 4, `slates_${id} hands on ${r.images.length} pictures`)
+    const [first] = r.drawn[0].joins
+    assert.deepEqual([first.clipIds[0], first.label], [bad.id, 'Join 12'], `slates_${id} does not draw the cut word first`)
+    assert.match(r.text, /in order: Join 12, Join \d+, Join \d+, Join \d+\. In each, FINISHED[\s\S]*10 more: slates_get_timeline with joinPictures: 5\./, `slates_${id} does not say what the pictures are and where the rest is: ${r.text}`)
+    assert.match(r.text, /^12\. 23\.4\d? s: ends/m, 'a picture and its line in the report have different numbers')
+  }
+  const seen = async (joinPictures, options) => run('get_timeline', { projectId, ...(joinPictures ? { joinPictures } : {}) }, film, options)
+  assert.equal((await seen()).drawn.length, 0, 'a plain read draws')
+  const rest = await seen(5), end = await seen(13)
+  assert.deepEqual([rest.images.length, end.images.length], [8, 2]); assert.match(rest.text, /2 more: slates_get_timeline with joinPictures: 13\./); assert.doesNotMatch(end.text, /more: slates_get_timeline/)
+  assert.deepEqual(end.drawn[0].joins.map((j) => [j.label, j.before, j.clipIds]), [['Cut 1 with no words', '', [bad.id, unread.id]], ['Cut 2 with no words', '', [unread.id, null]]], 'a file nobody has transcribed is not drawn, last and without words')
+  assert.equal((await seen(99)).images.length, 0)
+  // Two voices at once and a clipped ending count as doubtful.
+  const talking = clip('talk', 0, 0, 8), over = clip('recorded', 3, 0, 1.58), later = [clip('recorded', 9, 0, 1.85), clip('recorded', 10.85, 0, 1.85)]
+  const two = await run('visual_qa_sample', { projectId }, [cut([lane('video', [talking]), lane('audio', [over, ...later])])])
+  assert.deepEqual(new Set(two.drawn[0].joins[0].clipIds), new Set([talking.id, over.id]), 'two voices at once are not drawn first')
+  // Nobody talks: nothing is drawn unasked. An older app and a failed drawing say so, and the call goes through.
+  assert.equal((await run('visual_qa_sample', { projectId }, [cut([lane('audio', [unread])])])).drawn.length, 0, 'clips with no known speech are drawn unasked')
+  const old = await run('export_video', { projectId, outputPath: 'C:/a.mp4' }, film, { older: 'join-pictures' })
+  passes(old, 'an export on an older app'); assert.equal(old.drawn.length, 0); assert.match(old.text, /This version of Slates cannot draw the sound at the joins/)
+  const broken = await run('export_video', { projectId, outputPath: 'C:/a.mp4' }, film, { draws: () => { throw new Error('ffmpeg is gone') } })
+  passes(broken, 'an export whose pictures fail'); assert.match(broken.text, /could not be drawn \(ffmpeg is gone\)\. Nobody has looked/)
+  const some = await run('export_video', { projectId, outputPath: 'C:/a.mp4' }, film, { draws: () => ({ pictures: [{ join: 1, data: 'x', mimeType: 'image/jpeg' }], notDrawn: [{ join: 0, reason: 'no sound' }] }) })
+  assert.match(some.text, /Not drawn: Join 12 \(no sound\)/)
+}
+console.log(`[voice-speed] a voice keeps its speed in ${7} tools and ${checked} kinds of case, a cut in a word is named, and a pause keeps its air, the joins come as pictures`)
