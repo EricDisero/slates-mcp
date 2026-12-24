@@ -22,7 +22,7 @@ import { z } from 'zod/v3'
 import { SlatesCloudClient, SlatesCloudHttpError, type SlatesUserInfo, type CreditsBalance, type ModelRegistryResponse } from '../clients/cloud.js'
 import { NoSlatesAccountError, SlatesAccount } from '../clients/account.js'
 import { withApprovedAccount } from './approved-account.js'
-import { buySheet, SHEET_REQUEST_ID_PARAM, sheetUnderway, keepingTheSheet, SHEET_ADVISORY_PARAM, SHEET_EXPRESSION_PARAM, sheetAdvisory, sheetAdvisoryAnswer, sheetNotes, uncountedShots, type SheetAdvisory } from './film-craft.js'
+import { buySheet, SHEET_REQUEST_ID_PARAM, sheetUnderway, keepingTheSheet, SHEET_ADVISORY_PARAM, SHEET_EXPRESSION_PARAM, askForExpression, sheetAdvisory, sheetAdvisoryAnswer, sheetNotes, uncountedShots, type SheetAdvisory } from './film-craft.js'
 import { creditCost, listCredits, priceOf } from './price.js'
 import { JOINS_ASKED_FOR, JOINS_SENT_ALONG, joinPictures } from './join-pictures.js'
 import { CUT_AIR_SEC, describeSpeech, Pauses, rangesInsideWords, speechAround, speechOf } from './speech-cuts.js'
@@ -3819,16 +3819,21 @@ export const connectChatGpt: Operation<Record<string, never>> = {
   },
 }
 
+const ON_THEIR_PLAN = 'make it on their own plan as written (the sheet tool spends Slates credits)'
+
 export const generateChatGptImage: Operation<{
-  projectId: string; requestId: string; prompt: string; aspectRatio?: string; referenceAssetIds?: string[]; background?: boolean; folderId?: string | null
+  projectId: string; requestId: string; prompt: string; aspectRatio?: string; referenceAssetIds?: string[]; background?: boolean; folderId?: string | null; confirmAdvisory?: boolean
 }> = {
   id: 'slates_generate_chatgpt_image',
   description: 'Generate an image through the local Codex host using the connected ChatGPT account, then save it in Slates with its exact submitted prompt, reference lineage and measured dimensions. Uses ChatGPT account limits, never Slates credits or a paid API fallback. Check slates_get_chatgpt_status first. Supply a new UUID requestId once per intended generation; reuse it for retries to avoid duplicate generation/import. No explicit image model, quality or size controls are exposed. Prompt may request visual properties without guaranteeing them. Background returns a generationId for slates_get_generation_status. After an error, start no new run unless the user asks; a retry reuses the same requestId.',
   input: z.object({ projectId: z.string().uuid(), requestId: z.string().uuid(), prompt: z.string().min(1),
     aspectRatio: z.enum(CHATGPT_FRAMING_RATIOS as [string, ...string[]]).optional().describe('Optional framing request appended verbally to the prompt, not an exact output-size guarantee.'),
-    referenceAssetIds: z.array(z.string().min(1)).optional(), background: z.boolean().optional(), folderId: folderIdField }),
-  async run(input, ctx) {
+    referenceAssetIds: z.array(z.string().min(1)).optional(), background: z.boolean().optional(), folderId: folderIdField,
+    confirmAdvisory: z.boolean().optional().describe(SHEET_ADVISORY_PARAM) }),
+  async run({ confirmAdvisory, ...input }, ctx) {
     requireGuideRead(ctx, 'ChatGPT images', 'slates-chatgpt-images')
+    const sheet = confirmAdvisory ? null : sheetAdvisory([{ name: 'This prompt', prompt: input.prompt }], ON_THEIR_PLAN)
+    if (sheet) return ok(sheetAdvisoryAnswer(sheet))
     const desktop = ctx.desktop()
     await desktop.requireCapability('chatgpt-image-generation', 'ChatGPT image generation')
     // A desktop before the folder rule ignores folderId and files at the root.
@@ -3848,13 +3853,16 @@ const antigravityImageInput = z.object({
   referenceAssetIds: z.array(z.string().min(1)).max(14).optional(),
   folderId: folderIdField,
   requestId: z.string().uuid().optional(),
+  confirmAdvisory: z.boolean().optional().describe(SHEET_ADVISORY_PARAM),
 }).strict()
 
 export const generateAntigravityImage: Operation<z.infer<typeof antigravityImageInput>> = {
   id: 'slates_generate_antigravity_image',
   description: 'Generate or edit an image through the connected Google Antigravity account and save it to the project. Uses the account’s quota. Reuse the same requestId when retrying an intended generation.',
   input: antigravityImageInput,
-  async run(input, ctx) {
+  async run({ confirmAdvisory, ...input }, ctx) {
+    const sheet = confirmAdvisory ? null : sheetAdvisory([{ name: 'This prompt', prompt: input.prompt }], ON_THEIR_PLAN)
+    if (sheet) return ok(sheetAdvisoryAnswer(sheet))
     const desktop = ctx.desktop()
     await desktop.requireCapability('antigravity-images-v1', 'Antigravity Images')
     if (input.folderId !== undefined) await desktop.requireCapability('media-folder', 'choosing the folder a result lands in')
@@ -4367,6 +4375,8 @@ export const generateCharacterIdentity: Operation<{
     // and `editImage` gate against; this op was simply missed when the gate was
     // introduced, and the 2.5 swap is what makes it reachable in practice.
     requireGuideRead(ctx, input.model ?? toolModelFor('character-sheet'))
+    const face = askForExpression(await sheetItem(ctx, input), input)
+    if (face) return ok(face, face.message)
     const desktopSeat = await desktopModelId(ctx.desktop(), input.model, `${input.model} character identity`)
     const sentModel = desktopSeat.model
     // 1.5.8 renders an unnamed model as Nano Banana 2 and every model at 2k, so
@@ -4664,6 +4674,14 @@ async function sheetSeatFor(
   }
 }
 
+/** The Library item a character sheet is for, as the app holds it. */
+async function sheetItem(ctx: OperationContext, input: { characterId: string; projectId: string }) {
+  const { items } = await ctx.desktop().get<{
+    items?: Array<{ id: string; name?: string; description?: string; canonicalAssetId?: string | null; sourceAssetId?: string | null }>
+  }>('/agent/library', { projectId: input.projectId })
+  return items?.find((i) => i.id === input.characterId)
+}
+
 /**
  * How many input images a character sheet sends, as slate's character-sheets.ts
  * assembles them: the item's current picture, the base image and the source it
@@ -4673,10 +4691,7 @@ async function characterSheetInputCount(
   ctx: OperationContext,
   input: { characterId: string; projectId: string; baseAssetId: string }
 ): Promise<number> {
-  const library = await ctx.desktop().get<{
-    items?: Array<{ id: string; canonicalAssetId?: string | null; sourceAssetId?: string | null }>
-  }>('/agent/library', { projectId: input.projectId })
-  const item = library.items?.find((i) => i.id === input.characterId)
+  const item = await sheetItem(ctx, input)
   return new Set([item?.canonicalAssetId, input.baseAssetId, item?.sourceAssetId].filter(Boolean)).size
 }
 

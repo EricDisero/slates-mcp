@@ -92,6 +92,22 @@ export function sheetNotes(input: { expression?: string; userNotes?: string }): 
   return notes.length ? notes.join(' ') : undefined
 }
 
+/** Words that make a slight smile wrong for the part. */
+const GRIM = /\b(?:grim(?:-faced)?|stern|angry|furious|scowl(?:s|ing)?|glar(?:es|ing)|menacing|sinister|ruthless|merciless|brooding|unsmiling|villain(?:ous|ess)?|cold[- ]?(?:eyed|blooded|hearted|stare)|hard-faced)\b/i
+
+/** Asks for the face before a sheet is priced, when the item is written as grim and nobody chose one: the sheet smiles unless told otherwise. */
+export function askForExpression(item: { name?: string; description?: string } | undefined, input: { expression?: string; userNotes?: string; requestId?: string }) {
+  const word = GRIM.exec(`${item?.name ?? ''}. ${item?.description ?? ''}`)?.[0]
+  if (!word || input.expression?.trim() || input.requestId || /\b(?:expression|smil\w+|mouth|scowl\w*)\b/i.test(input.userNotes ?? '')) return null
+  return {
+    requires_clarification: true,
+    missing: 'expression',
+    message:
+      `Which face? (0 credits spent.) ${item?.name ?? 'This character'} is written as "${word}", and the portrait on a sheet smiles slightly unless expression says otherwise. ` +
+      'Call again with expression from the brief, e.g. "a closed, hard mouth and a cold stare", or "a slight natural smile with the teeth showing" if the smile is wanted.',
+  }
+}
+
 const NO_HAND_SHEET =
   ' What to do now: tell the person that the character sheet needs Slates open and signed in, name the step above, and wait for them to say it is done. ' +
   'Then call slates_generate_character_identity again with the same input. Other Slates tools may still work; they are not a way round this. ' +
@@ -159,6 +175,6 @@ export function uncountedShots(v: Counted): string {
   if (missing.length === 0) return ''
   return (
     `\nNOT COUNTED: ${missing.join(', ')}, so sameness there cannot be seen. Give each Shot its shotSize (wide, medium, close-up, macro) ` +
-    'and camera (static, push in, handheld, orbit, crane) with slates_update_shot.'
+    'and camera (static, push in, handheld, orbit, crane) with slates_update_shot. A framing needs its size beside it: "medium over-the-shoulder".'
   )
 }

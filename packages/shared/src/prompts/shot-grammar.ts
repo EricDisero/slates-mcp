@@ -102,14 +102,18 @@ function bucketBy<B extends string>(
   return fallback
 }
 
-/** Which shot-size bucket a free-text value counts in. Never rejects. */
+/** "over the shoulder", "over-the-shoulder", "over his shoulder", "over the villain's shoulder". */
+const OVER_A_SHOULDER = /\bover[- ](?:[\w'’]+[- ]){1,2}shoulder\b/i
+
+/** Which shot-size bucket a free-text value counts in. Never rejects. Over a shoulder is a medium unless the words also name a size. */
 export function bucketShotSize(raw: string | null | undefined): ShotSizeBucket {
-  return bucketBy<ShotSizeBucket>(raw, SHOT_SIZE_VOCABULARY, 'other')
+  const named = bucketBy<ShotSizeBucket>(raw, SHOT_SIZE_VOCABULARY, 'other')
+  return named === 'other' && raw && OVER_A_SHOULDER.test(raw) ? 'medium' : named
 }
 
-/** Which camera-move bucket a free-text value counts in. Never rejects. */
+/** Which camera-move bucket a free-text value counts in. Never rejects. Over a shoulder is where the camera sits, not a shoulder camera. */
 export function bucketCameraMove(raw: string | null | undefined): CameraMoveBucket {
-  return bucketBy<CameraMoveBucket>(raw, CAMERA_MOVE_VOCABULARY, 'other')
+  return bucketBy<CameraMoveBucket>(raw?.replace(OVER_A_SHOULDER, ' '), CAMERA_MOVE_VOCABULARY, 'other')
 }
 
 /** Human label for a bucket, for a header strip or an op result. Derived from

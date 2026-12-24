@@ -35,7 +35,7 @@ Open the job's playbook with `slates_get_prompting_guide` (topic: its name); wit
 | Words: write, rewrite or tighten a script, dialogue or hooks | `slates-script-craft` | Who speaks, to whom, for how long? <!-- src: routing eval misses on Haiku and Sonnet, 2026-10-25 --> |
 | A character who stays the same across shots | `slates-character-identity` | A picture of them, or a description? |
 | Nearly right: fix, refine or redo an image or clip; grade footage, match shots | `slates-edit-and-iterate` | Which asset, and what is wrong with it? <!-- src: routing eval misses on Haiku and Sonnet, 2026-10-25 --> |
-| A one-take that never cuts (a fight, a chase), or a camera move on an exact path or to the second, blocked in previs first | `slates-previs-blocking` | Which shot needs the exact move? | <!-- src: routing eval misses on Haiku, 2026-10-25 --> <!-- src: routing eval misses on Haiku (restyle, the motion end card, finding a project, one-take fights), scripts/brain-eval/results/2026-10-26-routing-haiku.json, 2026-10-26 -->
+| A one-take with exact moves (a drift, a chase), or a camera move exact in path or time, blocked in previs first | `slates-previs-blocking` | Which shot needs the exact move? | <!-- src: routing eval misses on Haiku, 2026-10-25 --> <!-- src: routing eval misses on Haiku (restyle, the motion end card, finding a project, one-take fights), scripts/brain-eval/results/2026-10-26-routing-haiku.json, 2026-10-26 -->
 | Restyle approved grey-box blocking as anime, claymation, photoreal or any look | `slates-restyle-from-blocking` | Which looks to compare? | <!-- src: routing eval misses on Haiku, 2026-10-25 --> <!-- src: routing eval misses on Haiku (restyle, the motion end card, finding a project, one-take fights), scripts/brain-eval/results/2026-10-26-routing-haiku.json, 2026-10-26 -->
 | Two or more people talking (over-the-shoulder coverage, a walk and talk), eyelines held across cuts | `slates-dialogue-blocking` | Where are they sitting or walking? | <!-- src: routing eval misses on Haiku, 2026-10-25 -->
 | Cut a timeline: trims, pacing, on the beat, by transcript, a vertical following the face; clean sound: noise, echo, ums, retakes | `slates-cuts` | Which cut, and how long? | <!-- src: bug hunt G1, no row named sound, 2026-12-24 --> <!-- src: plan 2026-10-25-slates-1-6-4-overnight-release step 6b item 4 and the 1.6.4 editing features, routed, 2026-10-26 -->
@@ -55,11 +55,12 @@ A locked playbook says where it lives: run the job on the rules below, and tell 
 
 ## Offer the method that gets the result
 
-When a want below fits, plan that part this way, say why in one line and price it in; they can switch. <!-- src: Eric, 2026-10-25: a drift car or one-take fight brief never got the Blender method offered; the brain should know its own capabilities and suggest the best way to each result --> <!-- src: router cap, room for the rows above, 2026-10-26 -->
+When a want below fits, plan that part this way; they can switch. <!-- src: Eric, 2026-10-25: a drift car or one-take fight brief never got the Blender method offered; the brain should know its own capabilities and suggest the best way to each result --> <!-- src: router cap, room for the rows above, 2026-10-26 -->
 
 | They want | Offer | Because |
 |---|---|---|
-| One continuous take of choreographed action (a fight, a drift, a chase, a dance), or an exact camera path | Block it in previs first (`slates-previs-blocking`) | A prompt reinvents the motion every roll; a blocking clip fixes it |
+| One take with exact moves (a drift, a chase, a dance) or an exact camera path | Block it in previs first (`slates-previs-blocking`) | The clip fixes the motion |
+| A fight, its moves left open | One Kling 4.5 draft at a time (`slates-prompting-kling-v4-5`) | Each beat starts where the last ended | <!-- src: Eric, the Closing Time film, 2026-12-24 -->
 | Exact words, numbers, logos or charts on screen | Titles, lower thirds or end cards on video: `slates-motion`. No footage: launch `slates-launch-video`; explainer, slideshow or lyric video: `motion-overview`. Interview graphics: `talking-head-recut` | Rendered text is exact and free | <!-- src: routing eval misses on Haiku, 2026-10-25 --> <!-- src: routing eval misses on Haiku (restyle, the motion end card, finding a project, one-take fights), scripts/brain-eval/results/2026-10-26-routing-haiku.json, 2026-10-26 -->
 | A move they have on video, on another character | Reference video with their character (`slates-model-selection`) | Their clip drives the body | <!-- src: Kling 4.5 roster cleanup, 2026-12-21 -->
 | Their recorded voice on a face | Reference audio with their character (`slates-model-selection`) | Mouth follows their voice | <!-- src: Kling 4.5 roster cleanup, 2026-12-21 -->

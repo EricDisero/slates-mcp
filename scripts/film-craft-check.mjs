@@ -3,14 +3,16 @@
 //      that takes one, before anything is priced or saved; ordinary prompts, a sheet that is only cited, a prompt the
 //      sheet tool built, and a prop or location sheet do not;
 //   2. a sheet refused for the sign-in says to have the person sign in, wait and ask again, never to write one by hand;
-//   3. the sheet's expression can be chosen, and is not named when it is not;
-//   4. a board whose sizes and cameras Slates cannot count says so.
+//   3. the sheet's expression can be chosen, and is not named when it is not; a grim part with no face chosen is asked
+//      about before anything is priced or bought;
+//   4. a board whose sizes and cameras Slates cannot count says so, and an over-the-shoulder shot counts as a medium.
 // Reads the built package: run after `npm run build -w packages/shared`.
 import assert from 'node:assert/strict'
 import { throughApp } from './desktop-double.mjs'
 
 const { ALL_OPERATIONS } = await import(new URL('../packages/shared/dist/index.js', import.meta.url))
 const prompts = await import(new URL('../packages/shared/dist/prompts/index.js', import.meta.url))
+const grammar = await import(new URL('../packages/shared/dist/prompts/shot-grammar.js', import.meta.url))
 const op = (id) => ALL_OPERATIONS.find((o) => o.id === `slates_${id}`)
 const projectId = '00000000-0000-4000-8000-000000000001'
 const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
@@ -48,7 +50,7 @@ const NOT_SHEETS = [
 ]
 
 /** An app that takes every call, and keeps what it was sent. */
-function app({ shots = [], variety = null, refuse } = {}) {
+function app({ shots = [], variety = null, items = [], refuse } = {}) {
   const sent = []
   const desktop = {
     requireCapability: async () => {},
@@ -60,7 +62,7 @@ function app({ shots = [], variety = null, refuse } = {}) {
       if (path === '/agent/storyboards') return { storyboards: [{ id: uuid(50) }] }
       if (path === '/agent/assets/image') return { asset_id: params.id, code: 'IMG-A1', label: 'Portrait', file_path: '/tmp/a.png', data: 'AA==', mimeType: 'image/png', bytes: 2 }
       if (path === '/agent/assets') return { assets: [] }
-      if (path === '/agent/library') return { items: [] }
+      if (path === '/agent/library') return { items }
       return {}
     },
     post: async (path, body) => {
@@ -75,7 +77,7 @@ function app({ shots = [], variety = null, refuse } = {}) {
 }
 const kindOf = (r) => r.data?.advisory?.kind
 
-// ── 1. The three tools that take an image prompt ──
+// ── 1. The tools that take an image prompt ──
 const generateImage = async (prompt, extra = {}) => {
   const { ctx, sent } = app()
   const r = await op('generate_image').run({ projectId, prompt, model: 'seedream-5-5', aspectRatio: '16:9', resolution: '3k', ...extra }, ctx).catch((error) => ({ data: { error } }))
@@ -117,6 +119,23 @@ assert.notEqual(kindOf((await generateImage(SHEETS[0], { confirmAdvisory: true }
   assert.equal(kindOf((await fire([shots[1]])).r), undefined, 'an ordinary Shot is advised')
 }
 
+// The two that draw on the person's own plan: the same words, and what the sheet tool would cost them instead.
+for (const [id, extra] of Object.entries({ generate_chatgpt_image: { requestId: uuid(70) }, generate_antigravity_image: {} })) {
+  const make = async (prompt, more = {}) => {
+    const { ctx, sent } = app()
+    const r = await op(id).run(op(id).input.parse({ projectId, prompt, ...extra, ...more }), ctx)
+    return { r, sent }
+  }
+  const advised = await make(SHEETS[0])
+  assert.equal(kindOf(advised.r), 'handwritten-character-sheet', `slates_${id} lets a hand-written sheet through`)
+  assert.equal(advised.sent.length, 0, `slates_${id} sent an advised sheet`)
+  assert.match(advised.r.data.message, /slates_generate_character_identity[\s\S]*confirmAdvisory=true[\s\S]*spends Slates credits/, `slates_${id} does not say what the other way costs`)
+  const goes = await make(SHEETS[0], { confirmAdvisory: true })
+  assert.equal(goes.sent.length, 1, `confirmAdvisory does not carry slates_${id} on`)
+  assert.equal('confirmAdvisory' in goes.sent[0].body, false, `slates_${id} sends the app a field it does not know`)
+  assert.equal((await make(NOT_SHEETS.at(-1))).sent.length, 1, `slates_${id} stops an ordinary prompt`)
+}
+
 // ── 2 and 3. The sheet tool ──
 const sheetInput = { characterId: uuid(2), projectId, baseAssetId: uuid(3), confirm: true, approvedCredits: 8 }
 {
@@ -151,6 +170,32 @@ const sheetInput = { characterId: uuid(2), projectId, baseAssetId: uuid(3), conf
     'the chosen expression does not reach the app'
   )
   assert.match(prompts.buildCharacterIdentityPrompt(), /slight natural smile with the teeth just visible/, 'the default is no longer the smile the expression replaces')
+}
+
+// ── 3a. A grim part, and nobody chose the face ──
+{
+  const ask = async (item, extra = {}) => {
+    const { ctx, sent } = app({ items: [{ id: uuid(2), kind: 'character', ...item }] })
+    return { r: await op('generate_character_identity').run({ ...sheetInput, ...extra }, ctx), sent }
+  }
+  const GRIM = [{ name: 'Grim Noodle Cook', description: '' }, { name: 'Kuma', description: 'A huge man in a crimson coat, scowling.' }, { name: 'The Boss', description: 'villain, fifties' }, { name: 'Rei', description: 'cold-eyed woman' }, { name: 'Ana', description: 'an ANGRY dockworker' }]
+  for (const item of GRIM) {
+    for (const extra of [{}, { confirm: undefined, approvedCredits: undefined }]) {
+      const { r, sent } = await ask(item, extra)
+      assert.equal(r.data.requires_clarification, true, `a smiling sheet is priced or bought for: ${item.name}, ${item.description}`)
+      assert.match(r.data.message, /0 credits spent[\s\S]*expression/, 'the question does not say nothing was spent, or what to pass')
+      assert.equal(sent.length, 0, 'it was bought')
+    }
+    assert.equal((await ask(item, { expression: 'a slight natural smile' })).sent.length, 1, 'a chosen smile does not go through')
+  }
+  for (const item of [{ name: 'Mei', description: 'noodle chef, 30, warm' }, { name: 'Sten', description: 'dresses for cold weather, a hangar mechanic' }, { name: 'Pilgrim', description: 'a pilgrim on the road' }]) {
+    assert.equal((await ask(item)).sent.length, 1, `an ordinary character is asked about: ${item.name}`)
+  }
+  assert.equal((await ask(GRIM[0], { userNotes: 'mouth shut, no smile' })).sent.length, 1, 'a face named in userNotes is asked for again')
+  // Asking again for a sheet already bought is never held up (an app that keeps request ids).
+  const { ctx } = app({ items: [{ id: uuid(2), ...GRIM[0] }] }), desktop = ctx.desktop()
+  const again = await op('generate_character_identity').run({ ...sheetInput, requestId: uuid(71) }, { ...ctx, desktop: () => ({ ...desktop, hasCapability: async () => true }) })
+  assert.equal(again.data.requires_clarification, undefined, 'asking again for a sheet already bought is held up')
 }
 
 // ── 3b. The answer never comes: Slates closed after the yes ──
@@ -201,7 +246,15 @@ const sheetInput = { characterId: uuid(2), projectId, baseAssetId: uuid(3), conf
   const partly = await list(variety([{ bucket: 'wide', count: 32 }, { bucket: 'other', count: 2 }], [{ bucket: 'static', count: 34 }]))
   assert.match(partly, /2 of 34 cut\(s\) have no shot size/)
   assert.doesNotMatch(partly, /no camera/)
+  assert.match(partly, /medium over-the-shoulder/, 'an app that does not count over-the-shoulder is not told how to be counted')
   assert.doesNotMatch(await list(variety([{ bucket: 'wide', count: 34 }], [{ bucket: 'static', count: 34 }])), /NOT COUNTED/)
 }
 
-console.log(`✓ film craft: ${SHEETS.length} hand-written sheets advised on three tools and ${NOT_SHEETS.length} other prompts left alone; the sheet tool's refusal, expression and default; blank sizes and cameras named`)
+for (const [words, size] of Object.entries({ 'over-the-shoulder': 'medium', 'Over the shoulder, her side': 'medium', "over the villain's shoulder": 'medium', 'over-the-shoulder close-up': 'close', 'wide, over his shoulder': 'wide', OTS: 'other' })) {
+  assert.equal(grammar.bucketShotSize(words), size, `"${words}" counts as ${grammar.bucketShotSize(words)}`)
+}
+assert.equal(grammar.bucketCameraMove('over-the-shoulder'), 'other', 'where the camera sits is counted as a handheld move')
+assert.equal(grammar.bucketCameraMove('over the shoulder, slow push in'), 'push')
+assert.equal(grammar.bucketCameraMove('shoulder rig'), 'handheld')
+
+console.log(`✓ film craft: ${SHEETS.length} hand-written sheets advised on five tools and ${NOT_SHEETS.length} other prompts left alone; the sheet tool's refusal, expression and default; blank sizes and cameras named`)
