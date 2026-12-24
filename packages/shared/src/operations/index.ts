@@ -10548,7 +10548,7 @@ export const saveMySfx: Operation<{ projectId: string; assetId: string; name?: s
 export const reorderClips: Operation<{ trackId: string; clipIds: string[] }> = {
   id: 'slates_reorder_clips',
   description:
-    "Reorder the clips on one timeline track. Pass the COMPLETE list of the track's clip ids in the desired playback order; clips are repacked back-to-back from frame 0 (existing gaps are removed). Get current clip ids from slates_get_timeline.",
+    "Reorder the clips on one timeline track. Pass the COMPLETE list of the track's clip ids in the desired playback order; clips are repacked back-to-back from frame 0 (existing gaps are removed). Linked sound goes with its picture, so reorder the picture track only; clips lists every clip that moved. Get current clip ids from slates_get_timeline.",
   input: z.object({
     trackId: z.string().uuid(),
     clipIds: z.array(z.string().uuid()).min(1),
