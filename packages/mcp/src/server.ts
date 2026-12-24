@@ -225,6 +225,7 @@ const OUTPUT_SCHEMAS: Record<string, Record<string, unknown>> = {
       projects: { type: 'array', items: { type: 'object' } },
       project_count: { type: 'integer' },
       activeProject: { type: 'object' },
+      activeProjectNote: { type: 'string' },
     },
   },
 }

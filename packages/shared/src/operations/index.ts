@@ -692,6 +692,8 @@ interface ActiveDirectorPack {
 interface WorkspaceProjects {
   projects: Array<Record<string, unknown>>
   activeProjectId?: string | null
+  /** Why there is no active project: the one open is another agent's, or not the one this session works in. */
+  activeProjectNote?: string
   activeProject?: unknown
   activePack?: ActiveDirectorPack | null
   /** False when the user turned walkthroughs off; absent from an older desktop. */
@@ -712,7 +714,7 @@ async function activePackContext(activePack: ActiveDirectorPack | null | undefin
 export const getWorkspaceState: Operation<{ projectId?: string; limit?: number }> = {
   id: 'slates_get_workspace_state',
   description:
-    'Read the workspace, including the active project, its Director Pack when set, the projects in recent order, and generation defaults.',
+    'Read the workspace: the active project (or a note on why there is none), its Director Pack, recent projects and generation defaults.',
   input: z.object({
     projectId: z.string().optional(),
     limit: z.number().int().min(1).max(200).optional().describe('How many projects to list, newest first. Default 40.'),
@@ -749,6 +751,7 @@ export const getWorkspaceState: Operation<{ projectId?: string; limit?: number }
         : {}),
       activeProject,
       ...(hasPacks ? { activeProjectId: workspace.activeProjectId } : {}),
+      ...(workspace.activeProjectNote ? { activeProjectNote: workspace.activeProjectNote } : {}),
       ...await activePackContext(workspace.activePack, ctx),
       ...(workspace.guidedQuestions === false
         ? { guided_questions: 'off: the user turned walkthroughs off. Never ask a set of questions: draft from what they gave and say what you guessed.' }
@@ -890,6 +893,7 @@ export const setSelection: Operation<{
   surface: (typeof SELECTION_TARGETS)[number]
   mode: (typeof SELECTION_MODES)[number]
   ids?: string[]
+  projectId?: string
 }> = {
   id: 'slates_set_selection',
   description:
@@ -899,6 +903,7 @@ export const setSelection: Operation<{
       surface: z.enum(SELECTION_TARGETS),
       mode: z.enum(SELECTION_MODES),
       ids: z.array(z.string().min(1)).max(500).optional().describe('Asset ids or codes (media), Shot ids or codes (board) or clip ids (timeline). Not used by clear or all.'),
+      projectId: z.string().uuid().optional().describe('The project you expect the window to show; refused if another is open. Defaults to the open project.'),
     })
     .strict(),
   async run(input, ctx) {
