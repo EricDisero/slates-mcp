@@ -27,7 +27,7 @@
 //      a call with no project is the key's; an app before 'account-read' (1.6.26) quotes what it can and says to update.
 //      An answer the key gave says it is the key's account; an app that is open and does not answer is not waited for
 //  12  a quote names its account and a yes given under another is quoted again under a new requestId, nothing sent, for every paid tool and for
-//      Shots alike, named or remembered by the connection; the paid call names the account to the app; an app before
+//      Shots alike, named or remembered by the connection, however many yeses wait and whatever is asked between them; the paid call names the account to the app; an app before
 //      'approved-account' carries on as before. A yes nobody can tie to the paying account is asked for again. One account
 //      has one mark, from the app and from the key; no yes is sent while the app or the server cannot say who pays
 //
@@ -1252,6 +1252,62 @@ try {
       }
     }
     {
+      // Several yeses wait at once, and none of them names its account: each is still its own quote's, whatever is asked in between.
+      const priced = async (ctx, account, call, op) => { Object.assign(world, { account, credits: 45 }); return through(op, { ...call, ...(op === generateFromShots ? {} : { confirm: true }) }, ctx) }
+      const yesTo = (quote, call, op) => ({ ...call, confirm: true, ...(op === generateFromShots ? { fingerprint: quote.data.fingerprint } : { approvedCredits: 9999 }) })
+      const finish = { projectId, assetId: 'VID-V1', resolution: '1080p', confirm: true, maxCredits: 60 }
+      const estimate = (ctx) => through(estimateGenerationCost, { kind: 'image', model: 'nano-banana-3', projectId }, ctx)
+      const between = {
+        'nothing': () => {},
+        'an estimate': estimate,
+        "a finish's refusal": (ctx) => assert.rejects(through(operations.finishDraft, finish, ctx), /nothing was sent or charged/),
+        "a finish's refusal and an estimate": async (ctx) => { await assert.rejects(through(operations.finishDraft, finish, ctx)); await estimate(ctx) },
+        "B's own yes": async (ctx) => { const b = await priced(ctx, 'mark-b', pricedByServer.generateImage, generateImage); await through(generateImage, { ...yesTo(b, pricedByServer.generateImage, generateImage), approvedAccount: 'mark-b' }, ctx) },
+      }
+      for (const [name, call] of everyTool) {
+        const op = operations[name.split(',')[0]]
+        for (const [what, happens] of name === 'generateImage' ? Object.entries(between) : [['nothing', () => {}]]) {
+          for (const restarted of [false, true]) {
+            const ctx = { ...ctxFor(d12, server), guidesRead: connection() }
+            const quotes = []
+            for (const _ of [1, 2, 3]) quotes.push(await priced(ctx, 'mark-a', call, op))
+            // The agent's server starts again: it remembers no quote, and the first yes is the first it hears of any.
+            if (restarted) { ctx.guidesRead = connection(); await through(op, yesTo(quotes[0], call, op), ctx) }
+            world.account = 'mark-b'
+            await happens(ctx)
+            const spent = d12.spent()
+            for (const [n, quote] of quotes.entries()) {
+              const again = await through(op, yesTo(quote, call, op), ctx)
+              assert.deepEqual([d12.spent(), again.data.requires_confirm, again.data.approvedAccount], [spent, true, 'mark-b'], `${name}, ${what} in between${restarted ? ', after a restart' : ''}: A's yes ${n + 1} is not B's to pay`)
+            }
+            // Naming the account settles it, for whoever is signed in: A's yes still waits for A.
+            assert.equal((await through(op, { ...yesTo(quotes[0], call, op), approvedAccount: 'mark-a' }, ctx)).data.account_changed, true, name)
+            world.account = 'mark-a'
+            assert.notEqual((await through(op, { ...yesTo(quotes[0], call, op), approvedAccount: 'mark-a' }, ctx)).data.requires_confirm, true, `${name}: A is back, and is not asked again`)
+            assert.equal(d12.spent(), spent + 1, `${name}: and pays once`)
+          }
+        }
+        // A yes that names an account the connection was not quoted on shows there are two: the next one has to say.
+        {
+          const ctx = { ...ctxFor(d12, server), guidesRead: connection() }
+          const quote = await priced(ctx, 'mark-b', call, op)
+          world.account = 'mark-a'
+          await through(op, { ...yesTo(quote, call, op), approvedAccount: 'mark-a' }, ctx)
+          world.account = 'mark-b'
+          const spent = d12.spent()
+          assert.deepEqual([(await through(op, yesTo(quote, call, op), ctx)).data.requires_confirm, d12.spent()], [true, spent], name)
+        }
+        // One person, one account: however much is asked in between, no yes is asked for twice, named or not.
+        const ctx = { ...ctxFor(d12, server), guidesRead: connection() }
+        const quotes = []
+        for (const _ of [1, 2, 3]) quotes.push(await priced(ctx, 'mark-a', call, op))
+        await estimate(ctx)
+        const spent = d12.spent()
+        for (const quote of quotes) await through(op, yesTo(quote, call, op), ctx)
+        assert.equal(d12.spent(), spent + 3, `${name}: one account is asked once`)
+      }
+    }
+    {
       // A cheap call needs no confirm, so one sent on another account's price is the only thing to ask about.
       const ctx = { ...ctxFor(d12, server), guidesRead: undefined }
       Object.assign(world, { account: 'mark-b', credits: 3 })
@@ -1298,8 +1354,11 @@ try {
         assert.equal(priced.data.approvedAccount, order === 'app first' ? 'mark-a' : markOf('key'))
         const said = await through(generateImage, order === 'app first' ? yes : { ...inProject, confirm: true, approvedCredits: 9999 }, both)
         assert.deepEqual([bought, d12.spent() - spentBefore, said.data.account_changed, said.data.approvedAccount], [[], 0, true, order === 'app first' ? markOf('key') : 'mark-a'], order)
-        await through(generateImage, order === 'app first' ? yes : { ...inProject, confirm: true, approvedCredits: 9999 }, both).catch(() => {})
-        assert.ok(bought.length + d12.spent() - spentBefore > 0, `${order}: the yes to that one runs`)
+        const next = order === 'app first' ? yes : { ...inProject, confirm: true, approvedCredits: 9999 }
+        assert.match((await through(generateImage, next, both)).text, /cannot tell.*nothing was sent or charged.*send that yes again/, `${order}: a yes that names neither could be to either`)
+        assert.deepEqual([bought, d12.spent() - spentBefore], [[], 0], order)
+        await through(generateImage, { ...next, approvedAccount: said.data.approvedAccount }, both).catch(() => {})
+        assert.equal(bought.length + d12.spent() - spentBefore, 1, `${order}: the yes to that one runs`)
       }
       // With no app the key answers the estimate, and names itself: its yes is not asked for again.
       for (const [how, desktop] of [['closed', () => closed], ['too old', ctxFor(await app({ without: ['account-read', 'approved-account'] })).desktop]]) {

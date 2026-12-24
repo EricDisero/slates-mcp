@@ -9,8 +9,9 @@ import type { Operation, OperationContext, OperationResult } from './index.js'
  * Slates team pays less), or belong to two people. So every quote names its account (`approvedAccount`, a mark that says
  * nothing else), and a yes given under another is answered with a new quote before anything is sent. The paid call itself
  * names the account to the app (`X-Slates-Approved-Account`), which refuses it when another one has signed in since. A
- * yes that names no account goes by the last quote on its connection, whichever account that was; with none there, whose
- * price it was cannot be told, and it is asked for again.
+ * yes that names no account goes by its connection, as long as every quote there was for one account. Once there was a
+ * second, or a yes nobody can place, others like it can still be waiting: from then on only a yes that names its account
+ * is sent, and any other is asked for again.
  *
  * The one check, for every op: `prepareOperation` runs each call through `onItsAccount`. An app before 'approved-account'
  * cannot be asked, so there nothing is named and nothing is checked; one that can, and could not find out, is sent no yes
@@ -30,7 +31,7 @@ const QUOTED_BY: Record<string, string> = {
 }
 const UNSAID = 'Slates could not check which account pays for this, so it may not be the one this price was approved on. Nothing was sent or charged. Try again in a moment.'
 const CHANGED = 'The Slates account that pays is not the one this price was approved on, so nothing was sent or charged.'
-const UNTIED = 'Slates cannot tell that this price was approved on the account that pays, so nothing was sent or charged.'
+const UNTIED = 'Slates cannot tell that this price was approved on the account that pays, so nothing was sent or charged. If the price the user said yes to came with an approvedAccount, send that yes again with it; the user need not be asked again.'
 
 const approvedAccountField = z.string().max(64).optional().describe('With confirm=true: the approvedAccount the quote named.')
 
@@ -41,8 +42,9 @@ export function withApprovedAccount(schema: z.ZodTypeAny): z.ZodTypeAny {
   return schema.extend({ approvedAccount: approvedAccountField })
 }
 
-/** The account each connection was last quoted on, for a yes that names none. A connection is its `guidesRead`; the CLI has none. */
-const quotedOn = new WeakMap<object, string>()
+/** The one account each connection was quoted on, for a yes that names none; null for good once that is no longer one
+ *  account for certain. A connection is its `guidesRead`; the CLI has none. */
+const quotedOn = new WeakMap<object, string | null>()
 
 type Input = { approvedAccount?: string; projectId?: string; confirm?: boolean; approvedCredits?: number; fingerprint?: string }
 
@@ -97,7 +99,7 @@ function saying(result: OperationResult, account: string, lead: string, changed:
     approvedAccount: account,
   }
   const text = result.text === JSON.stringify(before) ? JSON.stringify(data)
-    : `${lead ? `${lead}\n` : ''}${result.text}\nPass approvedAccount=${account} with the yes.`
+    : `${lead ? `${lead}\n` : ''}${result.text}\nPass approvedAccount=${account} with the yes to this price.`
   return { ...result, data, text }
 }
 
@@ -108,7 +110,9 @@ export async function onItsAccount<I>(
   const { approvedAccount, ...rest } = input as Input
   if (ctx.spend) return run(rest as I, ctx)
   const headless = op.id === 'slates_generate_image' && !rest.projectId
-  const quoted = approvedAccount ?? (ctx.guidesRead && quotedOn.get(ctx.guidesRead))
+  const remembered = (ctx.guidesRead && quotedOn.get(ctx.guidesRead)) ?? undefined
+  const quoted = approvedAccount ?? remembered
+  if (ctx.guidesRead && remembered !== undefined && quoted !== remembered) quotedOn.set(ctx.guidesRead, null)
   const yes = !!op.billable && isYes(op, rest)
   let account: string | null | undefined, why: unknown
   try { account = await paidBy(ctx, op.id, !!rest.projectId) } catch (error) { account = null; why = error }
@@ -119,10 +123,11 @@ export async function onItsAccount<I>(
   }
 
   const changed = !!op.billable && quoted !== undefined && quoted !== account
-  // A yes that names no account, on a connection that was quoted none: a restarted agent's, or the CLI's.
+  // A yes that names no account, where the connection cannot say which: a restarted agent's, the CLI's, or after a second account.
   const untied = yes && quoted === undefined
+  if ((changed || untied) && ctx.guidesRead) quotedOn.set(ctx.guidesRead, null)
   if ((changed || untied) && QUOTED_BY[op.id]) {
-    throw new Error(`${changed ? CHANGED : UNTIED} Get the price on the account signed in now with ${QUOTED_BY[op.id]}, show it to the user and ask again.`)
+    throw new Error(`${changed ? CHANGED : `${UNTIED} If not:`} Get the price on the account signed in now with ${QUOTED_BY[op.id]}, show it to the user and ask again.`)
   }
   // An order belongs to the account that placed it, so another account's price comes with a new requestId.
   const asked = changed ? { ...asAQuestion(op.input, rest), requestId: undefined } : untied ? asAQuestion(op.input, rest) : rest
@@ -131,8 +136,11 @@ export async function onItsAccount<I>(
   const isQuote = !!data && typeof data === 'object' && !Array.isArray(data) &&
     (QUOTE_OPS.has(op.id) || data.requires_confirm === true || data.requires_advisory_confirm === true || data.confirm_sends_as_written === true)
   if (!isQuote) return result
-  if (ctx.guidesRead) quotedOn.set(ctx.guidesRead, account)
+  if (ctx.guidesRead) {
+    const before = quotedOn.get(ctx.guidesRead)
+    quotedOn.set(ctx.guidesRead, before === undefined || before === account ? account : null)
+  }
   const lead = changed ? `${CHANGED} This is the price on the account signed in now: show it to the user and ask again.`
-    : untied ? `${UNTIED} This is the price on the account that pays: show it to the user and ask again.` : ''
+    : untied ? `${UNTIED} If not, this is the price on the account that pays: show it to the user and ask again.` : ''
   return saying(result, account, lead, changed)
 }
