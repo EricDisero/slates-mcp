@@ -18,7 +18,8 @@
 //   7  references over a model's cap are refused before any spend, and the caps come from the rows
 //   8  slates_list_assets shows a clip's length
 //   9  a board batch whose call timed out is asked for again under one requestId: paid once, and the first run answers;
-//      a desktop without 'shot-orders' is never sent a second batch
+//      a desktop without 'shot-orders' is never sent a second batch. With background: true a take that outlasts any
+//      wait still answers at once, with the ids to follow and the words that it is being made
 //  10  an order the desktop says is placed is fetched with no second price form, through the MCP server's consent gate;
 //      the same id under another tool, or on a desktop without 'order-lookup', is asked about as before
 //  11  one sign-in: with the app signed in, every tool prices, asks and sends with no key, with an ended key and with
@@ -38,7 +39,7 @@ import { confirmGate, personAt, runWithConsent } from '../packages/mcp/dist/conf
 import { prepareOperation, toolDefinition } from '../packages/shared/dist/index.js'
 import * as operations from '../packages/shared/dist/operations/index.js'
 import {
-  getMe, getCreditBalance, listAvailableModels,
+  getMe, getCreditBalance, getGenerationStatus, listAvailableModels,
   listShots, generateVideo, editVideo, editImage, generateImage, getAsset, editCut, listAssets,
   imageStudio, upscaleImage, generateAntigravityImage, setAppSettings, estimateGenerationCost, generateFromShots,
   videoCostKey, imageCostKey, IMAGE_MODELS, VIDEO_MODELS,
@@ -911,7 +912,63 @@ try {
       await assert.rejects(ask(d, { confirm: true, fingerprint: quoted.fingerprint, requestId: 'order-0001' }), /Update Slates/)
       assert.equal(d.sent(batch).length, 1)
     }
-    console.log('quote-ops: a board batch asked for again under its requestId is paid once')
+    // In the background: a take that outlasts the limit. The stand-in's route holds a waiting call until its takes are made.
+    {
+      const b = board()
+      const made = [], orders = new Set()
+      let finish = () => {}
+      const finished = new Promise((done) => { finish = done })
+      const takeOf = (shotId) => `cccccccc-cccc-5ccc-accc-${shotId.slice(-12)}`
+      const soFar = (ids) => ids.map((shotId, i) => ({ shotId, name: 'Shot', status: made.includes(shotId) ? 'completed' : i === made.length ? 'processing' : 'waiting', generationId: takeOf(shotId) }))
+      const d = await desktop({ ...b.routes,
+        [batch]: async (body) => {
+          if (!orders.has(body.requestId)) { orders.add(body.requestId); b.state.charged += body.shotIds.length }
+          if (!body.background) await finished
+          const results = soFar(body.shotIds)
+          return { results, ...(body.background && made.length < body.shotIds.length ? { background: true } : {}) }
+        },
+        'GET /agent/generation/status': ({ id: take }) => {
+          const shotId = shotIds.find((one) => takeOf(one) === take)
+          return made.includes(shotId) ? { found: true, generation: { id: take, status: 'completed', model: 'seedance-2.5' }, asset: { id: id(70), code: 'VID-C1', type: 'video' } }
+            : { found: false, status: 'pending', note: 'This Shot is waiting for its turn.' }
+        },
+      }, { withCaps: ['shot-orders', 'shots-background'] })
+      const quoted = await ask(d, {})
+      assert.match(quoted.text, /with confirm: true and background: true \(video takes longer/, 'a video quote says how to send it')
+      const order = { confirm: true, fingerprint: quoted.data.fingerprint, requestId: quoted.data.requestId }
+      const LIMIT = 1_000 // Any host's wait: the take is not made until `finish`.
+      const within = (call) => { let timer; return Promise.race([call, new Promise((done) => { timer = setTimeout(done, LIMIT, 'gave up') })]).finally(() => clearTimeout(timer)) }
+      const waiting = ask(d, order)
+      assert.equal(await within(waiting), 'gave up', 'setup: a call that waits outlasts the limit')
+      const sent = await within(ask(d, { ...order, background: true }))
+      assert.notEqual(sent, 'gave up')
+      assert.deepEqual([sent.data.status, sent.data.generationIds, sent.data.requestId], ['processing', shotIds.map(takeOf), order.requestId], 'the ids come back at once, on the order that is already going')
+      assert.match(sent.text, /STILL BEING MADE, one at a time; nothing has failed/)
+      assert.match(sent.text, /slates_get_generation_status/)
+      assert.ok(sent.text.includes(`requestId=${order.requestId}: nothing is charged twice`))
+      assert.doesNotMatch(sent.text, /Look at it before you report/, 'nothing to look at yet')
+      const follow = (take) => getGenerationStatus.run({ generationId: take }, ctxFor(d))
+      assert.equal((await follow(sent.data.generationIds[1])).data.status, 'pending')
+      made.push(shotIds[0])
+      const half = await within(ask(d, { ...order, background: true }))
+      assert.deepEqual([half.data.generationIds, half.data.results.map((r) => r.status)], [[takeOf(shotIds[1])], ['completed', 'processing']], 'asked again: what is made, and what is left')
+      made.push(shotIds[1]); finish()
+      assert.equal((await follow(sent.data.generationIds[1])).data.status, 'completed')
+      const over = await ask(d, { ...order, background: true })
+      assert.deepEqual([over.data.background, over.data.results.map((r) => r.status)], [undefined, ['completed', 'completed']])
+      await waiting
+      assert.equal(b.state.charged, 2, 'five asks, each Shot paid for once')
+      assert.ok(d.sent(batch).every((body) => body.requestId === order.requestId))
+      // Without a price approved, background sends nothing; an app that has no such way says so before anything is sent.
+      const count = d.sent(batch).length
+      assert.equal((await ask(d, { background: true })).data.requires_confirm, true)
+      assert.equal(d.sent(batch).length, count)
+      const older = await desktop(board().routes, { withCaps: ['shot-orders'], without: ['shots-background'] })
+      assert.doesNotMatch((await ask(older, {})).text, /background: true/, 'an app without it is never told to use it')
+      await assert.rejects(ask(older, { ...order, background: true }), /leave it out to wait.*Update Slates/)
+      assert.deepEqual(older.sent(batch), [])
+    }
+    console.log('quote-ops: a board batch asked for again under its requestId is paid once; in the background it answers while a take is still being made')
   }
 
   // ── 10. an order already placed is fetched, and its price is not asked about twice ──

@@ -193,6 +193,7 @@ const REQUIRED_CAPABILITIES: Array<[token: string, what: string, fallback?: stri
   ['audio-mix', "the auto duck's voices and kept settings, and loudness targets"],
   ['shared-effects', 'shared effects'],
   ['shot-orders', 'asking again for a board batch without paying twice', 'after a timeout, look at the running generations and do not send the batch again'],
+  ['shots-background', 'background: true when generating saved Shots', 'the call waits until every Shot is made; after a timeout, ask again with the same requestId'],
   ['import-without-copy', 'importing without a second copy'],
   ['audio-tone', 'the gate, saturation and the hum remover'],
   ['audio-bands', 'the multiband compressor'],

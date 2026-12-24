@@ -15545,12 +15545,13 @@ export const generateFromShots: Operation<{
   confirmAdvisory?: boolean
   fingerprint?: string
   requestId?: string
+  background?: boolean
   draft?: { model?: ImageModelId }
 }> = {
   id: 'slates_generate_from_shots',
   billable: true,
   description:
-    'Generate results for saved Shots, spending credits. Call without confirm for the itemized prices the Generate panel shows and a fingerprint; show the user the total and wait for their OK, then pass confirm with that fingerprint. Changed recipes require a fresh price. Runs sequentially (a Batch Shot comes back processing); a Shot that is already being made is left out and comes back `not sent` with no charge, so it is never paid for twice; read its result with slates_get_generation_status instead of confirming again. Pass draft to generate previews instead: one picture for each Shot that has none, kept as a take of that Shot; the Shot\'s recipe does not change.',
+    'Generate results for saved Shots, spending credits. Call without confirm for the itemized prices the Generate panel shows and a fingerprint; show the user the total and wait for their OK, then pass confirm with that fingerprint. Changed recipes require a fresh price. Shots are made one at a time (a Batch Shot comes back processing). For video pass background: true with the confirm: a clip takes longer than most hosts wait, and a call that timed out has not failed, so never quote or send those Shots again; a Shot that is already being made is left out and comes back `not sent` with no charge, so it is never paid for twice; read its result with slates_get_generation_status instead of confirming again. Pass draft to generate previews instead: one picture for each Shot that has none, kept as a take of that Shot; the Shot\'s recipe does not change.',
   input: z.object({
     shotIds: z.array(z.string()).min(1).max(20),
     projectId: z.string().uuid().optional().describe("The Shots' project. A SHOT-A code is unique only within its project, so pass this with codes."),
@@ -15558,6 +15559,7 @@ export const generateFromShots: Operation<{
     confirmAdvisory: z.boolean().optional().describe('With confirm=true: pass true ONLY after informing the user of a pre-flight quality advisory and getting their explicit OK to proceed as requested.'),
     fingerprint: z.string().optional(),
     requestId: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/, '8 to 64 letters, digits, - or _').optional().describe("The one the quote named: one yes from the user is one requestId. Pass the same one to ask again after a timeout: it finishes that order as approved, never at a new price, and nothing is charged twice. A changed Shot or price, or a Shot that failed, needs a new quote, a new yes and a new requestId. Refused under another account or on another computer."),
+    background: z.boolean().optional().describe(BACKGROUND_DESCRIBE),
     draft: DRAFT_INPUT.describe(
       'Generate previews: pass {} to price ONE picture for each Shot in scope that has no picture, instead of each Shot recipe, at the chosen image model’s default settings. Works on a Shot with no model. No Shot row changes; the picture becomes a take of that Shot. Pass the same value when confirming.'
     ),
@@ -15569,6 +15571,7 @@ export const generateFromShots: Operation<{
     await desktop.requireCapability('board-quote', 'Shot prices')
     // An older desktop ignores the id and would charge again.
     if (input.requestId) await desktop.requireCapability('shot-orders', 'asking again for Shots you already sent')
+    if (input.background) await desktop.requireCapability('shots-background', 'background: true on Shots (leave it out to wait for them instead)')
     // Resolved first so a SHOT-A code fails here, not halfway through a billed run.
     const details = await Promise.all(input.shotIds.map((id) => shotReader(desktop, id, input.projectId)()))
     // One quote, one board: Shots from two projects are never priced or billed together.
@@ -15708,6 +15711,8 @@ export const generateFromShots: Operation<{
     // moved the quote since, and the desktop answers it with the first run, or refuses a price that changed.
     const requestId = input.requestId ?? ((await desktop.hasCapability('shot-orders')) ? randomUUID() : undefined)
     const placed = await orderPlaced(desktop, 'shots', input.requestId)
+    const outlastsTheCall = !input.background && !input.draft && quote.items.some((i) => (VIDEO_MODELS as readonly string[]).includes(i.model ?? '')) &&
+      (await desktop.hasCapability('shots-background'))
     if (!placed && (!input.confirm || !input.fingerprint || (input.fingerprint !== quote.fingerprint && !input.requestId))) {
       return ok(
         {
@@ -15727,7 +15732,7 @@ export const generateFromShots: Operation<{
           // alone, and the confirm step refuses without the fingerprint (agent eval, round 9).
           `\nfingerprint: ${quote.fingerprint}` +
           (requestId
-            ? `\nrequestId: ${requestId}\nGet approval for these prices, then pass this fingerprint and requestId with confirm: true. Pass the same requestId to ask again after a timeout: an order that already ran is answered with its results, and nothing is charged twice.`
+            ? `\nrequestId: ${requestId}\nGet approval for these prices, then pass this fingerprint and requestId with confirm: true${outlastsTheCall ? ' and background: true (video takes longer than this call may wait)' : ''}. Pass the same requestId to ask again after a timeout: an order that already ran is answered with its results, and nothing is charged twice.`
             : '\nGet approval for these prices, then pass this fingerprint with confirm: true.') +
           (seatNote ? `\n${seatNote}` : '')
       )
@@ -15744,11 +15749,12 @@ export const generateFromShots: Operation<{
     }
     approvedSpend(ctx)
     // The same order on every ask, so never the quote's items: a preview that has landed leaves them.
-    const order = { shotIds, fingerprint: input.fingerprint, draft, requestId }
-    let ran: { results?: Array<{ shotId: string; status: string }> } | undefined
+    const order = { shotIds, fingerprint: input.fingerprint, draft, requestId, ...(input.background ? { background: true } : {}) }
+    type ShotRun = { shotId: string; name?: string; status: string; generationId?: string | null }
+    let ran: { background?: boolean; results?: ShotRun[] } | undefined
     while (!ran) {
       try {
-        ran = await desktop.post<{ results?: Array<{ shotId: string; status: string }> }>('/agent/shots/batch-generate', order)
+        ran = await desktop.post<{ background?: boolean; results?: ShotRun[] }>('/agent/shots/batch-generate', order)
       } catch (err) {
         const timedOut = err instanceof DesktopTimeoutError
         if (timedOut && requestId && !ctx.signal?.aborted) continue
@@ -15765,6 +15771,17 @@ export const generateFromShots: Operation<{
       if (item.status === 'failed' || item.status === 'rejected') {
         recordGenerationRejection(ctx, generateFromShots.id, quote.items.find((shot) => shot.shotId === item.shotId)?.model)
       }
+    }
+    if (ran.background) {
+      const results = ran.results ?? []
+      const left = results.filter((item) => item.status === 'processing' || item.status === 'waiting')
+      const code = (item: ShotRun) => details.find((d) => d.id === item.shotId)?.code ?? item.name ?? item.shotId
+      return backgroundSubmitted(`${left.length} of ${results.length} Shot(s)`, left.flatMap((item) => item.generationId ?? []), { results, requestId }, [
+        `STILL BEING MADE, one at a time; nothing has failed: ${left.map((item) => `${code(item)} ${item.status}, ${item.generationId}`).join('; ')}.`,
+        ...(left.length < results.length ? [`Over: ${results.filter((item) => !left.includes(item)).map((item) => `${code(item)} ${item.status}`).join('; ')}.`] : []),
+        `For the whole order at once, ask again with the same arguments and requestId=${requestId}: nothing is charged twice. Never quote these Shots again to check on them.`,
+        seatNote,
+      ].filter(Boolean).join(' '))
     }
     const seen = ran.results?.some((item) => item.status === 'completed') ? LOOK_BEFORE_REPORT : ''
     return ok(ran, `${JSON.stringify(ran)}${seatNote ? `\n${seatNote}` : ''}${seen}`)
