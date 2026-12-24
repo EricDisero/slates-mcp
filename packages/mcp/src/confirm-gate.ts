@@ -168,5 +168,7 @@ export async function runWithConsent(call: ConsentCall): Promise<OperationResult
   const approvedCredits = typeof price === 'number'
     ? { approvedCredits: price }
     : Object.hasOwn(args, 'approvedCredits') ? { approvedCredits: undefined } : {}
-  return run({ ...fingerprint, ...requestId, ...approvedCredits, ...advisory, confirm: true })
+  // And whose price it was: a yes to one account's quote never runs on another's.
+  const approvedAccount = typeof data.approvedAccount === 'string' ? { approvedAccount: data.approvedAccount } : {}
+  return run({ ...fingerprint, ...requestId, ...approvedCredits, ...approvedAccount, ...advisory, confirm: true })
 }

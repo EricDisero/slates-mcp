@@ -1,5 +1,6 @@
 import { z } from 'zod/v3'
 import type { Operation, OperationContext, OperationResult } from './index.js'
+import { onItsAccount } from './approved-account.js'
 
 /**
  * THE ONE PATH FROM A CALLER'S RAW ARGUMENTS TO `op.run`.
@@ -130,7 +131,7 @@ export function prepareOperation<I>(
   const call: PreparedOperation<I> = {
     op,
     input: parsed.input,
-    run: (ctx, patch) => op.run(patch ? { ...call.input, ...patch } : call.input, ctx),
+    run: (ctx, patch) => onItsAccount(op, patch ? { ...call.input, ...patch } : call.input, ctx, (input, on) => op.run(input, on)),
   }
   return { ok: true, call }
 }

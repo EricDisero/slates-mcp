@@ -24,7 +24,11 @@
 //      the same id under another tool, or on a desktop without 'order-lookup', is asked about as before
 //  11  one sign-in: with the app signed in, every tool prices, asks and sends with no key, with an ended key and with
 //      another account's, always at the app's account's price; signed out nothing is sent and the key never stands in;
-//      a call with no project is the key's; an app before 'account-read' (1.6.26) quotes what it can and says to update
+//      a call with no project is the key's; an app before 'account-read' (1.6.26) quotes what it can and says to update.
+//      An answer the key gave says it is the key's account; an app that is open and does not answer is not waited for
+//  12  a quote names its account and a yes given under another is quoted again, nothing sent, for every paid tool and for
+//      Shots alike, named or remembered by the connection; the paid call names the account to the app; an app before
+//      'approved-account' and a yes that names nobody carry on as before
 //
 // Runs against the built packages (npm run build -w packages/shared -w packages/mcp first).
 import assert from 'node:assert/strict'
@@ -36,7 +40,7 @@ import { SlatesCloudHttpError } from '../packages/shared/dist/clients/cloud.js'
 import { SlatesDesktopClient, MAX_GET_URL_LENGTH } from '../packages/shared/dist/clients/desktop.js'
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js'
 import { confirmGate, personAt, runWithConsent } from '../packages/mcp/dist/confirm-gate.js'
-import { prepareOperation, toolDefinition } from '../packages/shared/dist/index.js'
+import { prepareOperation, SlatesAccount, toolDefinition } from '../packages/shared/dist/index.js'
 import * as operations from '../packages/shared/dist/operations/index.js'
 import {
   getMe, getCreditBalance, getGenerationStatus, listAvailableModels,
@@ -114,7 +118,7 @@ async function desktop(routes, { without = [], withCaps = [] } = {}) {
       if (url.pathname === '/agent/healthz') return send(200, { ok: true, agentApiVersion: 2, capabilities: [...new Set([...ALL_CAPS, ...withCaps])].filter(c => !without.includes(c)) })
       const key = `${req.method} ${url.pathname}`
       const payload = req.method === 'GET' ? Object.fromEntries(url.searchParams) : (raw ? JSON.parse(raw) : null)
-      requests.push({ key, payload })
+      requests.push({ key, payload, account: req.headers['x-slates-approved-account'] })
       // A stand-in that holds no orders says so, as the app does for an id it never saw.
       const route = routes[key] ?? (key.startsWith('GET /agent/orders/') ? () => ({ ordered: false }) : undefined)
       if (!route) return send(404, { error: `no route ${key}` })
@@ -947,6 +951,8 @@ try {
       assert.match(sent.text, /slates_get_generation_status/)
       assert.ok(sent.text.includes(`requestId=${order.requestId}: nothing is charged twice`))
       assert.doesNotMatch(sent.text, /Look at it before you report/, 'nothing to look at yet')
+      assert.match(sent.text, /a Shot still waiting is not sent or charged if Slates closes first/, 'what a restart loses is not promised')
+      assert.doesNotMatch(sent.text, /Generations survive app restarts/)
       const follow = (take) => getGenerationStatus.run({ generationId: take }, ctxFor(d))
       assert.equal((await follow(sent.data.generationIds[1])).data.status, 'pending')
       made.push(shotIds[0])
@@ -967,6 +973,23 @@ try {
       assert.doesNotMatch((await ask(older, {})).text, /background: true/, 'an app without it is never told to use it')
       await assert.rejects(ask(older, { ...order, background: true }), /leave it out to wait.*Update Slates/)
       assert.deepEqual(older.sent(batch), [])
+    }
+    // A Shot that failed is said as failed, with its reason, never "nothing has failed"; one of several pictures has an id for each.
+    {
+      const pictures = [id(81), id(82), id(83)]
+      const d = await desktop({ ...board().routes, [batch]: () => ({ background: true, results: [
+        { shotId: shotIds[0], name: 'Shot', status: 'failed', generationId: id(80), error: 'The provider refused the picture.' },
+        { shotId: shotIds[1], name: 'Shot', status: 'processing', generationId: pictures[0], generationIds: pictures },
+      ] }), 'GET /agent/generation/status': ({ id: take }) => ({ found: true, generation: { id: take, status: 'cancelled', error: 'Slates closed before this order was finished.' }, asset: null,
+        order: { requestId: 'order-0001', shotIds } }) }, { withCaps: ['shot-orders', 'shots-background'] })
+      const { fingerprint, requestId } = (await ask(d, {})).data
+      const said = await ask(d, { confirm: true, fingerprint, requestId, background: true })
+      assert.doesNotMatch(said.text, /nothing has failed/)
+      assert.match(said.text, /failed \(The provider refused the picture\)/)
+      assert.deepEqual(said.data.generationIds, pictures, 'every picture is followed')
+      assert.match(said.text, /3 pictures: /)
+      const { data } = await getGenerationStatus.run({ generationId: id(82) }, ctxFor(d))
+      assert.deepEqual([data.status, data.error, data.order], ['cancelled', 'Slates closed before this order was finished.', { requestId: 'order-0001', shotIds }], 'an order Slates closed on says what finishes it')
     }
     console.log('quote-ops: a board batch asked for again under its requestId is paid once; in the background it answers while a take is still being made')
   }
@@ -1084,6 +1107,7 @@ try {
       assert.match((await listAvailableModels.run({}, ctx)).text, /nano-banana-3-2k 60/)
       const me = (await getMe.run({}, ctx)).data
       const balance = await getCreditBalance.run({}, ctx)
+      assert.deepEqual([me.account_note, balance.data.account_note], [undefined, undefined])
       assert.deepEqual([me.user.id, balance.data.credit_balance], ['app', 6000], `the account and balance shown with ${which} are the app's`)
       const other = which.startsWith('another')
       assert.equal(me.headless_account?.email, other ? 'key@example.test' : undefined, `${which}: the key's account is named only when it is another one`)
@@ -1102,7 +1126,13 @@ try {
       asked.length = 0
       for (const [name, call] of Object.entries(pricedByServer)) await assert.rejects(run(name, call, ctx), /signed out\. Sign in to the app/, `${name}, signed out, with ${which}`)
       assert.deepEqual([d.spent(), asked], [0, []], `signed out with ${which}: nothing sent, and the key never stands in for the app`)
-      if (which.startsWith('another')) assert.equal((await getMe.run({}, ctx)).data.user.id, 'key', 'a working key still answers for itself')
+      if (which.startsWith('another')) {
+        assert.equal((await getMe.run({}, ctx)).data.user.id, 'key', 'a working key still answers for itself')
+        for (const answer of [await getMe.run({}, ctx), await getCreditBalance.run({}, ctx)]) {
+          assert.match(answer.data.account_note, /cloud key.*paid by the account signed in to the Slates app/, "and says it is the key's")
+          assert.match(answer.text, /cloud key/)
+        }
+      }
       else await assert.rejects(getMe.run({}, ctx), /signed out\. Sign in to the app/)
     }
 
@@ -1128,6 +1158,7 @@ try {
       assert.equal((await estimate('seedance-2.5', ctx)).data.total_credits, working ? 45 : 60, `a video estimate on 1.6.26 with ${which}`)
       if (!working) await assert.rejects(estimate('nano-banana-3', ctx), /Update Slates/)
       if (!working) await assert.rejects(getCreditBalance.run({}, ctx), /Update Slates/)
+      else assert.match((await getCreditBalance.run({}, ctx)).text, /4,500 credits\. This is the account of this computer's cloud key/, 'on 1.6.26 the key is not said to be who pays')
       assert.deepEqual(d.sent('GET /agent/account/read'), [], '1.6.26 is never sent a route it lacks')
     }
 
@@ -1136,6 +1167,23 @@ try {
     asked.length = 0
     await assert.rejects(run('generateImage', pricedByServer.generateImage, { desktop: () => closed, cloud: () => KEYS["another account's key"] }), (error) => !/Model not in registry|Sign in/.test(error.message))
     assert.deepEqual(asked, [])
+    // An app that takes the call and never answers: the key answers for itself in seconds, and work in a project is never the key's.
+    {
+      const frozen = createServer(() => {})
+      await new Promise((done) => frozen.listen(0, '127.0.0.1', done))
+      servers.push(frozen)
+      const ctx = { desktop: () => new SlatesDesktopClient({ token: 'check', port: frozen.address().port }), cloud: () => account('key', 45) }
+      const inTime = (seconds, work) => {
+        let timer
+        return Promise.race([work, new Promise((_, no) => { timer = setTimeout(() => no(new Error(`still waiting for the frozen app after ${seconds} s`)), seconds * 1000) })]).finally(() => clearTimeout(timer))
+      }
+      const answers = await inTime(7, Promise.all([getMe.run({}, ctx), getCreditBalance.run({}, ctx), estimate('nano-banana-3', ctx)]))
+      assert.deepEqual([answers[0].data.user.id, answers[1].data.credit_balance, answers[2].data.total_credits], ['key', 4500, 45])
+      asked.length = 0
+      await assert.rejects(inTime(20, new SlatesAccount({ ...ctx, cloud: () => KEYS["another account's key"] }, true).get('/api/agent/models')), /open but not answering\. Nothing was sent or charged/)
+      assert.deepEqual(asked, [], 'and no key prices work in a project')
+      frozen.closeAllConnections()
+    }
     // The server's own refusal, read through the app, is said as it is.
     const d = await app()
     const ctx = ctxFor(d)
@@ -1143,6 +1191,93 @@ try {
     await assert.rejects(run('generateImage', pricedByServer.generateImage, refusing), /503.*Slates is busy/)
     assert.equal(d.spent(), 0)
     console.log(`quote-ops: ${Object.keys({ ...quotedByApp, ...pricedByServer }).length} paid tools, the estimate, the balance and the account run on the app's sign-in with no key, an ended key and another account's; signed out nothing is sent; 1.6.26 quotes ${Object.keys(quotedByApp).length} of them itself`)
+
+    // ── 12. a yes is good for the account it was given under ──
+    // Through `prepareOperation`, the one door every host uses. A connection is its `guidesRead`; here every guide is read.
+    const connection = () => Object.assign(new Set(), { has: () => true })
+    const world = { account: 'mark-a', credits: 4 }
+    const server = { get account() { return world.account }, get: (path) => account(world.account, world.credits).get(path) }
+    const through = (op, call, ctx) => { const { ok, call: ready, message } = prepareOperation(op, call); assert.ok(ok, message); return ready.run(ctx) }
+    const shotBatch = 'POST /agent/shots/batch-generate'
+    paid.push(shotBatch, 'POST /agent/assets/finish-draft')
+    const signedIn = async (options) => {
+      const d = await app(options)
+      Object.assign(d.routes, {
+        'GET /agent/shots/get': (q) => ({ shot: { id: q.id, projectId, model: 'seedance-2.5', name: 'Shot', rawPrompt: 'Rain on glass.', params: {}, referenceCount: 1, references: [{ kind: 'image' }], cuts: 1 } }),
+        'POST /agent/shots/quote': () => ({ fingerprint: 'fp', items: [{ shotId: id(1), code: 'SHOT-A1', name: 'Shot', model: 'seedance-2.5', prompt: 'Rain.', credits: 60, blocked: null }] }),
+        [shotBatch]: () => ({ results: [{ shotId: id(1), status: 'completed' }] }),
+        'POST /agent/assets/finish-draft': () => ({ status: 'processing', generationId: 'gen-12', cost_credits: 60 }),
+        'GET /agent/assets/quote-draft-finish': () => ({ credits: 60 }),
+      })
+      return d
+    }
+    const everyTool = Object.entries({ ...quotedByApp, ...pricedByServer, generateFromShots: { projectId, shotIds: [id(1)] } })
+    const d12 = await signedIn()
+    for (const [name, call] of everyTool) {
+      const op = operations[name.split(',')[0]]
+      const ctx = { ...ctxFor(d12, server), guidesRead: connection() }
+      Object.assign(world, { account: 'mark-a', credits: 4 })
+      const quote = await through(op, { ...call, ...(op === generateFromShots ? {} : { confirm: true }) }, ctx)
+      const spent = d12.spent()
+      assert.deepEqual([quote.data.requires_confirm, quote.data.approvedAccount], [true, 'mark-a'], `${name}: the quote names its account`)
+      assert.match(quote.text, /approvedAccount/, `${name}: in its words too`)
+      Object.assign(world, { account: 'mark-b', credits: 36 })
+      const yes = { ...call, confirm: true, ...(quote.data.requestId ? { requestId: quote.data.requestId } : {}), ...(op === generateFromShots ? { fingerprint: quote.data.fingerprint } : { approvedCredits: 9999 }) }
+      // Named by the yes, and left out of it on the connection that was quoted: both are A's yes.
+      for (const [how, sent, on] of [['named', { ...yes, approvedAccount: 'mark-a' }, { ...ctx, guidesRead: undefined }], ['left out', yes, ctx]]) {
+        const again = await through(op, sent, on)
+        assert.equal(d12.spent(), spent, `${name}, ${how}: B never pays on A's yes`)
+        assert.deepEqual([again.data.requires_confirm, again.data.account_changed, again.data.approvedAccount], [true, true, 'mark-b'], `${name}, ${how}: B's price is asked for`)
+        assert.match(again.text, /not the one this price was approved on, so nothing was sent or charged/)
+        if (name in pricedByServer) assert.equal(again.data.approvedCredits, 36, `${name}: and it is B's price`)
+      }
+      await through(op, { ...yes, approvedAccount: 'mark-b' }, ctx)
+      assert.equal(d12.spent(), spent + 1, `${name}: B's own yes runs once`)
+      assert.equal(d12.requests.filter((r) => paid.includes(r.key)).at(-1).account, 'mark-b', `${name}: and tells the app whose yes it is`)
+      // Older callers name nobody.
+      await through(op, yes, { ...ctx, guidesRead: undefined })
+      assert.equal(d12.spent(), spent + 2, `${name}: a yes that names nobody runs as before`)
+    }
+    {
+      // A cheap call needs no confirm, so one sent on another account's price is the only thing to ask about.
+      const ctx = { ...ctxFor(d12, server), guidesRead: undefined }
+      Object.assign(world, { account: 'mark-b', credits: 3 })
+      const spent = d12.spent()
+      const cheap = { ...pricedByServer.generateImage, approvedAccount: 'mark-a' }
+      assert.equal((await through(generateImage, cheap, ctx)).data.account_changed, true)
+      assert.equal(d12.spent(), spent)
+      // A finish cannot quote itself: it says which tool does.
+      const finish = { projectId, assetId: 'VID-V1', resolution: '1080p', confirm: true, maxCredits: 60 }
+      const quote = await through(operations.quoteDraftFinish, { projectId, assetId: 'VID-V1', resolution: '1080p' }, ctx)
+      assert.equal(quote.data.approvedAccount, 'mark-b')
+      await assert.rejects(through(operations.finishDraft, { ...finish, approvedAccount: 'mark-a' }, ctx), /nothing was sent or charged.*slates_quote_draft_finish/)
+      assert.equal(d12.spent(), spent)
+      await through(operations.finishDraft, { ...finish, approvedAccount: 'mark-b' }, ctx)
+      assert.equal(d12.spent(), spent + 1)
+      // The person's own yes, through the consent gate: another account signs in while the form is open.
+      const ready = prepareOperation(generateImage, pricedByServer.generateImage).call
+      Object.assign(world, { account: 'mark-a', credits: 60 })
+      const outcome = await runWithConsent({ opId: generateImage.id, gate: 'price-asks', args: ready.input, hostCanAsk: true, run: (patch) => ready.run(ctx, patch), ask: async () => { world.account = 'mark-b'; return true } })
+      assert.deepEqual([outcome.data.account_changed, d12.spent()], [true, spent + 1], "the form's yes is A's as well")
+      // With no project the key pays, so its own mark goes with the price.
+      const headed = { ...ctx, cloud: () => ({ credentialKey: 'k1', ...account('key', 45) }) }
+      assert.equal((await through(generateImage, headless, headed)).data.approvedAccount, 'key-k1')
+      assert.equal((await through(generateImage, { ...headless, confirm: true, approvedCredits: 9999, approvedAccount: 'key-k0' }, headed)).data.account_changed, true)
+    }
+    {
+      // An app that cannot say who is signed in: nothing is named, and a yes runs as it did.
+      const older = await signedIn({ without: ['approved-account'] })
+      const ctx = { ...ctxFor(older, server), guidesRead: connection() }
+      Object.assign(world, { account: 'mark-a', credits: 60 })
+      assert.equal((await through(generateImage, pricedByServer.generateImage, ctx)).data.approvedAccount, undefined)
+      world.account = 'mark-b'
+      await through(generateImage, { ...pricedByServer.generateImage, confirm: true, approvedCredits: 60 }, ctx)
+      assert.deepEqual([older.spent(), older.requests.at(-1).account], [1, undefined])
+    }
+    for (const op of operations.ALL_OPERATIONS.filter((one) => one.billable)) {
+      assert.ok('approvedAccount' in toolDefinition(op).inputSchema.properties, `${op.id} takes the account its yes was for`)
+    }
+    console.log(`quote-ops: on ${everyTool.length} kinds of paid call and the draft finish, a yes given under another account is quoted again and nothing is sent; an older app and an older caller carry on`)
   }
 } finally {
   for (const server of servers) server.close()

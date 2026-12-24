@@ -21,6 +21,7 @@ import { MINIMAX_MAX_REFERENCE, minimaxMaxReferenceTokens, MODEL_CAPABILITIES, R
 import { z } from 'zod/v3'
 import { SlatesCloudClient, SlatesCloudHttpError, type SlatesUserInfo, type CreditsBalance, type ModelRegistryResponse } from '../clients/cloud.js'
 import { NoSlatesAccountError, SlatesAccount } from '../clients/account.js'
+import { withApprovedAccount } from './approved-account.js'
 import { creditCost, listCredits, priceOf } from './price.js'
 import { DesktopTimeoutError, SlatesDesktopClient } from '../clients/desktop.js'
 import { DesktopUnreachableError } from '../auth.js'
@@ -662,7 +663,9 @@ function backgroundSubmitted(
   ids: string[],
   extra: Record<string, unknown>,
   note?: string,
-  batch?: boolean
+  batch?: boolean,
+  /** Some of it has not been sent, and only what was sent outlives Slates closing. */
+  waiting?: boolean
 ): OperationResult {
   const idText = ids.length > 0 ? ids.join(', ') : '(no id returned)'
   return {
@@ -672,7 +675,7 @@ function backgroundSubmitted(
         ? 'Batch can take up to 24 hours: tell the user, do not wait for it, and call slates_get_generation_status when they ask. '
         : `Call slates_get_generation_status with waitSeconds: 45 (it long-polls and returns on completion — ` +
           `never a rapid loop; video renders commonly take 1-5 minutes). `) +
-      `Generations survive app restarts. ` +
+      `${waiting ? 'What was sent survives an app restart; a Shot still waiting is not sent or charged if Slates closes first.' : 'Generations survive app restarts.'} ` +
       BACKGROUND_REVIEW_POINTER +
       (note ? ` ${note}` : ''),
     data: { generationIds: ids, status: 'processing', ...extra },
@@ -2445,10 +2448,14 @@ function hasKey(ctx: OperationContext): boolean {
   }
 }
 
+/** What an answer says when the cloud key gave it: the app could not, so nobody here knows who pays for work in a project. */
+const KEYS_ACCOUNT = "This is the account of this computer's cloud key, which pays for calls without a project. Work in a project is paid by the account signed in to the Slates app, which could not be read here"
+const keysAccount = (account: SlatesAccount) => (account.answeredByKey ? { account_note: `${KEYS_ACCOUNT}.` } : {})
+
 /** The account that pays for work in a project, and the cloud key's own when that is somebody else's. */
-async function payingAccounts(ctx: OperationContext): Promise<{ me: SlatesUserInfo; headless?: SlatesUserInfo['user'] }> {
+async function payingAccounts(ctx: OperationContext, account = new SlatesAccount(ctx)): Promise<{ me: SlatesUserInfo; headless?: SlatesUserInfo['user'] }> {
   const [me, key] = await Promise.all([
-    new SlatesAccount(ctx).get<SlatesUserInfo>('/api/agent/me'),
+    account.get<SlatesUserInfo>('/api/agent/me'),
     // An ended or unreachable key pays for nothing, so it is nobody's account here.
     hasKey(ctx) ? ctx.cloud().get<SlatesUserInfo>('/api/agent/me').catch(() => null) : null,
   ])
@@ -2457,11 +2464,12 @@ async function payingAccounts(ctx: OperationContext): Promise<{ me: SlatesUserIn
 
 export const getMe: Operation<Record<string, never>> = {
   id: 'slates_get_me',
-  description: 'Identity, license tier, and credit balance for the connected Slates account: the one signed in to the app, which pays for work in a project. `headless_account` appears only when this computer\'s cloud key is another account\'s, which pays for calls without a project.',
+  description: 'Identity, license tier, and credit balance for the connected Slates account: the one signed in to the app, which pays for work in a project. `account_note` says when it is the cloud key\'s instead. `headless_account` appears only when this computer\'s cloud key is another account\'s, which pays for calls without a project.',
   input: z.object({}).strict(),
   async run(_input, ctx) {
-    const { me, headless } = await payingAccounts(ctx)
-    return ok({ ...me, ...(headless ? { headless_account: { email: headless.email, tier: headless.tier, credit_balance: headless.credit_balance ?? headless.credit_balance_cents ?? 0 } } : {}) })
+    const account = new SlatesAccount(ctx)
+    const { me, headless } = await payingAccounts(ctx, account)
+    return ok({ ...me, ...keysAccount(account), ...(headless ? { headless_account: { email: headless.email, tier: headless.tier, credit_balance: headless.credit_balance ?? headless.credit_balance_cents ?? 0 } } : {}) })
   },
 }
 
@@ -2470,15 +2478,16 @@ export const getCreditBalance: Operation<Record<string, never>> = {
   description: 'Current credit balance only (credits never expire); slates_get_me also returns identity and license tier. Read it to answer a balance question or to check there is enough for a quoted total.',
   input: z.object({}).strict(),
   async run(_input, ctx) {
+    const account = new SlatesAccount(ctx)
     const [r, headless] = await Promise.all([
-      new SlatesAccount(ctx).get<CreditsBalance>('/api/agent/credits/balance'),
+      account.get<CreditsBalance>('/api/agent/credits/balance'),
       hasKey(ctx) ? payingAccounts(ctx).then((accounts) => accounts.headless, () => undefined) : undefined,
     ])
     const credits = r.credit_balance ?? r.credit_balance_cents ?? 0
     const other = headless ? headless.credit_balance ?? headless.credit_balance_cents ?? 0 : undefined
     return ok(
-      { success: r.success, credit_balance: credits, ...(headless ? { headless_account: { email: headless.email, credit_balance: other } } : {}) },
-      `Balance: ${fmtCredits(credits)}.` + (headless ? ` That is the account signed in to the Slates app, which pays for work in a project. A call without a project is paid by this computer's cloud key, ${headless.email}: ${fmtCredits(other ?? 0)}.` : ''),
+      { success: r.success, credit_balance: credits, ...keysAccount(account), ...(headless ? { headless_account: { email: headless.email, credit_balance: other } } : {}) },
+      `Balance: ${fmtCredits(credits)}.` + (account.answeredByKey ? ` ${KEYS_ACCOUNT}.` : '') + (headless ? ` That is the account signed in to the Slates app, which pays for work in a project. A call without a project is paid by this computer's cloud key, ${headless.email}: ${fmtCredits(other ?? 0)}.` : ''),
     )
   },
 }
@@ -8669,6 +8678,8 @@ export const getGenerationStatus: Operation<{ generationId: string; waitSeconds?
         generation?: Record<string, unknown>
         asset?: Record<string, unknown> | null
         draftExpiresAt?: string
+        /** The take belongs to an order of Shots that Slates closed on, with some never sent. */
+        order?: { requestId: string; shotIds: string[]; draft?: unknown; note?: string }
       }>('/agent/generation/status', { id: input.generationId })
       const g = r.generation
       const status = (g?.status as string | undefined) ?? r.status
@@ -8690,6 +8701,7 @@ export const getGenerationStatus: Operation<{ generationId: string; waitSeconds?
           model: g.model,
           completed_at: g.completedAt ?? null,
           ...(draftExpiresAt ? { draftExpiresAt } : {}),
+          ...(r.order ? { order: r.order } : {}),
           asset: r.asset
             ? { ...compactAsset(r.asset), file_path: (r.asset as { filePath?: string }).filePath }
             : null,
@@ -15755,7 +15767,7 @@ export const generateFromShots: Operation<{
     approvedSpend(ctx)
     // The same order on every ask, so never the quote's items: a preview that has landed leaves them.
     const order = { shotIds, fingerprint: input.fingerprint, draft, requestId, ...(input.background ? { background: true } : {}) }
-    type ShotRun = { shotId: string; name?: string; status: string; generationId?: string | null }
+    type ShotRun = { shotId: string; name?: string; status: string; generationId?: string | null; generationIds?: string[]; error?: string }
     let ran: { background?: boolean; results?: ShotRun[] } | undefined
     while (!ran) {
       try {
@@ -15780,13 +15792,18 @@ export const generateFromShots: Operation<{
     if (ran.background) {
       const results = ran.results ?? []
       const left = results.filter((item) => item.status === 'processing' || item.status === 'waiting')
+      const over = results.filter((item) => !left.includes(item))
       const code = (item: ShotRun) => details.find((d) => d.id === item.shotId)?.code ?? item.name ?? item.shotId
-      return backgroundSubmitted(`${left.length} of ${results.length} Shot(s)`, left.flatMap((item) => item.generationId ?? []), { results, requestId }, [
-        `STILL BEING MADE, one at a time; nothing has failed: ${left.map((item) => `${code(item)} ${item.status}, ${item.generationId}`).join('; ')}.`,
-        ...(left.length < results.length ? [`Over: ${results.filter((item) => !left.includes(item)).map((item) => `${code(item)} ${item.status}`).join('; ')}.`] : []),
+      // A Shot that makes several pictures has an id for each, and is done when they all are.
+      const takes = (item: ShotRun) => item.generationIds ?? (item.generationId ? [item.generationId] : [])
+      const waiting = left.some((item) => item.status === 'waiting')
+      return backgroundSubmitted(`${left.length} of ${results.length} Shot(s)`, left.flatMap(takes), { results, requestId }, [
+        `STILL BEING MADE, one at a time${over.some((item) => item.status !== 'completed') ? '' : '; nothing has failed'}: ` +
+          `${left.map((item) => `${code(item)} ${item.status}, ${takes(item).length > 1 ? `${takes(item).length} pictures: ` : ''}${takes(item).join(', ')}`).join('; ')}.`,
+        ...(over.length ? [`Over: ${over.map((item) => `${code(item)} ${item.status}${item.error ? ` (${item.error.replace(/[.\s]+$/, '')})` : ''}`).join('; ')}.`] : []),
         `For the whole order at once, ask again with the same arguments and requestId=${requestId}: nothing is charged twice. Never quote these Shots again to check on them.`,
         seatNote,
-      ].filter(Boolean).join(' '))
+      ].filter(Boolean).join(' '), false, waiting)
     }
     const seen = ran.results?.some((item) => item.status === 'completed') ? LOOK_BEFORE_REPORT : ''
     return ok(ran, `${JSON.stringify(ran)}${seatNote ? `\n${seatNote}` : ''}${seen}`)
@@ -17058,12 +17075,14 @@ export const ALL_OPERATIONS: ReadonlyArray<Operation<unknown>> = [
 for (const op of ALL_OPERATIONS) {
   const mutable = op as {
     id: string
+    input: z.ZodTypeAny
     billable?: boolean
     annotations?: OperationAnnotations
     tier?: OperationTier
     group?: OperationGroup
   }
   mutable.annotations = annotate(mutable.id, mutable.billable)
+  if (mutable.billable) mutable.input = withApprovedAccount(mutable.input)
   mutable.tier = tierFor(mutable.id)
   mutable.group = groupFor(mutable.id)
 }
