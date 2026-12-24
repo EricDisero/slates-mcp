@@ -246,4 +246,22 @@ const noBrain = spawnSync(process.execPath, [fileURLToPath(import.meta.url), '--
 })
 rmSync(home, { recursive: true, force: true })
 assert.equal(noBrain.status, 0, `with no brain the Omni Flash topics answer (${noBrain.signal ? `killed by ${noBrain.signal} after the timeout: a loop` : `exit ${noBrain.status}`})`)
+// A question reaches the section about it: the guides rank sections with the manual's scorer (prompts/section-rank.ts).
+for (const [topic, query, heading] of [
+  ['slates-cuts', 'background noise in the voice', '## Check the mix'],
+  ['slates-cuts', 'hum', '## Check the mix'],
+  ['slates-cuts', 'remove the ums', '## Cut words by the transcript'],
+  ['slates-edit-and-iterate', 'make it look like film', '### Grade and match shots'],
+  ['slates-model-selection', 'animate a photo', '### video generate'],
+]) {
+  const { text } = await run({ topic, depth: 'section', query })
+  assert(text.startsWith(heading), `${topic}, "${query}": expected ${heading}, got ${text.slice(0, 70)}`)
+}
+// A layer's page of code is served whole when its section is asked for by name, and left out of every other answer.
+const LAYER = 'slates-layer-papercraft'
+const layerFull = (await run({ topic: LAYER, depth: 'full' })).text
+const layerPage = (await run({ topic: LAYER, depth: 'section', query: 'The composition' })).text
+assert(layerPage.length > 10_000 && layerPage.includes('<!doctype html>'), `${LAYER}: its composition is served by name (${layerPage.length} characters)`)
+assert(layerFull.length < 5_000 && layerFull.includes('query "The composition"'), `${LAYER}: the full guide leaves the code out and says how to ask for it (${layerFull.length} characters)`)
+assert((await run({ topic: LAYER, depth: 'section', query: 'code' })).text.length < 5_000, `${LAYER}: a search does not serve the code`)
 console.log(`Guide discovery: ${found.size} source-matched guides (${HYPERFRAMES_SKILL_NAMES.length} HyperFrames), catalog ${catalogChars} characters (ceiling ${CATALOG_CEILING}), natural briefs, ad ranking, pagination, aliases, near-miss names, sections, manual and private access passed.`)

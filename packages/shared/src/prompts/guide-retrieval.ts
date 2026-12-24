@@ -1,5 +1,6 @@
 import { craftCardOf } from './craft-cards.js'
 import { BRAIN_ROUTER, OVERLAY_LEAD, OVERLAY_SHARED_LEAD, PLAYBOOKS, operativeSummary, splitOverlay } from './brain.js'
+import { rankSections, rankedSection } from './section-rank.js'
 
 export type GuideDepth = 'card' | 'index' | 'section' | 'full'
 
@@ -48,11 +49,20 @@ export function retrieveGuide(skill: string, content: string, requested: GuideDe
   return retrieveOne(skill, content, depth, query)
 }
 
+/** A code block this long is a whole page to paste (a layer's composition), not an example to read. */
+const LONG_CODE_CHARS = 10_000
+
+/** A section's body with each long code block replaced by how to ask for it: the page is most of the guide, and only building from it needs it. */
+function withoutLongCode(section: { title: string; body: string }): string {
+  return section.body.trim().replace(/^```[^\n]*\n[\s\S]*?^```[ \t]*$/gm, (code) =>
+    code.length < LONG_CODE_CHARS ? code : `The code is ${code.length.toLocaleString('en-US')} characters long, so it is left out here. When you build from it, ask for this guide again with query "${section.title}".`)
+}
+
 function retrieveOne(skill: string, content: string, depth: GuideDepth, query?: string): string {
   const sections = guideSections(content)
   const index = sections.map((s) => `- ${s.title}`).join('\n')
   // Stripped maintainer comments leave runs of blank lines behind.
-  if (depth === 'full') return sections.map((s) => s.body.trim()).join('\n\n').replace(/\n{3,}/g, '\n\n')
+  if (depth === 'full') return sections.map(withoutLongCode).join('\n\n').replace(/\n{3,}/g, '\n\n')
   if (depth === 'index') return index
   if (query?.trim()) {
     const q = query.trim().toLowerCase()
@@ -61,14 +71,14 @@ function retrieveOne(skill: string, content: string, depth: GuideDepth, query?: 
       const row = s.body.split('\n').find((line) => line.toLowerCase().startsWith(`| \`${q}\` |`))
       if (row) return `${s.title}\n\n| Technique | Evidence | What it does | Reach for · skip | Say |\n|---|---|---|---|---|\n${row}`
     }
-    const words = q.split(/[^\p{L}\p{N}-]+/u).filter(Boolean)
-    const ranked = sections.map((s) => ({ s, score: words.reduce((n, w) => n + (s.title.toLowerCase().includes(w) ? 4 : s.body.toLowerCase().includes(w) ? 1 : 0), 0) }))
-      .filter((x) => x.score > 0).sort((a, b) => b.score - a.score)
-    if (!ranked.length) return `No section matches "${query}". Available sections:\n${index}`
-    const body = ranked[0].s.body.trim()
-    if (body.length <= 6000) return body
+    const named = sections.find((s) => s.title.toLowerCase() === q)
+    // Asked for by its heading, a section comes with its long code: the one place that is served.
+    if (named && withoutLongCode(named) !== named.body.trim()) return named.body.trim()
+    const best = named ? { heading: named.title, body: withoutLongCode(named) } : rankSections(sections.map((s) => rankedSection(s.title, withoutLongCode(s))), q)[0]?.s
+    if (!best) return `No section matches "${query}". Available sections:\n${index}`
+    if (best.body.length <= 6000) return best.body
     // Never cut a table row or a worked prompt mid-sentence.
-    return `Section "${ranked[0].s.title}" is too large for a selective response. Use a technique ID or depth "full".\n${index}`
+    return `Section "${best.heading}" is too large for a selective response. Use a technique ID or depth "full".\n${index}`
   }
   // A model guide's summary is its craft card; every other file leads with an operative summary.
   return `${leadOf(skill, content)}\n\nSections (request with query, or depth "full"):\n${index}`
