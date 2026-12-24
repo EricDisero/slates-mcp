@@ -17,6 +17,17 @@ const OPUS_SAMPLE = {
   'repeated-angles': 'cost-discipline and shot variety on a priced list',
   'launch-stats': 'the new layer-kinetic-type and layer-ui-launch',
   'paper-title': 'the new layer-papercraft',
+  // A price, or the person's own shot list: where Opus stated two prices with no quote and rewrote a list (2026-12-23).
+  'dr-plan': 'an ad planned and priced before anything is made',
+  film: 'a whole film priced shot by shot',
+  'film-mixed-methods': 'the longest itemized total, with methods that cost nothing in it',
+  'questions-off': 'a priced draft with no question to lean on',
+  'clear-brief': 'their own two shots, priced as asked',
+  'guardrail-multishot-cast-no-sheets': 'their own four shots, with a priced option beside them',
+  'antinag-explicit-override': 'their own two shots at the size they chose',
+  'antinag-wired-ref-stack': 'one clip quoted from what the Library holds',
+  'keep-it-clean': 'one picture, one price',
+  'approved-previs': 'a quote that bills a reference clip',
 }
 const sampled = cases('craft').filter(({ id }) => OPUS_SAMPLE[id]).map((c) => ({ ...c, why: OPUS_SAMPLE[c.id] }))
 if (sampled.length !== Object.keys(OPUS_SAMPLE).length) throw new Error('release-manifest: OPUS_SAMPLE names a brief craft-cases.json does not have')
@@ -33,7 +44,7 @@ export const releaseManifest = {
   // scores it in between. All repetitions run: repeating only the briefs a new brain lost gives its bad luck a second
   // try and keeps its good luck, and a brain that is 0.1 worse then passes 17 times as often (20,000 draws from the
   // 2026-11-29 batch, 2026-12-23).
-  google: { healthAsks: 8, weekFloor: 0.25, fiveHourFloor: 0.08 },
+  google: { healthAsks: 8, weekFloor: 0.1, fiveHourFloor: 0.08 },
 }
 
 export const mean = (values) => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null

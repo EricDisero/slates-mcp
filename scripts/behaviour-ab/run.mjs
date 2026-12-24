@@ -237,7 +237,10 @@ for (const arm of arms) {
 }
 
 // One price list for the whole batch, so both arms quote from the same data.
-const priceList = await fetchPriceList(realCloudToken())
+// SLATES_PRICE_LIST: a file holding `{ models: agentModelRows() }` from the paired slates-api, for a brain that teaches
+// a model the live server does not price yet.
+const priceFile = process.env.SLATES_PRICE_LIST
+const priceList = priceFile ? JSON.parse(readFileSync(priceFile, 'utf8')) : await fetchPriceList(realCloudToken())
 const priceRows = priceList.models ?? []
 if (!priceRows.length) throw new Error('The price list came back empty: check the cloud token in ~/.slates/agent-connection.json')
 if (!priceRows.some((m) => m.model === SHOT_COST_KEY)) console.warn(`warning: the price list has no ${SHOT_COST_KEY}, which the fixture's Shots quote at`)
