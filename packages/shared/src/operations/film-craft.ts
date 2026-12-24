@@ -1,5 +1,4 @@
 import { isDesktopDown } from '../auth.js'
-import { NoSlatesAccountError } from '../clients/account.js'
 import { buildCharacterIdentityPrompt } from '../prompts/character-sheet.js'
 
 // What the tools say so that a film gets proper character sheets and varied shots without being asked: agents wrote
@@ -92,18 +91,25 @@ export function sheetNotes(input: { expression?: string; userNotes?: string }): 
 }
 
 const NO_HAND_SHEET =
-  ' Then call slates_generate_character_identity again. Do not write a character sheet prompt by hand in the meantime: it loses the layout that holds the face, and it is not saved to the character.'
+  ' What to do now: tell the person that the character sheet needs Slates open and signed in, name the step above, and wait for them to say it is done. ' +
+  'Then call slates_generate_character_identity again with the same input. Other Slates tools may still work; they are not a way round this. ' +
+  'Do not write a character sheet prompt by hand or make shots of this character in the meantime: a sheet written by hand loses the layout that holds the face, and it is not saved to the character.'
 
 /** The app's own words for no account (slate generation/outOfCreditsError.ts NOT_SIGNED_IN, "You are signed out"). */
 const SIGNED_OUT = /\bsigned out\b|\bnot signed in\b/i
+/** No sign-in to pay with: signed out, a key that is missing, ended or refused, or no app to ask. */
+const needsSignIn = (error: Error): boolean => {
+  const { code, status } = error as { code?: string; status?: number }
+  return code === 'CLOUD_TOKEN_MISSING' || status === 401 || SIGNED_OUT.test(error.message) || isDesktopDown(error)
+}
 
-/** Runs the sheet tool so that a refusal for the sign-in, or a closed app, also says what not to do instead. */
+/** Runs the sheet tool so that a refusal for the sign-in, or a closed app, also says what to do next and what not to do instead. */
 export function keepingTheSheet<I, C, R>(run: (input: I, ctx: C) => Promise<R>): (input: I, ctx: C) => Promise<R> {
   return async (input, ctx) => {
     try {
       return await run(input, ctx)
     } catch (error) {
-      if (error instanceof Error && (error instanceof NoSlatesAccountError || SIGNED_OUT.test(error.message) || isDesktopDown(error))) {
+      if (error instanceof Error && needsSignIn(error)) {
         error.message = error.message.trimEnd().replace(/([^.!?])$/, '$1.') + NO_HAND_SHEET
       }
       throw error

@@ -2,7 +2,7 @@
 //   1. an image prompt that is a character sheet written by hand gets an advisory naming the sheet tool, on every tool
 //      that takes one, before anything is priced or saved; ordinary prompts, a sheet that is only cited, a prompt the
 //      sheet tool built, and a prop or location sheet do not;
-//   2. a sheet refused for the sign-in says not to write one by hand;
+//   2. a sheet refused for the sign-in says to have the person sign in, wait and ask again, never to write one by hand;
 //   3. the sheet's expression can be chosen, and is not named when it is not;
 //   4. a board whose sizes and cameras Slates cannot count says so.
 // Reads the built package: run after `npm run build -w packages/shared`.
@@ -124,6 +124,12 @@ const sheetInput = { characterId: uuid(2), projectId, baseAssetId: uuid(3), conf
   const said = await op('generate_character_identity').run(sheetInput, app({ refuse: signedOut }).ctx).then(() => '', (e) => e.message)
   assert.match(said, /Sign in at Settings → Account/, 'the refusal keeps how to sign in')
   assert.match(said, /Do not write a character sheet prompt by hand/, 'a signed-out sheet does not say what not to do instead')
+  // Every way the sign-in can be missing gives the agent its next step: the person signs in, it waits, it asks again.
+  const ways = [signedOut, Object.assign(new Error('slates-api rejected the auth token (401).'), { status: 401 }), Object.assign(new Error('No cloud key.'), { code: 'CLOUD_TOKEN_MISSING' }), Object.assign(new Error('Slates is signed out, so it closed to AI tools.'), { code: 'DESKTOP_SERVER_MISSING' })]
+  for (const refuse of ways) {
+    const told = await op('generate_character_identity').run(sheetInput, app({ refuse }).ctx).then(() => '', (e) => e.message)
+    assert.match(told, /tell the person that the character sheet needs Slates open and signed in[\s\S]*wait for them[\s\S]*Then call slates_generate_character_identity again[\s\S]*Do not write/, `no way forward after: ${refuse.message}`)
+  }
   // Signed out before the price is read (clients/account.ts): the same.
   const noAccount = { requireCapability: async () => {}, hasCapability: async (cap) => cap === 'account-read', get: async () => ({ signedIn: false }) }
   const unpriced = await op('generate_character_identity').run(sheetInput, { desktop: () => noAccount, cloud: () => { throw new Error('no key') } }).then(() => '', (e) => e.message)
