@@ -352,8 +352,9 @@ export function buildOpInput(
     } else input[key] = value
   }
   // `slates use <project>` writes a default. Filled ONLY when the op declares a
-  // projectId and the caller left it out — never overriding an explicit value.
-  if (input.projectId === undefined && Object.hasOwn(properties, 'projectId')) {
+  // projectId and the caller left it out — never overriding an explicit value, nor
+  // where projectId is only what the window is expected to show.
+  if (input.projectId === undefined && !op.expectsOpenProject && Object.hasOwn(properties, 'projectId')) {
     const fallback = defaultProjectId()
     if (fallback) input.projectId = fallback
   }

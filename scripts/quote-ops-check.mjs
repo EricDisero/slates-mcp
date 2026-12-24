@@ -862,6 +862,7 @@ try {
       const { d, state } = await current()
       const quoted = (await ask(d, { draft })).data
       assert.match(quoted.requestId, /^[A-Za-z0-9_-]{8,64}$/, 'the quote names the id its batch is ordered under')
+      assert.match((await ask(d, { draft })).text, new RegExp(`The takes land in project .*${projectId}`), 'and the project it is for')
       const order = { draft, confirm: true, fingerprint: quoted.fingerprint, requestId: quoted.requestId }
       const made = await lose(2, timedOut, () => ask(d, order))
       assert.equal(state.charged, 2, 'two waits that timed out and one that answered: each Shot is paid for once')

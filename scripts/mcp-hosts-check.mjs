@@ -10,6 +10,7 @@
 //   5. An op whose `confirm` is required runs on an asking host only after the user's yes.
 //   6. `slates doctor` finds a Slates server entry, not the word "slates", and tells the owner of an app too old to be
 //      asked for its account to update it, not to sign in to it.
+//   7. A connection that closes tells the app, so the person's next chat is not told of a stranger in their project.
 //
 // Why: each was a live bug on 2026-11-24. Needs `npm run build` (the three dists).
 import assert from 'node:assert/strict'
@@ -66,7 +67,14 @@ try {
 
   // ── 2. Flags, through the one parse ──
   const projectScoped = shared.ALL_OPERATIONS.filter((o) => Object.hasOwn(shared.toolDefinition(o).inputSchema.properties ?? {}, 'projectId'))
+  // Where projectId is the project the window is expected to show, a default would refuse the one that is open.
+  const expects = ['slates_set_selection', 'slates_set_composer']
+  for (const id of expects) {
+    assert.equal(prepareOpCall(op(id), id.endsWith('composer') ? ['--clear', 'true'] : ['--surface', 'media', '--mode', 'clear'], () => PROJECT).call.input.projectId, undefined, `${id} acts on the open project`)
+    assert.equal(buildOpInput(op(id), ['--projectId', 'mine'], () => PROJECT).projectId, 'mine')
+  }
   for (const o of projectScoped) {
+    if (expects.includes(o.id)) continue
     assert.equal(buildOpInput(o, [], () => PROJECT).projectId, PROJECT, `${o.id} takes projectId and did not get the default project`)
   }
   assert.equal(buildOpInput(op('slates_export_video'), ['--projectId', 'mine'], () => PROJECT).projectId, 'mine', 'an explicit --projectId wins')
@@ -129,6 +137,43 @@ try {
   const refused = await new shared.SlatesDesktopClient().get('/agent/projects').then(() => null, (err) => err)
   assert.ok(refused, 'a closed port must fail')
   assert.equal(exitFor(refused), EXIT.DESKTOP_UNREACHABLE, `a closed app is "desktop unreachable": ${refused.message}`)
+
+  // ── 7. The real server, over stdio, with an app that notes what it is asked ──
+  const connection = async (calls, close) => {
+    const asked = []
+    const app = httpServer((req, res) => {
+      asked.push([req.url, req.headers['x-slates-session']])
+      res.setHeader('content-type', 'application/json')
+      res.end(JSON.stringify(req.url === '/agent/healthz' ? { ok: true, service: 'slates-agent', agentApiVersion: 2, capabilities: [] } : { success: true, signedIn: false, projects: [] }))
+    })
+    await new Promise((up) => app.listen(0, '127.0.0.1', up))
+    shared.writeConnection({ cloud: { token: null }, desktop: { enabled: true, port: app.address().port, token: 'check' } })
+    const { spawn } = await import('node:child_process')
+    const server = spawn(process.execPath, [join(root, 'packages/mcp/dist/server.js')], { stdio: ['pipe', 'pipe', 'ignore'], env: { ...process.env, SLATES_MCP_NO_HANDOFF: '1', SLATES_DEV: '1', SLATES_BRAIN_DIR: home } })
+    try {
+      const left = new Promise((done) => server.once('exit', (...how) => done(how)))
+      let heard = ''
+      server.stdout.on('data', (data) => { heard += data })
+      const answered = async (id) => { while (!heard.includes(`"id":${id}`)) await new Promise((later) => setTimeout(later, 10)) }
+      const send = (message) => server.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`)
+      send({ id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'check', version: '1' } } })
+      await answered(1)
+      send({ method: 'notifications/initialized' })
+      for (let i = 0; i < calls; i++) { send({ id: 2 + i, method: 'tools/call', params: { name: 'slates_list_projects', arguments: {} } }); await answered(2 + i) }
+      const before = asked.length
+      close(server)
+      const how = await Promise.race([left, new Promise((_, no) => setTimeout(() => no(new Error('the server did not leave')), 8000).unref())])
+      return { sessions: new Set(asked.slice(0, before).filter(([url]) => url === '/agent/projects').map(([, session]) => session)), after: asked.slice(before), how }
+    } finally { server.kill(); app.closeAllConnections(); app.close() }
+  }
+  const closes = [(server) => server.stdin.end()]
+  if (process.platform !== 'win32') closes.push((server) => server.kill('SIGTERM')) // Windows ends a process without telling it.
+  const ends = await Promise.all(closes.map((close) => connection(1, close)))
+  for (const { sessions, after } of ends) {
+    assert.equal(sessions.size, 1)
+    assert.deepEqual(after, [['/agent/session/end', [...sessions][0]]], 'a connection that closes tells the app once, as the session that made its calls')
+  }
+  assert.deepEqual((await connection(0, closes[0])).after, [], 'one that never asked the app for anything has nothing to tell')
 
   // ── 4. `slates use` and the connection file ──
   /** What the desktop app does on every start and sign-in: the whole file, with the fields it knows. */
@@ -329,11 +374,6 @@ try {
   assert.match(old, /Check for updates/)
   assert.doesNotMatch(old, /sign in\. To work without/, 'the person is signed in already')
   assert.match(await doctorSays(['shots', 'account-read'], { signedIn: false }), /Open the Slates app and sign in\./)
-
-  console.log(`mcp-hosts: no Zod internals in a host; ${projectScoped.length} project-scoped ops take the default project; flags are typed by the shared parse; exit codes follow the error type; the default project outlives a desktop rewrite; ${serverAsks.length} required-confirm op(s) ask the user first; doctor reads server entries and tells an old app from a signed-out one`)
-} finally {
-  rmSync(home, { recursive: true, force: true })
-}
   // The app closes to tools at a sign-out: signing in is all it needs, and Settings is where nobody has to go.
   const off = { enabled: false, port: null, token: null }
   for (const [closed, says, not] of [[{ ...off, signedOut: true }, /sign in/, /Settings/], [off, /Settings → AI tools/, /signed out/]]) {
@@ -342,3 +382,8 @@ try {
     assert.throws(() => new shared.SlatesDesktopClient(), (error) => says.test(error.message) && !not.test(error.message) && shared.isDesktopDown(error))
     assert.match(told, says); assert.doesNotMatch(told, not)
   }
+
+  console.log(`mcp-hosts: no Zod internals in a host; ${projectScoped.length} project-scoped ops take the default project; flags are typed by the shared parse; exit codes follow the error type; the default project outlives a desktop rewrite; ${serverAsks.length} required-confirm op(s) ask the user first; doctor reads server entries and tells an old app from a signed-out one; tools closed by a sign-out ask for a sign-in`)
+} finally {
+  rmSync(home, { recursive: true, force: true })
+}

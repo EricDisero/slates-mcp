@@ -80,6 +80,25 @@ function fetchErrorCodes(err: unknown): string[] {
   return codes
 }
 
+/** Whether this process has asked the app for anything since it last said it was leaving. */
+let atWork = false
+
+/**
+ * This connection has closed. The app is told, so that the person's next chat is not told another agent is in their
+ * project. Best effort and quick: an app that is closed, or older than this, has nothing to forget.
+ */
+export async function endDesktopSession(withinMs = 1_000): Promise<void> {
+  if (!atWork) return
+  try {
+    const desktop = new SlatesDesktopClient()
+    const told = desktop.post('/agent/session/end', {}, undefined, withinMs)
+    atWork = false
+    await told
+  } catch {
+    atWork = false
+  }
+}
+
 // Module-level health cache so capability checks don't re-hit /agent/healthz
 // on every op call. 60s TTL — long enough to amortize a multi-op workflow,
 // short enough that an app update mid-session is picked up. Keyed by port
@@ -134,6 +153,7 @@ export class SlatesDesktopClient {
   }
 
   private get headers(): Record<string, string> {
+    atWork = true
     return { Authorization: `Bearer ${this.token}`, ...sessionHeaders(), ...(this.account ? { 'X-Slates-Approved-Account': this.account } : {}) }
   }
 
@@ -215,11 +235,12 @@ export class SlatesDesktopClient {
     return this.handle<T>(path, res)
   }
 
-  async post<T>(path: string, body: unknown, pathParams?: Record<string, string>): Promise<T> {
+  async post<T>(path: string, body: unknown, pathParams?: Record<string, string>, withinMs?: number): Promise<T> {
     const res = await this.fetchOrFriendly(`${this.baseUrl}${routePath(path, pathParams)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...this.headers },
       body: JSON.stringify(body),
+      ...within(withinMs),
     })
     return this.handle<T>(path, res)
   }

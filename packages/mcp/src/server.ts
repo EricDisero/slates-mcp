@@ -40,6 +40,7 @@ import {
   refreshLatestVersion,
   updateNotice,
   readMcpLauncher,
+  endDesktopSession,
   setDesktopClientIdentity,
   isDesktopDown,
   type Operation,
@@ -639,6 +640,12 @@ async function main(): Promise<void> {
   if (process.argv.includes('--tools=compact')) console.error('[slates-mcp] --tools=compact is deprecated; the server always exposes the full fixed tool list. Clients control selective loading.')
   const transport = new StdioServerTransport()
   await server.connect(transport)
+  // The app is told when this connection closes, again after any call that was still running then, and on a signal.
+  process.stdin.once('end', () => void endDesktopSession())
+  process.on('beforeExit', () => void endDesktopSession())
+  for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143]] as const) {
+    process.once(signal, () => void endDesktopSession().finally(() => process.exit(code)))
+  }
   if (updateAdvice) console.error(`[slates-mcp] ${updateAdvice}`)
   // Background refresh; the result is read by the next launch, never awaited.
   if (!BUNDLED) void refreshLatestVersion(PKG_NAME)

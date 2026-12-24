@@ -862,8 +862,9 @@ function zodDescriptions(op) {
         if (tag) legacy.set(m[2], tag[1].trim())
       }
     }
-    // The ops, and the one client that asks the app on their behalf (the account's prices, balance and guides).
-    const opsSrc = ['operations/index.ts', 'clients/account.ts'].map((file) => readFileSync(join(sharedRoot, 'src', file), 'utf8')).join('\n')
+    // The ops, the client that asks the app on their behalf (the account's prices, balance and guides), and the app's
+    // own client, which says when a connection closes.
+    const opsSrc = ['operations/index.ts', 'clients/account.ts', 'clients/desktop.ts'].map((file) => readFileSync(join(sharedRoot, 'src', file), 'utf8')).join('\n')
     const called = new Set()
     for (const m of opsSrc.matchAll(/desktop(?:\(\))?\s*\.\s*(?:get|post|put|delete|request|quote)\s*(?:<[^(]*?>)?\s*\(\s*['"`]([^'"`]+)['"`]/gs)) {
       // A templated path cannot be matched against a static route table; none

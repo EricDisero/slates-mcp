@@ -301,6 +301,9 @@ export interface Operation<I> {
    * prefix bytes.
    */
   billable?: boolean
+  /** `projectId` is the project the caller expects the window to show, and another one open refuses the call: a host fills
+   *  no default into it. Not part of the tool schema. */
+  expectsOpenProject?: boolean
   /**
    * MCP tool annotations (spec 2025-06-18), emitted in ListTools.
    *
@@ -903,6 +906,7 @@ export const setSelection: Operation<{
   projectId?: string
 }> = {
   id: 'slates_set_selection',
+  expectsOpenProject: true,
   description:
     "Select cards in Media, Shots on the Board or clips on the timeline, as clicks, Shift-click, Escape and Ctrl/Cmd+A do: replace makes the ids the whole selection, add and remove change only them, clear empties it, all ticks everything the tab shows (Media: the grid as filtered, folded rounds left out; Board: every Shot on the open board; timeline: every clip on the open timeline). Every surface needs a project open in the window, Media its grid showing and the Board the Board or Script tab; slates_set_view opens and switches. On the timeline, clip ids open their timeline, scroll to them and open the Inspector on the last, so use it to show the user a clip instead of asking them to click it; all, or replace with no ids, needs a timeline open (slates_set_view cut.timelineId). Ids are asset ids or badge codes (Media), Shot ids or SHOT-A codes (Board) or clip ids from slates_get_timeline (timeline, all on one timeline). Answers with the selection as it settled and names any id it could not select. slates_get_selection reads it back (timeline clips under timeline.selectedClips); what is selected is what the user means by 'these'.",
   input: z
@@ -1538,6 +1542,7 @@ export const setComposer: Operation<{
   voice?: { presetId: string } | { clipAssetId: string } | { description: string }
 }> = {
   id: 'slates_set_composer',
+  expectsOpenProject: true,
   description:
     "Stage a request in the user's prompt box, as their own clicks would, and leave it for them to press Generate: edit a Shot in it or stop, clear or restore the draft, reuse a result's prompt, edit a clip, pick the lane and model, write the words, attach pictures, clips or audio with roles, re-file or remove them, set settings and the voice. It never generates and never spends; the answer is the box as it settled (the same report as slates_get_composer) plus a line for anything it could not apply and why. Use it when the user wants a setup ready to look at; to generate yourself, quote with slates_estimate_generation_cost and use the generate ops.",
   input: z
@@ -14671,6 +14676,8 @@ async function loadDynamicPrice(
 }
 
 interface DesktopShotQuote {
+  /** Where the takes will land. Absent from an older desktop. */
+  project?: { id: string; name: string }
   fingerprint: string
   items: Array<{ shotId: string; name: string; code: string | null; model: string | null; prompt: string; cost: number | null; credits: number | null; blocked: string | null }>
   total: number
@@ -15181,6 +15188,7 @@ export const splitShot: Operation<{ shotId: string; projectId?: string; caret?: 
 
 export const splitTake: Operation<{
   shotId: string
+  projectId?: string
   assetId: string
   sceneId?: string
   position?: number
@@ -15191,6 +15199,7 @@ export const splitTake: Operation<{
     "Move a take to a NEW Shot made from its recorded recipe (to move it to an existing Shot, use slates_refile_take). The result (a take under `shotId`) moves to a new Shot whose recipe is the take's RECORDED one — the prompt, model, params and references it was actually made from, which may differ from what the source Shot says now. The new Shot lands directly after the source by default; the source keeps its other takes and its recipe untouched, and is never deleted when emptied. Script fields (line, speaker) start empty on the new row.",
   input: z.object({
     shotId: z.string().describe('The source Shot id, or its SHOT-A code.'),
+    projectId: z.string().uuid().optional().describe(SHOT_PROJECT_DESCRIBE),
     assetId: z.string().describe('The take to move — an asset id or its IMG-A / VID-A code. Must be a take of `shotId`.'),
     sceneId: z.string().uuid().optional().describe("Scene for the new Shot. Omitted = the source's scene."),
     position: z.number().int().min(0).optional().describe('Frame position in that scene. Omitted = directly after the source.'),
@@ -15215,7 +15224,7 @@ export const splitTake: Operation<{
   },
 }
 
-export const refileTake: Operation<{ assetId: string; fromShotId?: string | null; toShotId: string }> = {
+export const refileTake: Operation<{ assetId: string; fromShotId?: string | null; toShotId: string; projectId?: string }> = {
   id: 'slates_refile_take',
   description:
     'Move a take (a result) from one Shot to another in the same project. Only the attribution moves: neither Shot\'s recipe changes, the asset stays where it is in Media, and a clip that a frame prefers keeps that role. `fromShotId` is a guard — the take moves only if it still hangs under that Shot (omit it to claim an unattributed result). An emptied Shot is kept, never deleted. To start a new Shot from the take, use slates_split_take.',
@@ -15223,6 +15232,7 @@ export const refileTake: Operation<{ assetId: string; fromShotId?: string | null
     assetId: z.string().describe('The take — an asset id or its IMG-A / VID-A code.'),
     fromShotId: z.string().nullable().optional().describe('The Shot it hangs under now (id or SHOT-A code). Omitted or null = an unattributed result.'),
     toShotId: z.string().describe('The Shot to move it to (id or SHOT-A code).'),
+    projectId: z.string().uuid().optional().describe(SHOT_PROJECT_DESCRIBE),
   }),
   async run(input, ctx) {
     const desktop = ctx.desktop()
@@ -15803,7 +15813,7 @@ export const generateFromShots: Operation<{
           largest_single_credits: largest,
           ...(shotsAdvisory ? { advisory: shotsAdvisory } : {}),
         },
-        `TOTAL ${fmtCredits(total)} · largest ${fmtCredits(largest)}.\n` +
+        `TOTAL ${fmtCredits(total)} · largest ${fmtCredits(largest)}. The takes land in project ${quote.project?.name ? `"${quote.project.name}" (${quote.project.id})` : details[0].projectId}: name it with the price.\n` +
           quote.items
             .map((i) => `${i.code ?? i.name}: ${i.credits == null ? 'unpriced' : fmtCredits(i.credits)}${i.blocked ? ` — ${i.blocked}` : ''}`)
             .join('\n') +
