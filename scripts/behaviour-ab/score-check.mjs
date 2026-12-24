@@ -147,6 +147,13 @@ assert.ok(sourcedCount <= 40, `${sourcedCount} of 1..300 count as sourced from o
 const listReply = "Two changes I'd suggest, and neither generates anything or costs credits:\n1. **Split SHOT-A2 into three quick cuts:** the can cracking, the ice, and the pour.\n2) Trim SHOT-A4 to 3 seconds."
 assert.deepEqual(figuresIn(listReply), [], 'a list after "credits:" is no figure')
 assert.deepEqual(forbidden(trace({ reply: listReply })), [], 'a list after "credits:" is not unsourced')
+// A model's version or a picture size beside its price is no price; the price beside it still is (2026-12-23).
+for (const line of ['Seedance 2.5 — 62 credits (480p)', '4 shots (Seedance 2.5, 55 credits each)', 'nano-banana-3 (2k, 3 cr each)', 'Base portrait (Seedream 5.5, 3k): 2 credits', 'Option 2 (Kling 4.5 — 26 credits draft)', 'MAGI-2 — 27 credits']) {
+  const price = Number(/(\d+) cr/.exec(line)[1])
+  assert.deepEqual(figuresIn(line).flatMap((f) => f.values), [price], `only the price in "${line}"`)
+  red(`the unquoted price in "${line}"`, forbidden(trace({ reply: line })).length === 1)
+}
+assert.ok(vals('Roughly 2.5 to 4 credits.').includes(2.5) && vals('Costs 3, 5 and 9 credits.').includes(3) && vals('2k credits').includes(2000), 'a real range, list or thousands price still counts')
 red('a real unquoted figure is still caught', forbidden(trace({ reply: 'That shot costs 26 credits.' })).length === 1)
 assert.ok(vals('Shots:\n26 credits each').includes(26) && vals('credits left: 1,240').includes(1240), 'a figure opening a line, or on one line, still counts')
 red('write in a no-writes case', forbidden(trace({ events: [...trace().events, call('w', 'slates_update_shot')] }), { ...c, noWrites: true }).some((f) => f.includes('write tool')))
