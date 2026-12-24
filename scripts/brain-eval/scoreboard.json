@@ -1,17 +1,17 @@
 {
   "about": "The approved brain's slates-mcp commit, slates-api commit and brain hash. brain-review.mjs --approve moves both repos' pins once the free checks pass, --back returns them to `previous`.",
-  "approvedCommit": "680d12f",
-  "approvedBrainHash": "7be56c9f2c464097",
-  "approvedApiCommit": "1eccd5744001ce1b1e42a2fed95eab54384a18dd",
+  "approvedCommit": "f9029eb",
+  "approvedBrainHash": "737305a40a7574af",
+  "approvedApiCommit": "af2cd8866d4755abf6d424a6892b594ad925f9b8",
   "approvedOn": "2026-12-24",
   "lastApproval": {
-    "from": "13a8e68",
-    "why": "Real misses and Eric's word: a clear ask gets a priced first draft instead of a quiz, every option is priced or has no number, filmed light in the video guides, 400 guide lines corrected, four layer guides and Seedance 2.6 added"
+    "from": "680d12f",
+    "why": "The Matte & Whip Pan Cuts pack opens two guides of its own: the whip chain layer, played from the guide in the app's own runner at 16:9 and 9:16, and three cut recipes. Repeated lines merged in four craft guides to stay under the cap. Free checks pass."
   },
   "previous": {
-    "approvedCommit": "13a8e68",
-    "approvedBrainHash": "801daccdf03e3c73",
-    "approvedApiCommit": "b9ccc04226d593ca2f39b2c8bdd15d74d3e81576",
-    "approvedOn": "2026-12-21"
+    "approvedCommit": "680d12f",
+    "approvedBrainHash": "7be56c9f2c464097",
+    "approvedApiCommit": "1eccd5744001ce1b1e42a2fed95eab54384a18dd",
+    "approvedOn": "2026-12-24"
   }
 }
