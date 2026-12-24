@@ -1182,6 +1182,57 @@ function zodDescriptions(op) {
   }
 }
 
+// ── 13b. slates_update_script_document says every rule Slates refuses it on ─
+// The desktop refuses the whole write when one rule is broken, and until 2026-12-24 the description named none of the
+// structure rules, so agents learned them one refused call at a time. Each refusal in the desktop's writer has its words
+// here; a new refusal, or a dropped line, fails.
+{
+  const CHECK = '13b script-document-rules'
+  const file = join(desktopRoot, 'src', 'main', 'storage', 'scriptDocument.ts')
+  if (!existsSync(file)) {
+    warn(`${CHECK}: slate not on disk beside slates-mcp; skipped`)
+  } else {
+    const SAYS = {
+      'A scene needs at least one document block': 'at least one block',
+      'Block IDs must be unique': 'block ids are unique across the document',
+      'Offsets must be UTF-16 integers': 'Offsets are UTF-16',
+      'Paragraph separator mismatch': 'right after the one line break',
+      'Paragraphs must partition the scene string': 'the first starts at 0',
+      'Structure does not cover the scene text': 'the last ends where the text ends',
+      'Non-spoken blocks cannot own spoken text': 'start and end both equal the end of the paragraph before them',
+      'Invalid heading level': 'level 2 or 3',
+      'Invalid formatting range': 'marks are strong or em, with offsets counted inside',
+      'SCRIPT_CONFLICT': 'Stale writes are refused',
+      'Scene actions cannot be combined with other edits': 'move, sceneAction and restoreRevision each go alone',
+      'Restore cannot be combined with edits': 'move, sceneAction and restoreRevision each go alone',
+      'Move cannot be combined with edits': 'move, sceneAction and restoreRevision each go alone',
+      'This newer scene now contains media or shots. Keep it and undo its text locally.': 'refused when a scene added since holds media or Shots',
+      'Block cannot move farther': 'refused at either end',
+      'A shot crosses these paragraphs. Move its containing section.': 'a Shot runs across those paragraphs',
+      'This move would separate a saved section. Move its containing passage instead.': 'separate a saved section',
+      'Invalid scene boundary': 'stay inside the scene’s text',
+      'Invalid document edit': 'stay inside the scene’s text',
+      'Invalid shot selection': 'stay inside the scene’s text',
+      'Invalid structure scene': 'one entry a scene',
+      // The input schema refuses these before the call, or they name an id the document does not have.
+      'Unknown document block': null, 'Ordered edits required': null, 'Unknown scene action': null,
+      'Scene belongs to another document': null, 'Invalid block move': null,
+    }
+    const desk = readFileSync(file, 'utf8')
+    // The checker of blocks and the writer; the suggestion and section writers below them serve other tools.
+    const from = (name) => desk.slice(desk.indexOf(`function ${name}(`)).split(/\n}\r?\n/)[0]
+    const refusals = [...`${from('validateBlocks')}\n${from('writeScriptDocument')}`.matchAll(/new ScriptRule\(['`]([^'`:]+)/g)].map((m) => m[1])
+    const description = ALL_OPERATIONS.find((op) => op.id === 'slates_update_script_document')?.description ?? ''
+    const drift = [...new Set(refusals)].flatMap((rule) =>
+      !(rule in SAYS) ? [`slate refuses on "${rule}", which this check does not know: say it in the description and here`]
+        : SAYS[rule] && !description.includes(SAYS[rule]) ? [`"${rule}" is not said`] : [])
+    if (refusals.length < 20) drift.push(`only ${refusals.length} refusals read from slate; update this check`)
+    if (description.length > 2048) drift.push(`description ${description.length} > 2048`)
+    if (drift.length) fail(CHECK, drift.join('; '))
+    else pass(CHECK, `the description says all ${new Set(refusals).size} rules Slates refuses on`)
+  }
+}
+
 // ── 14. a schema the renderer cannot read is refused, never sent as {} ──────
 // zod-to-json-schema 3 turns a zod 4 schema into `{}` without an error; an op built from
 // bare `zod` instead of `zod/v3` would ship with no parameters, the shape that broke slate.
