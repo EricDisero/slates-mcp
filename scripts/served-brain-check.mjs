@@ -100,6 +100,22 @@ for (const [which, cli, cloud] of [['no key', null, noLogin], ['an ended key', C
   assert.ok(!existsSync(cacheFile) && servedBrain().source === 'none', `the app's sign-out takes the brain it fetched, with ${which}`)
 }
 
+// An agent that starts while the server is down, on a computer with the app and a key: the guides saved through the app
+// (no name on them) or by the app itself (its own) are served, and an unreachable server leaves them. Without the app
+// connected, another login's save still waits for the server to name the account.
+for (const tag of [null, 'desktop-key']) for (const status of [503, undefined]) {
+  connect({ cli: CLI, desktop: true })
+  writeCache('u-down', tag)
+  assert.equal(useBrainSource().account, 'u-down', `saved under ${tag}: served before the server answers`)
+  const down = () => { throw Object.assign(new Error('Slates is busy.'), { status }) }
+  const kept = await refreshServedBrain(() => ({ credentialKey: null, get: async () => down() }), { force: true })
+  assert.deepEqual([kept.source, kept.account], ['cache', 'u-down'], `the server answering ${status ?? 'nothing'} leaves the saved guides`)
+}
+connect({ cli: CLI, desktop: false })
+writeCache('u-down', 'another-login')
+assert.equal(useBrainSource().source, 'none', "no app connected: another login's save is not served")
+connect({ cli: CLI, desktop: true })
+
 // Sign-outs delete only their own login's cache.
 writeCache('u6', 'desktop-key')
 useBrainSource()

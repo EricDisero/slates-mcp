@@ -92,13 +92,14 @@ function fromCache(): CachedBrain | null {
  * The cache this process may serve before the server answers. With no cloud token here (an MCP server the desktop
  * connected, which has only the desktop's port and token), it is the brain the desktop app last received for its
  * signed-in account on this machine. With one, only a cache that login received: another login's waits, as `held`,
- * until the server names the same account.
+ * until the server names the same account. While the app is connected its account is the one agents here use, so any
+ * save is served, whichever login fetched it, as after a refused key: a server that is down leaves no agent without guides.
  */
 function startingCache(): { state: ServedBrain; held: CachedBrain | null } {
   const cached = fromCache()
   if (!cached) return { state: EMPTY, held: null }
   const key = cliKey()
-  return !key || cached.token === key ? { state: cached, held: null } : { state: EMPTY, held: cached }
+  return !key || cached.token === key || desktopConnected() ? { state: cached, held: null } : { state: EMPTY, held: cached }
 }
 
 let state: ServedBrain = EMPTY
