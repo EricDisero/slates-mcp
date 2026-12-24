@@ -10549,7 +10549,7 @@ export const saveMySfx: Operation<{ projectId: string; assetId: string; name?: s
 export const reorderClips: Operation<{ trackId: string; clipIds: string[] }> = {
   id: 'slates_reorder_clips',
   description:
-    "Reorder the clips on one timeline track. Pass the COMPLETE list of the track's clip ids in the desired playback order; clips are repacked back-to-back from frame 0 (existing gaps are removed). Linked sound goes with its picture, so reorder the picture track only; clips lists every clip that moved. Get current clip ids from slates_get_timeline.",
+    "Reorder the clips on one timeline track. Pass the COMPLETE list of the track's clip ids in the desired playback order; clips are repacked back-to-back from frame 0 (existing gaps are removed). The answer says whether linked sound moved too, or still has to be put in the same order. Get current clip ids from slates_get_timeline.",
   input: z.object({
     trackId: z.string().uuid(),
     clipIds: z.array(z.string().uuid()).min(1),
@@ -10557,7 +10557,14 @@ export const reorderClips: Operation<{ trackId: string; clipIds: string[] }> = {
   async run(input, ctx) {
     const desktop = ctx.desktop()
     await desktop.requireCapability('timeline', 'timeline editing')
-    return ok(await desktop.post('/agent/timeline/reorder-clips', input))
+    const r = await desktop.post<{ track?: { clips?: Array<{ linkId?: string | null }> }; clips?: Array<{ trackId?: string }> }>('/agent/timeline/reorder-clips', input)
+    // An app from before 'reorder-linked-sound' moves the named track alone, so a shot would play under another's voice.
+    if (await desktop.hasCapability('reorder-linked-sound')) {
+      return r.clips?.some((c) => c.trackId !== input.trackId) ? okWith(r, 'Reordered, and linked sound went with its picture: clips lists every clip that moved.') : ok(r)
+    }
+    return r.track?.clips?.some((c) => c.linkId)
+      ? okWith(r, "Reordered, but on this version of Slates only this track moved: the sound linked to these clips is still where it was, so shots may play under each other's sound. Now put the sound's own track in the same order with slates_reorder_clips, then read slates_get_timeline and check that each sound starts with its picture.")
+      : ok(r)
   },
 }
 

@@ -39,6 +39,18 @@ async function call(name, input, { without, answers = {} } = {}) {
   return { ...result, sent, asked }
 }
 
+// ── 0. Linked sound in a reorder: said to have gone along only by an app that announces it and moved some ──
+{
+  const input = { trackId, clipIds: [other, clipId] }, path = '/agent/timeline/reorder-clips', track = { id: trackId, clips: [{ id: clipId, linkId: 'l1' }, { id: other }] }
+  const said = async (answer, without) => (await call('reorder_clips', input, { without, answers: { [path]: answer } })).text.split('{')[0]
+  assert.match(await said({ track, clips: [{ id: clipId, trackId }, { id: 'sound', trackId: timelineId }] }), /linked sound went with/i)
+  assert.doesNotMatch(await said({ track, clips: [{ id: clipId, trackId }] }), /went with/)
+  const old = await said({ track }, 'reorder-linked-sound')
+  assert.match(old, /only this track moved.*still where it was.*slates_reorder_clips/)
+  assert.doesNotMatch(await said({ track: { id: trackId, clips: [{ id: clipId }] } }, 'reorder-linked-sound'), /still where it was/, 'nothing linked, nothing to move')
+  assert.doesNotMatch(opOf('reorder_clips').description, /sound goes with its picture/, 'the description is read on every app')
+}
+
 // ── 1. What each tool sends, and what it needs ──
 const grade = {
   input: 'slog3', tone: 'soft', strength: 0.8, wheels: { gain: [1.02, 1, 0.98] }, logWheels: { shadow: [0, 0, 0.02], low: 0.3 },
