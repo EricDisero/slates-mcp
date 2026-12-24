@@ -8934,8 +8934,11 @@ async function exportedAnswer(desktop: SlatesDesktopClient, where: { projectId?:
   return ok(r, summary)
 }
 
+/** How much of a call may have gone on waiting for the export and still leave room for its checks, in a host that gives up after a minute. */
+const CHECKS_FIT_MS = 25_000
+
 export const getExportBatch: Operation<{ projectId: string; batchId?: string; exportId?: string; waitSeconds?: number }> = {
-  id: 'slates_get_export_batch', description: 'How an export stands. exportId (from slates_export_video) with waitSeconds 45: waiting, running with its percent, completed with the file, its size and checks, or failed with the reason. batchId (from slates_export_cuts): an ad variant batch, its receipts and per-output states, after a desktop restart too; neither id lists the saved batches in the project. Never starts or retries a render and never spends credits. Requires export-background or ad-variant-export; update Slates on capability refusal.',
+  id: 'slates_get_export_batch', description: 'How an export stands. exportId (from slates_export_video) with waitSeconds 45: waiting, running with its percent, completed with the file, its size and checks (checksLeft: true: ask once more for those), or failed with the reason. batchId (from slates_export_cuts): an ad variant batch, its receipts and per-output states, after a desktop restart too; neither id lists the saved batches in the project. Never starts or retries a render and never spends credits. Requires export-background or ad-variant-export; update Slates on capability refusal.',
   billable: false,
   input: z.object({
     projectId: z.string().uuid(),
@@ -8947,10 +8950,15 @@ export const getExportBatch: Operation<{ projectId: string; batchId?: string; ex
     const desktop = ctx.desktop()
     if (input.exportId !== undefined) {
       await desktop.requireCapability('export-background', 'exports in the background')
-      const deadline = Date.now() + (input.waitSeconds ?? 0) * 1000
+      const asked = Date.now(), deadline = asked + (input.waitSeconds ?? 0) * 1000
       for (;;) {
         const run = await desktop.get<ExportRun>('/agent/timeline/export-cuts/status', { projectId: input.projectId, exportId: input.exportId })
         if (run.status === 'completed' && run.result) {
+          // The checks listen to the whole cut and draw its joins: with the wait nearly used up, they would outlast the call.
+          if (Date.now() - asked > CHECKS_FIT_MS) {
+            return ok({ exportId: run.exportId, status: run.status, outputPath: run.result.outputPath ?? run.outputPath, checksLeft: true },
+              `The export is finished: ${run.result.outputPath ?? run.outputPath}. Its checks and the pictures of its speech joins are still to come: ask once more with the same exportId, without waitSeconds, before you call it good.`)
+          }
           return exportedAnswer(desktop, { projectId: run.projectId, timelineId: run.timelineId }, run.result, run.outputPath, run.result.verification !== undefined)
         }
         const going = run.status === 'waiting' || run.status === 'running'

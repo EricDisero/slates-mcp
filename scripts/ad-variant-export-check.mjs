@@ -166,6 +166,19 @@ async function fastCheck() {
     const failed = { ...background, get: async () => ({ ...run, status: 'failed', error: 'The disk is full' }) }
     assert.match((await ask('slates_get_export_batch', { projectId, exportId, waitSeconds: 45 }, failed)).text, /The export failed: The disk is full/)
     assert.throws(() => byId.get('slates_get_export_batch').input.parse({ projectId, exportId, batchId: 'check-batch' }), /not both/)
+    // It ends late in the wait (review 11, Y-5): the answer is "finished", with no check begun, and the next call checks.
+    {
+      const done = { ...run, status: 'completed', percent: 100, result: { outputPath, durationSec: 396, fileSizeBytes: 1 } }, reads = [], clock = Date.now, wait = globalThis.setTimeout
+      let now = 0
+      const late = { ...background, hasCapability: async () => true, get: async path => { reads.push(path); return path !== '/agent/timeline/export-cuts/status' ? {} : now < 44_000 ? { ...run, status: 'running', percent: 90 } : done } }
+      Date.now = () => now; globalThis.setTimeout = (go, ms) => { now += ms; return wait(go, 0) }
+      try {
+        const answer = await ask('slates_get_export_batch', { projectId, exportId, waitSeconds: 45 }, late)
+        assert.match(answer.text, /^The export is finished: \/fixture\/long\.mp4\. Its checks[\s\S]*ask once more/); assert.equal(answer.data.checksLeft, true)
+        assert(reads.every(path => path === '/agent/timeline/export-cuts/status'), 'the checks begin with the wait nearly used up')
+        assert.match((await ask('slates_get_export_batch', { projectId, exportId }, late)).text, /^Exported 396s MP4/); assert(reads.at(-1) !== '/agent/timeline/export-cuts/status', 'the next call does not check')
+      } finally { Date.now = clock; globalThis.setTimeout = wait }
+    }
     // An app from before it answers when the file is done, as it always has.
     const old = { ...desktop, post: async (_path, body) => { assert.equal(body.background, undefined); return { outputPath, durationSec: 4 } }, get: async () => ({}) }
     assert.match((await ask('slates_export_video', { timelineId, outputPath }, old)).text, /Exported 4s MP4/)
