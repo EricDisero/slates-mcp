@@ -22,6 +22,7 @@ import { z } from 'zod/v3'
 import { SlatesCloudClient, SlatesCloudHttpError, type SlatesUserInfo, type CreditsBalance, type ModelRegistryResponse } from '../clients/cloud.js'
 import { NoSlatesAccountError, SlatesAccount } from '../clients/account.js'
 import { withApprovedAccount } from './approved-account.js'
+import { keepingTheSheet, SHEET_ADVISORY_PARAM, SHEET_EXPRESSION_PARAM, sheetAdvisory, sheetAdvisoryAnswer, sheetNotes, uncountedShots, type SheetAdvisory } from './film-craft.js'
 import { creditCost, listCredits, priceOf } from './price.js'
 import { DesktopTimeoutError, SlatesDesktopClient } from '../clients/desktop.js'
 import { DesktopUnreachableError } from '../auth.js'
@@ -4300,6 +4301,7 @@ export const generateCharacterIdentity: Operation<{
   characterId: string
   projectId: string
   baseAssetId: string
+  expression?: string
   userNotes?: string
   model?: 'nano-banana-3' | 'gpt-image-2-6-flare' | 'gpt-image-2-6-sunburst' | 'seedream-5-5'
   confirm?: boolean
@@ -4314,6 +4316,7 @@ export const generateCharacterIdentity: Operation<{
     characterId: z.string().uuid().describe('A character, or the id of any Library thing: both sheet tools run on any thing, and the result binds as its image.'),
     projectId: z.string().uuid(),
     baseAssetId: z.string().uuid().describe('The base portrait asset the identity is generated from. ' + ASSET_UUID_ONLY),
+    expression: z.string().max(200).optional().describe(SHEET_EXPRESSION_PARAM),
     userNotes: z.string().optional().describe('Extra instruction, e.g. "use the woman on the left".'),
     model: z
       .enum(['nano-banana-3', 'gpt-image-2-6-flare', 'gpt-image-2-6-sunburst', 'seedream-5-5'])
@@ -4322,7 +4325,7 @@ export const generateCharacterIdentity: Operation<{
     confirm: z.boolean().optional().describe(CONFIRM_PARAM),
     approvedCredits: approvedCreditsField,
   }),
-  async run(input, ctx) {
+  run: keepingTheSheet(async (input, ctx) => {
     // 🚨 THE ROSTER GATE, WHICH THIS OP NEVER HAD. Its `model` enum offers
     // seats an older desktop does not know, and the handler resolves an unknown
     // id by falling back to the Google/Banana path — so the op would quote one
@@ -4345,12 +4348,12 @@ export const generateCharacterIdentity: Operation<{
       characterId: input.characterId,
       projectId: input.projectId,
       baseAssetIds: [input.baseAssetId],
-      userNotes: input.userNotes,
+      userNotes: sheetNotes(input),
       model: sentModel,
     })
     const substitution = desktopSeat.note || seat.note
     return ok(made, `${substitution ? `${substitution} ` : ''}${JSON.stringify(made)}${LOOK_BEFORE_REPORT}`)
-  },
+  }),
 }
 
 export const generateEnvironmentPlate: Operation<{
@@ -5236,6 +5239,7 @@ export const generateImage: Operation<{
   videoReferenceAssetId?: string
   background?: boolean
   confirm?: boolean
+  confirmAdvisory?: boolean
   approvedCredits?: number
   requestId?: string
   folderId?: string | null
@@ -5274,6 +5278,7 @@ export const generateImage: Operation<{
     videoReferenceAssetId: z.string().min(1).optional().describe('Nano Banana 3 project video clip (up to 15 MB and 30s).'),
     background: z.boolean().optional().describe(BACKGROUND_DESCRIBE),
     confirm: z.boolean().optional().describe(CONFIRM_PARAM),
+    confirmAdvisory: z.boolean().optional().describe(SHEET_ADVISORY_PARAM),
     approvedCredits: z.number().int().positive().optional().describe('With confirm=true: the approvedCredits a reply named (its quote, or a quote_exceeded price), once the user has approved it. The desktop counts @mention pictures as paid inputs on seedream-5-5 and runs nothing above it.'),
     requestId: z.string().uuid().optional().describe('Headless only: the requestId a reply named. The same call sent with it again returns the image that request bought, never a second one.'),
     folderId: z.string().uuid().nullable().optional().describe(`${FOLDER_DESCRIBE} Needs projectId.`),
@@ -5305,6 +5310,8 @@ export const generateImage: Operation<{
     if (lengthError) throw new Error(lengthError)
     const dropped = droppedImageParams(imageModel, input)
     if (dropped) return ok(dropped)
+    const sheet = input.confirmAdvisory ? null : sheetAdvisory([{ name: 'This prompt', prompt: input.prompt }], 'generate it as written')
+    if (sheet) return ok(sheetAdvisoryAnswer(sheet))
     // A desktop before the folder rule ignores folderId and files at the root.
     if (input.folderId !== undefined) await ctx.desktop().requireCapability('media-folder', 'choosing the folder a result lands in')
     const multiReference = (input.referenceAssetIds?.length ?? 0) + (input.referenceImageUrls?.length ?? 0) > 1
@@ -14636,6 +14643,7 @@ export const createShot: Operation<
       sceneId?: string
       storyboardId?: string
       position?: number
+      confirmAdvisory?: boolean
     }
 > = {
   id: 'slates_create_shot',
@@ -14660,12 +14668,15 @@ export const createShot: Operation<
     sceneId: z.string().uuid().optional().describe('File it into this scene. Optional; ignored when frameId is given.'),
     storyboardId: z.string().uuid().optional().describe('File it into this board (its last scene, or a new one). Optional; ignored when frameId or sceneId is given.'),
     position: z.number().int().min(0).optional().describe('Slot in the scene it files into, 0 = first. Omit to file it last.'),
+    confirmAdvisory: z.boolean().optional().describe(SHEET_ADVISORY_PARAM),
     ...shotScriptSchema,
   }),
   async run(input, ctx) {
     if (!input.prompt && !input.fromAssetId) throw new Error('Pass a prompt, or fromAssetId to save a result\'s recorded recipe as the Shot.')
     const lengthError = promptLengthError(input.model, input.prompt)
     if (lengthError) throw new Error(lengthError)
+    const sheet = input.confirmAdvisory ? null : sheetAdvisory([{ name: 'This Shot', prompt: input.prompt }], 'save it as written')
+    if (sheet) return ok(sheetAdvisoryAnswer(sheet))
     const capErr = assertShotCapabilities(input.model, input.params, !!(input.firstFrameAssetId || input.lastFrameAssetId))
     if (capErr) return capErr
     const alignErr = checkSpokenTextAlignment(input)
@@ -14912,13 +14923,13 @@ function describeVarietyReport(v: VarietyReport | null | undefined): string {
         ` (over ${SPEECH_RATE.ceiling.wpm} wpm, the fastest read in the corpus).` +
         ` Split the line or merge the cut — slates_split_shot / slates_merge_shots.`
       : ''
-  return `${head}${variety}${words}${overLong}`
+  return `${head}${variety}${uncountedShots(v)}${words}${overLong}`
 }
 
 export const listShots: Operation<{ projectId: string; storyboardId?: string; frameId?: string }> = {
   id: 'slates_list_shots',
   description:
-    "Read the shot list — every Shot as a compact row in board order (scene, then position), with its place on the board (2C: scene number and slot letter, as the window shows it and the user says it), the piece's cut count, runtime, saved-recipe price and its variety distribution. Read this before firing a set: if one shot size is the plurality or three cuts in a row share a camera move, the batch is wrong before a credit is spent.",
+    "Read the shot list — every Shot as a compact row in board order (scene, then position), with its place on the board (2C: scene number and slot letter, as the window shows it and the user says it), the piece's cut count, runtime, saved-recipe price and its variety distribution. Read this before firing a set: when one shot size dominates, or three cuts in a row share a camera move, ask whether the film wants it, and fix it while it is still free.",
   input: z.object({
     projectId: z.string().uuid(),
     storyboardId: z.string().uuid().optional().describe('Only Shots attached to a frame in this board.'),
@@ -15629,7 +15640,7 @@ export const generateFromShots: Operation<{
       total_credits: number
       override_param: 'confirmAdvisory'
       message: string
-    } | null = null
+    } | SheetAdvisory | null = null
     if (!input.draft && !input.confirmAdvisory) {
       const videoShots = details.filter((s) => s.model && (VIDEO_MODELS as readonly string[]).includes(s.model))
       // The Shot route reports a reference's label, note and path but not its `model`, and only `model` tells an
@@ -15722,6 +15733,10 @@ export const generateFromShots: Operation<{
             `or inform the user and pass confirmAdvisory=true to proceed text-only.`,
         }
       }
+    }
+    // A preview draws the Shot's own words, so a hand-written sheet is advised there too.
+    if (!input.confirmAdvisory) {
+      shotsAdvisory ??= sheetAdvisory(details.map((s) => ({ name: s.code ?? s.name ?? s.id, prompt: s.rawPrompt })), 'run as saved', total)
     }
     // ONE approval for the set, on the STATED total; a stale fingerprint is a
     // changed recipe and never reaches generation. An order sent before is the exception: its own Shots have
