@@ -372,6 +372,11 @@ console.log('agent-surface-lockstep-check')
   }
   // What the server sends: the Essentials first, the every-request rules, and
   // the pointer that makes everything else reachable.
+  // An MCP client has the card in its instructions, so the method it fetches names the card instead of repeating it.
+  if (!sent.includes(shared.DIRECTOR_CARD)) fail(CHECK, 'the MCP instructions no longer carry the Director card, and the working method points to it there.')
+  if (mcp.includes(shared.DIRECTOR_CARD)) fail(CHECK, 'the full MCP working method repeats the Director card its instructions already carry.')
+  if (!mcp.includes('The Director card, how every job starts, is in your instructions')) fail(CHECK, 'the full MCP working method does not say where the Director card is.')
+  if (!desktop.includes(shared.DIRECTOR_CARD)) fail(CHECK, 'the desktop doctrine has no Director card.')
   for (const spine of ['## Essentials', '## Every request', 'REAL NUMBERS ONLY', 'MODEL KINDS', `topic: "${WORKING_METHOD_TOPIC}"`, 'Working without skill files']) {
     if (!sent.includes(spine)) fail(CHECK, `the MCP instructions are missing "${spine}".`)
   }

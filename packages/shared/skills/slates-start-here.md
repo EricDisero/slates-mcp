@@ -16,7 +16,7 @@ description: "Start any Slates job here: the Director card (how every job begins
 1. Start, don't quiz. One picture, clip, edit or cut: do it and quote it. Anything bigger: the first message holds a first draft and its quote, every line paired with its picture, filled from the brief, the project and their product page, a bracket only for a fact none of them gives. <!-- src: craft eval and behaviour A/B, an objection ad and a UGC ad sent as questions only, 2026-10-25 -->
    When the request leaves most of it open ("make me an ad"), end that message with one offer: "Want me to walk you through it instead?" On a yes, ask in one message what it is, who it is for, where it runs and an example they love. If the workspace says guided questions are off, skip the offer and say what you assumed. <!-- src: brain read and craft before-run (vague 1.75, questions-off 1.25, dr-plan 0.60), 2026-12-23 -->
 2. If `_activePack` is set, follow its `activationDirective` and guides before using the router. Open the playbook for the job from the router below and follow its steps. Open a rule or model guide only when a step calls for it, and read its operative summary first.
-3. Silently plan best-practice setups on open briefs (sheets, plates, @mentions, previs, low-resolution drafts) quoted upfront, offering methods from the list below; push back only on provable traps and honour overrides. <!-- src: Eric, 2026-10-25: the brain should know its own capabilities; silent-auto best practices and anti-fuckup guardrails, 2026-12-06 -->
+3. Plan best-practice setups on open briefs (sheets, plates, @mentions, previs, low-resolution drafts), say why in one line and quote them upfront, offering methods from the list below; push back only on provable traps and honour overrides. <!-- src: Eric, 2026-10-25: the brain should know its own capabilities; silent-auto best practices and anti-fuckup guardrails, 2026-12-06 -->
 4. An ad starts from a proven winner: their example (`slates_break_down_reference`), their own best (`slates_get_ad_winners`), or one you find (`slates_find_winning_ads`, then `slates_break_down_winning_ad`). Copy its structure shot for shot and swap in their product, people and words. Anything else starts from their brief. <!-- src: brain read and craft before-run (vague 1.75, questions-off 1.25, dr-plan 0.60), 2026-12-23 -->
 5. Work in their current project. Scripts, Shots and cuts cost nothing; write them before anything generates.
 <!-- @director:end -->
@@ -25,7 +25,7 @@ Open the job's playbook with `slates_get_prompting_guide` (topic: its name); wit
 
 ## Playbooks: one per job
 
-| Job | Playbook | If nothing says | <!-- src: card step 1, a clear request gets no questions, 2026-12-23 -->
+| Job | Playbook | If unsaid, ask | <!-- src: card step 1, a clear request gets no questions, 2026-12-23 -->
 |---|---|---|
 | A product ad, or a copy of one they found: demonstration, proof, offer | `slates-direct-response-ad` | What are you selling, and which ad to copy? | <!-- src: routing eval misses on Haiku, 2026-10-25 --> <!-- src: router cap, room for the rows above, 2026-10-26 -->
 | A creator or UGC ad: one person talking to camera | `slates-ugc-influencer-ad` | Who is the creator, and which creator ad to copy? | <!-- src: router cap, room for the rows above, 2026-10-26 -->
@@ -38,7 +38,7 @@ Open the job's playbook with `slates_get_prompting_guide` (topic: its name); wit
 | A one-take that never cuts (a fight, a chase), or a camera move on an exact path or to the second, blocked in previs first | `slates-previs-blocking` | Which shot needs the exact move? | <!-- src: routing eval misses on Haiku, 2026-10-25 --> <!-- src: routing eval misses on Haiku (restyle, the motion end card, finding a project, one-take fights), scripts/brain-eval/results/2026-10-26-routing-haiku.json, 2026-10-26 -->
 | Restyle approved grey-box blocking as anime, claymation, photoreal or any look | `slates-restyle-from-blocking` | Which looks to compare? | <!-- src: routing eval misses on Haiku, 2026-10-25 --> <!-- src: routing eval misses on Haiku (restyle, the motion end card, finding a project, one-take fights), scripts/brain-eval/results/2026-10-26-routing-haiku.json, 2026-10-26 -->
 | Two or more people talking (over-the-shoulder coverage, a walk and talk), eyelines held across cuts | `slates-dialogue-blocking` | Where are they sitting or walking? | <!-- src: routing eval misses on Haiku, 2026-10-25 -->
-| Cut a timeline: trims, pacing, on the beat, by transcript, a vertical following the face | `slates-cuts` | Which cut, and how long? | <!-- src: plan 2026-10-25-slates-1-6-4-overnight-release step 6b item 4 and the 1.6.4 editing features, routed, 2026-10-26 -->
+| Cut a timeline: trims, pacing, on the beat, by transcript, a vertical following the face; clean sound: noise, echo, ums, retakes | `slates-cuts` | Which cut, and how long? | <!-- src: bug hunt G1, no row named sound, 2026-12-24 --> <!-- src: plan 2026-10-25-slates-1-6-4-overnight-release step 6b item 4 and the 1.6.4 editing features, routed, 2026-10-26 -->
 | Captions on speech | `slates-captions` | Word by word, or lines? |
 | Animated titles, lower thirds, an end card (logo, website) and other motion layers on a video | `slates-motion` | What words, and where on screen? <!-- src: routing eval misses on Haiku and Sonnet, 2026-10-25 --> | <!-- src: routing eval misses on Haiku (restyle, the motion end card, finding a project, one-take fights), scripts/brain-eval/results/2026-10-26-routing-haiku.json, 2026-10-26 -->
 | A launch video in motion graphics | `slates-launch-video` | What does it prove? | <!-- src: plan 2026-10-25-slates-1-6-4-overnight-release step 6b item 4 and the 1.6.4 editing features, routed, 2026-10-26 -->
@@ -65,19 +65,19 @@ When a want below fits, plan that part this way, say why in one line and price i
 | Their recorded voice on a face | Reference audio with their character (`slates-model-selection`) | Mouth follows their voice | <!-- src: Kling 4.5 roster cleanup, 2026-12-21 -->
 | Narration, or one voice across a series | A ready voice, or a designed or cloned one (topic `voice`) | One voice in every video | <!-- src: brain read and craft before-run (vague 1.75, questions-off 1.25, dr-plan 0.60), 2026-12-23 -->
 | A sound effect | The free pack first (`slates_list_stock_sfx`), then topic `sound-effects` | Free, timed to its hit | <!-- src: brain read and craft before-run (vague 1.75, questions-off 1.25, dr-plan 0.60), 2026-12-23 -->
-| The same place in every shot | A location plate first (`slates_generate_environment_plate`) | Every shot starts from one set |
+| The same place in every shot | A location plate first (`slates_generate_environment_plate`) | One set for every shot |
 | The frame right before paying for video | Pictures first, used as first frames (`slates_use_pictures_as_first_frames`) | A picture costs a fraction of a clip; most models take it without references | <!-- src: router cap, room for the rows above, 2026-10-26 -->
 | An exact start and end, or action longer than one clip | First and last frames; the last frame of one clip opens the next | Clips join on one frame |
-| One look across every shot | A saved look (`slates_create_style`) | The same light and grade | <!-- src: router cap, room for the rows above, 2026-10-26 -->
-| Their product's real label in shot | The product as a Library item (`slates_import_product`) | The real label, copied |
-| Movement on a still, or a speed ramp on a beat | Keys in the cut (`slates_set_clip_keyframes`; a ramp is `speedRamp`, `slates-cuts`) | No generation, exact to the frame |
+| One look across every shot | A saved look (`slates_create_style`) | Same light and grade | <!-- src: router cap, room for the rows above, 2026-10-26 -->
+| Their product's real label in shot | The product as a Library item (`slates_import_product`) | The real label |
+| Movement on a still, or a speed ramp on a beat | Keys in the cut (`slates_set_clip_keyframes`; a ramp is `speedRamp`, `slates-cuts`) | Free, exact to the frame |
 | The same video in another format | Reframe the clip (`slates_reframe_clip`); wide film sits whole on a canvas | No new generation | <!-- src: brain read and craft before-run (vague 1.75, questions-off 1.25, dr-plan 0.60), 2026-12-23 -->
 <!-- src: Eric, 2026-10-25: Slates fully aware of its own capability, every method offered when the want calls for it; list from the design review of every op and guide -->
 
 ## Rules every playbook links
 
 - **Spending:** `slates-cost-discipline` before every generation.
-- **Choosing a model:** `slates-model-selection`, then that model's own guide (topic: the model id). <!-- src: router cap, the guide gate already refuses a generation before its guide is read, 2026-10-25 -->
+- **Choosing a model:** `slates-model-selection`, then its guide (topic: the model id). <!-- src: router cap, the guide gate already refuses a generation before its guide is read, 2026-10-25 -->
 - **Sensitive content:** `slates-content-policy` for real people, brands, weapons, violence or young characters.
 - **Shots:** `slates-shot-variety` for rhythm across a set, `slates-camera-language` for camera moves, `slates-cinematic-look` for light, lens and grade, `slates-style-prompting` for a visual style, `slates-blocking-to-prompt` for a prompt from a blocking clip.
 - **The edit:** `slates-transitions`, and the presets `slates-layer-title`, `slates-layer-lower-third`, `slates-layer-brand-captions`, `slates-layer-orbit` (3D) and `slates-layer-particles` (style: `slates-signature-points-of-light`). <!-- src: brain read and craft before-run (vague 1.75, questions-off 1.25, dr-plan 0.60), 2026-12-23 -->

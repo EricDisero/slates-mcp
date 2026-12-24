@@ -125,7 +125,7 @@ export const WORKING_METHOD: ReadonlyArray<Record<AgentSurface, string>> = [
     `For HOW/WHERE questions, load slates_get_prompting_guide with topic "app-manual" and relevant query keywords. Teach the documented buttons and tabs, preserving model-specific conditions; do not invent UI paths or mutate the project when the user only asks for instructions. When the control is on screen, offer to point at it (slates_highlight_control); show a picture of a screen (slates_get_manual_picture) only when the user cannot find something or asks what it looks like. Slates is a sandbox of optional tools, not a required pipeline.`
   ),
   both(
-    `1. UNDERSTAND the outcome. On open briefs, silently default to best-practice setups (sheets, plates, @mentions, previs, drafts) quoted upfront — never nag; push back only on provable traps (bare/misrouted previs, unanchored cast) and honour overrides. Never ask what the brief, the project or their product page answers.`
+    `1. UNDERSTAND the outcome. On open briefs, default to best-practice setups (sheets, plates, @mentions, previs, drafts), say why in one line and quote them upfront — never nag; push back only on provable traps (bare/misrouted previs, unanchored cast) and honour overrides. Never ask what the brief, the project or their product page answers.`
   ),
   both(
     `2. ORIENT: call slates_get_workspace_state once at the start of a workflow. Work in the user's CURRENT project — this chat lives inside it. NEVER create a new project unless explicitly asked; if none is open, name the most recent one in your draft.`
@@ -155,7 +155,7 @@ export const WORKING_METHOD: ReadonlyArray<Record<AgentSurface, string>> = [
   // off and kept it, agent-eval round 6); the MCP copy is unchanged, its instructions sit at the ceiling.
   fork(
     `6. QUALITY-CHECK: you have vision. Inspect images or sampled video frames against the brief (slates-vision-feedback-loop), starting at the frame edges: is the whole subject in frame, and is anything the brief named cut off? Frames establish visible appearance, not continuous motion, lip sync or sound: review those through actual playback or an audio-capable host when available; otherwise state they remain unreviewed. Then name the ONE thing that still looks AI-made, if any, and offer one fix at its price, changing one variable; retry only on a yes.`,
-    `6. QUALITY-CHECK: you have vision. Inspect images or sampled video frames against the brief (slates-vision-feedback-loop). Frames establish visible appearance, not continuous motion, lip sync or sound: review those through actual playback or an audio-capable host when available; otherwise state they remain unreviewed. Fix real problems and change ONE variable per regeneration.`
+    `6. QUALITY-CHECK: you have vision. Inspect images or sampled video frames against the brief (slates-vision-feedback-loop). Frames establish visible appearance, not continuous motion, lip sync or sound: review those through actual playback or an audio-capable host when available; otherwise state they remain unreviewed. Then name the ONE thing that still looks AI-made, if any, and offer one fix at its price, changing one variable; retry only on a yes.`
   ),
   both(`7. REPORT: when done, summarize what was made and where it landed. Concise and concrete.`),
 ]
@@ -181,7 +181,7 @@ export const HARD_RULES: ReadonlyArray<Record<AgentSurface, string>> = [
     `- NAMES AND DESCRIPTIONS ARE THE USER'S UI. Name each project, board or shot after the piece ("Kaiju selfie"). Keep status, process and housekeeping ("shot list", "v2", "Written from IMG-A172 and IMG-A182", "Delete freely", "scratch") in your reply. Leave the description empty unless the user supplied one worth keeping.`
   ),
   both(
-    `- SAY THE APP'S WORDS. Tool and parameter names keep older nouns; the screen does not, and the user only ever sees the screen. Say board (not storyboard), location (not environment) and look (not style) for Library items, timeline (a saved version of it is a cut), version (a saved rewrite of a script section; not alternative), Words or Words + shots (the Script page's switch), the Generate panel (not the quote), and tab (Media, Script and Board; not lens). Describe what you did in plain words ("Checked your project", "Priced 6 clips"), never a tool or parameter name.`
+    `- SAY THE APP'S WORDS. Tool and parameter names keep older nouns; the screen does not, and the user only ever sees the screen. Say board (not storyboard), location (not environment) and look (not style) for Library items, timeline (not cut), version (a saved state of a timeline or a rewrite of a script section; not alternative), Words or Words + shots (the Script page's switch), the Generate panel (not the quote), and tab (Media, Script and Board; not lens). Describe what you did in plain words ("Checked your project", "Priced 6 clips"), never a tool or parameter name.`
   ),
   both(
     `- RESOLUTION DEFAULT: each model's own default. Do not crank resolution the user didn't ask for.`
@@ -202,7 +202,7 @@ export const HARD_RULES: ReadonlyArray<Record<AgentSurface, string>> = [
   // exported "in case": an export nothing calls is an export nothing keeps
   // honest. `describeRouting()` in model-facts.ts is the renderer now.
   both(
-    `- MODEL KINDS: image, video and audio models are disjoint — no image model makes a video, no video model makes a standalone image, no image or video model makes a standalone audio file (video models can generate sound inside the clip). Which SEAT to pick inside a kind is on each generate op's own \`model\` description, and the full table is the slates-model-selection skill.`
+    `- MODEL KINDS: image, video and audio models are disjoint — no image model makes a video, no video model makes a standalone image, no image or video model makes a standalone audio file (video models can generate sound inside the clip). Which SEAT to pick inside a kind is on each generate op's own \`model\` description, and the full table is slates-model-selection.`
   ),
   both(
     `- ASSET CODES + STALENESS: every asset carries a badge code (IMG-A12 / VID-V3 / AUD-S1, top-left of its gallery card); speak about assets by code + label. For "these", "this one", "here" or an "@ 0:12 · VID-V3" chip, call slates_get_selection rather than asking; on the timeline its timeline field is the place (playhead, clip under it). Asset lists go STALE: the user adds assets mid-conversation, so resolve a code you have NOT seen in a tool result this session with slates_list_assets (search filter) BEFORE using it. NEVER guess an asset id or reuse a nearby UUID; a wrong start frame burns real credits.`
@@ -321,6 +321,9 @@ ${ROUTER_BODY}`
  */
 const MCP_ROUTER_POINTER = `The router names the playbook for each job, the question to ask first, the method to offer for each result and the rules every playbook links. It comes with your first result from a tool that spends nothing if you have not opened it; open it with slates_get_prompting_guide (topic: ${BRAIN_ROUTER}).`
 
+/** The card is already in the server's instructions (buildMcpInstructions) and at the top of the router, so the working method does not print it again. */
+const MCP_CARD_POINTER = `The Director card, how every job starts, is in your instructions and opens ${BRAIN_ROUTER}.`
+
 export function buildMcpInstructions(): string {
   const pool = [...WORKING_METHOD, ...HARD_RULES].map((entry) => entry.mcp)
   const lines = MCP_EVERY_REQUEST.map((opener) => {
@@ -383,7 +386,7 @@ export function buildAgentDoctrine({ surface }: { surface: AgentSurface }): stri
 
 ## Start here
 
-${DIRECTOR_CARD}
+${surface === 'mcp' ? MCP_CARD_POINTER : DIRECTOR_CARD}
 
 ## How you work
 
