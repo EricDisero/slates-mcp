@@ -66,7 +66,7 @@ const lane = (type, clips, more = {}) => ({ id: uuid(5000 + made++), type, muted
 const cut = (tracks, more = {}) => ({ id: uuid(9000 + made++), projectId, name: 'Main', frameRate: 24, width: 1080, height: 1920, tracks, ...more })
 
 const READS = new Set()
-function app(timelines, { loud, older, draws, room = -70, home } = {}) {
+function app(timelines, { loud, older, draws, room = -70, home, timing = 'aligned' } = {}) {
   const sent = [], drawn = [], heardSpans = [], heard = new Map()
   const desktop = {
     requireCapability: async () => {},
@@ -83,7 +83,7 @@ function app(timelines, { loud, older, draws, room = -70, home } = {}) {
       if (path === '/agent/timeline/variants') return { slots: timelines[0].slots ?? [] }
       if (path === '/agent/assets') return { assets: rows }
       if (path === '/agent/assets/get') return { asset: rows.find((r) => r.id === q.id) }
-      if (path === '/agent/assets/transcript') { const w = heard.get(q.assetId) ?? assetOf(q.assetId).words; return { assetId: q.assetId, transcript: w && { words: w, timing: 'aligned' } } }
+      if (path === '/agent/assets/transcript') { const w = heard.get(q.assetId) ?? assetOf(q.assetId).words; return { assetId: q.assetId, transcript: w && { words: w, timing } } }
       if (path === '/agent/timeline/beats') { const b = assetOf(q.assetId).beats; return b ? { beats: [{}], summary: { bpm: b.bpm, beats: b.beats }, lowConfidence: [{ beats: b.unsure }], edits: Array(b.edits ?? 0).fill({}) } : { beats: null } }
       return {}
     },
@@ -387,7 +387,7 @@ const joinsOf = (text) => (/Speech joins[^\n]*\n([\s\S]*?)(?=\n\n)/.exec(text)?.
   assert.ok(quiet.startSec >= 1.5719 + 0.12 && quiet.endSec <= 2.2029 - 0.12 && quiet.endSec > quiet.startSec, `a cut pause leaves too little air: ${JSON.stringify(quiet)}`)
   // A soft ending 20 dB under the voice runs 130 ms past where its word seems to stop: the cut waits for real silence.
   assert.ok((await kept({ loud: [[1.5719, 1.7, -40]] })).startSec >= 1.7 + 0.12, 'a quiet word ending is cut off')
-  const waits = (r, why, label) => { assert.equal(r.error, undefined, label); assert.equal(r.sent.length, 0, `${label}: it was cut`); assert.equal(r.data.requires_clarification, true, label); assert.match(r.text, /^Nothing was cut yet\. One pause waits for the person: the pause after “slates\.”, 1\.72 s to 2\.05 s in the file: [\s\S]*confirmPauses: true/, label); assert.match(r.text, why, label) }
+  const waits = (r, why, label) => { assert.equal(r.error, undefined, label); assert.equal(r.sent.length, 0, `${label}: it was cut`); assert.equal(r.data.requires_clarification, true, label); assert.match(r.text, /^Nothing was cut yet\. One pause waits for the person: the pause after “slates\.”, 1\.72 s to 2\.05 s in the file: [\s\S]*confirmPauses: \[\{"startSec":1\.72,"endSec":2\.05\}\]/, label); assert.match(r.text, why, label) }
   const HEARD = /something can be heard in it/
   waits(await pause([6], { loud: [[1.8, 2.0, -24]] }), HEARD, 'a word the transcript missed')
   assert.match((await pause([4])).error, /too short/, 'a pause with no room is cut')
@@ -409,17 +409,33 @@ const joinsOf = (text) => (/Speech joins[^\n]*\n([\s\S]*?)(?=\n\n)/.exec(text)?.
   const soft = { room: -40, loud: [[1.8, 2.0, -33]] }, mixed = await pause([6, 12], soft)
   passes(mixed, 'one doubtful pause of two'); assert.equal(mixed.sent.at(-1).body.ranges.length, 1); assert.ok(mixed.sent.at(-1).body.ranges[0].startSec > 3.6734, 'the clear pause is not the one cut')
   assert.match(mixed.text, /^Cut 1 stretch[\s\S]*One pause waits for the person: the pause after “slates\.”, 1\.72 s to 2\.05 s in the file/)
-  const yes = async (pauses, options) => { const r = await run('cut_by_transcript', { projectId, clipId: c.id, pauses, confirmPauses: true }, t, options); passes(r, 'the person said yes'); assert.doesNotMatch(r.text, /waits? for the person/); const { body } = r.sent.at(-1); assert.ok(!('confirmPauses' in body) && !('pauses' in body), 'the yes is sent to the app'); return body.ranges }
+  const SIX = { startSec: 1.72, endSec: 2.05 }, TWELVE = { startSec: 3.82, endSec: 4 }, say = (pauses, confirmPauses, options) => run('cut_by_transcript', { projectId, clipId: c.id, pauses, confirmPauses }, t, options)
+  const yes = async (pauses, options) => { const r = await say(pauses, [SIX, TWELVE], options); passes(r, 'the person said yes'); assert.doesNotMatch(r.text, /waits? for the person/); assert.match(r.text, /Cut on the person's yes, though in doubt: the pause after “slates\.”, 1\.72 s to 2\.05 s/); const { body } = r.sent.at(-1); assert.ok(!('confirmPauses' in body) && !('pauses' in body), 'the yes is sent to the app'); return body.ranges }
   const tooLoud = { room: -32 }
   waits(await pause([6], tooLoud), /the room is only 1[0-4] dB under the voice/, 'a room too loud to tell')
   for (const options of [soft, tooLoud]) for (const range of await yes([6, 12], options)) {
     assert.ok(!VO.some(([, from, to]) => range.startSec < to && range.endSec > from), `the yes cuts through a word: ${JSON.stringify(range)}`)
   }
   assert.equal((await yes([6, 12], soft)).length, 2)
-  assert.match((await run('cut_by_transcript', { projectId, clipId: c.id, pauses: [4], confirmPauses: true }, t)).error, /too short/, 'a yes cuts a pause with no room')
+  assert.match((await say([4], [SIX])).error, /too short/, 'a yes cuts a pause with no room')
+  // A yes is for the times it repeats (review 11, Y-8): nobody was asked about the others, whatever a first call sends.
+  assert.equal(op('cut_by_transcript').input.safeParse({ projectId, clipId: c.id, pauses: [6], confirmPauses: true }).success, false, 'a bare yes is taken')
+  waits(await say([6], [TWELVE], tooLoud), /dB under the voice/, 'a yes to another pause')
+  waits(await say([6], [{ startSec: 1.6, endSec: 2.2 }], tooLoud), /dB under the voice/, 'a yes with made-up times')
+  const half = await say([6, 12], [TWELVE], tooLoud)
+  passes(half, 'a yes to one of two'); assert.deepEqual(half.sent.at(-1).body.ranges.length, 1); assert.ok(half.sent.at(-1).body.ranges[0].startSec > 3.6734); assert.match(half.text, /though in doubt: the pause after “me”[\s\S]*One pause waits for the person: the pause after “slates\.”/); assert.deepEqual(half.data.waitingPauses.map(({ why, ...rest }) => rest), [{ index: 6, confirm: SIX, after: 'slates.', before: 'The' }]); assert.equal(half.data.roughTimes, false); assert.ok(half.data.waitingPauses[0].why)
+  assert.match((await run('cut_by_transcript', { projectId, clipId: c.id, words: [{ from: 0, to: 0 }], confirmPauses: [SIX] }, t)).error, /with the pauses it is about/)
+  // Rough word times (review 11, Y-9): said in the question, with 0.4 s left either side, and never cut where that leaves nothing.
+  const rough = { ...tooLoud, timing: 'recognizer' }, w = clip('hour', 0, 0, 60), film = [cut([lane('audio', [w])])]
+  const asked = await run('cut_by_transcript', { projectId, clipId: w.id, pauses: [1] }, film, rough)
+  assert.equal(asked.sent.length, 0); assert.deepEqual([asked.data.roughTimes, asked.data.waitingPauses[0].confirm], [true, { startSec: 6, endSec: 9.6 }]); assert.match(asked.text, /6 s to 9\.6 s/); assert.match(asked.text, /word times of this file are rough[\s\S]*0\.4 s is left either side[\s\S]*force: true/); assert.doesNotMatch((await pause([6], tooLoud)).text, /rough/)
+  const [wide] = (await run('cut_by_transcript', { projectId, clipId: w.id, pauses: [1], confirmPauses: [{ startSec: 6, endSec: 9.6 }] }, film, rough)).sent.at(-1).body.ranges
+  assert.ok(wide.startSec >= 5.6 + 0.399 && wide.endSec <= 10 - 0.399, `rough times leave too little: ${JSON.stringify(wide)}`)
+  assert.match((await pause([6], rough)).error, /too rough to cut it by: transcribe the file again/)
+  assert.ok((await kept({ timing: 'recognizer' })).startSec < 1.75, 'a clear pause is held up by rough times')
   // Two voices at once: a word that is still going, or that starts first, is not in the pause.
   ASSETS.two = { ...ASSETS.recorded, words: words([['Well', 0, 2], ['yes', 0.5, 0.9], ['no', 3, 3.4], ['but', 2.8, 3.6]]) }; ids.two = uuid(190); rows.push({ ...rows[1], id: ids.two, code: 'AUD-S90' })
-  const both = clip('two', 0, 0, 4), [between] = (await run('cut_by_transcript', { projectId, clipId: both.id, pauses: [1], confirmPauses: true }, [cut([lane('audio', [both])])], tooLoud)).sent.at(-1).body.ranges
+  const both = clip('two', 0, 0, 4), [between] = (await run('cut_by_transcript', { projectId, clipId: both.id, pauses: [1], confirmPauses: [{ startSec: 2.15, endSec: 2.65 }] }, [cut([lane('audio', [both])])], tooLoud)).sent.at(-1).body.ranges
   assert.ok(between.startSec >= 2.12 && between.endSec <= 2.68, `a pause between two voices goes through one: ${JSON.stringify(between)}`)
   assert.equal(roomUnder([...Array(80).fill(-20), ...Array(19).fill(-90), -72], [...Array(80).fill(true), ...Array(20).fill(false)]).silent.at(-1), true, 'the hiss of a clean voice counts as speech')
   // Fifty pauses of an hour: the sound around each, never the hour, and each stretch read once.

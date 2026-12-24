@@ -331,12 +331,17 @@ export function roomUnder(levels: readonly number[], spoken: readonly boolean[])
 const WINDOW_SEC = 24, STEP_SEC = 12, FINE = 50
 
 type Stretch = { startSec: number; endSec: number }
-type Pause = { cut: Stretch; doubt?: string } | { nothing: string }
+/** A pause for the person to settle, as `data.waitingPauses` hands it on: `confirm` is what they are asked about, what their yes repeats and what is then cut, in the file's seconds, to the hundredth. */
+export interface Doubt { index: number; confirm: Stretch; after: string; before: string; why: string }
+type Pause = { cut: Stretch } | { doubt: Doubt } | { nothing: string }
+const hundredth = (n: number): number => Math.round(n * 100) / 100
+/** What stays either side when only word times say where to cut and they are a recognizer's own, up to a quarter second off. */
+const ROUGH_AIR_SEC = 0.4
 
 /** What the pauses of one file may lose. Pauses near each other share one reading of the sound. */
 export class Pauses {
   private readonly read = new Map<string, Promise<{ from: number; rate: number; levels: number[] }>>()
-  constructor(private readonly desktop: Desktop, private readonly projectId: string, private readonly assetId: string, private readonly words: readonly Word[]) {}
+  constructor(private readonly desktop: Desktop, private readonly projectId: string, private readonly assetId: string, private readonly words: readonly Word[], private readonly rough = false) {}
 
   private levels(from: number, to: number): Promise<{ from: number; rate: number; levels: number[] }> {
     const last = this.words.at(-1)?.end ?? to
@@ -356,7 +361,7 @@ export class Pauses {
    * What may be cut from the pause after a word: the middle of its longest stretch that is quiet all through, with
    * `CUT_AIR_SEC` of that quiet left either side. Word times alone are not proof: a recognizer misses words, and a soft
    * ending outlasts its word (Eric's tutorial, 2026-12-24). A `doubt` is for the person to settle: their yes cuts
-   * between the two words, and nothing else is known to be said there.
+   * between the two words, by their times alone, so rough times leave more either side.
    */
   private async pause(after: number): Promise<Pause> {
     const a = this.words[after], b = this.words[after + 1]
@@ -365,11 +370,12 @@ export class Pauses {
     // Two voices can overlap: no word that starts earlier may still be going, and none after may have begun.
     const from = this.words.slice(0, after + 1).reduce((t, w) => Math.max(t, w.end), 0), to = this.words.slice(after + 1).reduce((t, w) => Math.min(t, w.start), b.start)
     if (to - from <= 2 * CUT_AIR_SEC) return { nothing: `${name} is too short to lose anything and keep ${CUT_AIR_SEC * 1000} ms either side` }
-    const between = { startSec: from + CUT_AIR_SEC, endSec: to - CUT_AIR_SEC }
-    if (!(await this.desktop.hasCapability('editor-superpowers'))) return { cut: between }
+    const air = this.rough ? ROUGH_AIR_SEC : CUT_AIR_SEC, between = { startSec: from + air, endSec: to - air }
+    const tooRough = (why: string): Pause => ({ nothing: `${name}: ${why}, and its word times are too rough to cut it by: transcribe the file again first (slates_transcribe_asset with force: true, free)` })
+    if (!(await this.desktop.hasCapability('editor-superpowers'))) return between.endSec > between.startSec ? { cut: between } : tooRough('Slates cannot listen to it')
     const read = await this.levels(from, to), at = (i: number): number => read.from + (i + 0.5) / read.rate
     const { voice, room, silent } = roomUnder(read.levels, read.levels.map((_, i) => this.words.some((w) => at(i) >= w.start && at(i) < w.end)))
-    const doubt = (why: string): Pause => ({ cut: between, doubt: `${name}, ${sec(between.startSec)} to ${sec(between.endSec)} in the file: ${why}` })
+    const doubt = (why: string): Pause => (between.endSec > between.startSec ? { doubt: { index: after, confirm: { startSec: hundredth(between.startSec), endSec: hundredth(between.endSec) }, after: a.text, before: b.text, why } } : tooRough(why))
     if (!silent) return doubt(`the room is only ${Math.round(voice - room)} dB under the voice, too near to tell a soft word from silence`)
     let best = { at: 0, length: 0 }, run = 0
     silent.forEach((quiet, i) => { run = quiet && at(i) > from && at(i) < to ? run + 1 : 0; if (run > best.length) best = { at: i + 1 - run, length: run } })
@@ -378,18 +384,29 @@ export class Pauses {
     return { cut: { startSec: start + CUT_AIR_SEC, endSec: end - CUT_AIR_SEC } }
   }
 
-  /** Every pause asked for, a few readings at a time: what to cut, what waits for the person's yes (`agreed`), and what has nothing to lose. */
-  async sort(after: readonly number[], agreed: boolean): Promise<{ cut: Stretch[]; doubts: string[]; nothing: string[] }> {
+  /**
+   * Every pause asked for, a few readings at a time: what to cut, which doubtful ones the person agreed to, which wait for
+   * them, and what has nothing to lose. A yes covers the stretches it repeats and no others.
+   */
+  async sort(after: readonly number[], yes: readonly Stretch[]): Promise<{ cut: Stretch[]; agreed: Doubt[]; doubts: Doubt[]; nothing: string[] }> {
     const out: Pause[] = []
     for (let i = 0; i < after.length; i += 4) out.push(...(await Promise.all(after.slice(i, i + 4).map((n) => this.pause(n)))))
+    const all = out.flatMap((p) => ('doubt' in p ? [p.doubt] : [])), near = (a: number, b: number): boolean => Math.abs(a - b) < 0.005
+    const isAgreed = (d: Doubt): boolean => yes.some((y) => near(y.startSec, d.confirm.startSec) && near(y.endSec, d.confirm.endSec)), agreed = all.filter(isAgreed)
     return {
-      cut: out.flatMap((p) => ('cut' in p && (agreed || !p.doubt) ? [p.cut] : [])),
-      doubts: agreed ? [] : out.flatMap((p) => ('cut' in p && p.doubt ? [p.doubt] : [])),
-      nothing: out.flatMap((p) => ('nothing' in p ? [p.nothing] : [])),
+      cut: [...out.flatMap((p) => ('cut' in p ? [p.cut] : [])), ...agreed.map((d) => d.confirm)],
+      agreed, doubts: all.filter((d) => !isAgreed(d)), nothing: out.flatMap((p) => ('nothing' in p ? [p.nothing] : [])),
     }
   }
 }
 
+const doubtful = (d: Doubt): string => `the pause after “${d.after}”, ${sec(d.confirm.startSec)} to ${sec(d.confirm.endSec)} in the file: ${d.why}`
+/** The doubtful pauses the person's yes took out. */
+export const agreedPauses = (agreed: readonly Doubt[]): string => `Cut on the person's yes, though in doubt: ${agreed.map(doubtful).join('; ')}.`
 /** What to do about the pauses left for the person. */
-export const doubtfulPauses = (doubts: readonly string[]): string =>
-  `${doubts.length === 1 ? 'One pause waits' : `${doubts.length} pauses wait`} for the person: ${doubts.join('; ')}. Tell them these times and ask whether to cut ${doubts.length === 1 ? 'it' : 'them'}. When they say yes, send ${doubts.length === 1 ? 'that pause' : 'those pauses'} again with confirmPauses: true.`
+export function doubtfulPauses(doubts: readonly Doubt[], rough: boolean): string {
+  const one = doubts.length === 1
+  return `${one ? 'One pause waits' : `${doubts.length} pauses wait`} for the person: ${doubts.map(doubtful).join('; ')}. ` +
+    (rough ? `The word times of this file are rough, up to about a quarter second off, so tell them a word beside ${one ? 'it' : 'one'} could lose its edge; ${ROUGH_AIR_SEC} s is left either side, and transcribing again gives exact times (slates_transcribe_asset with force: true, free). ` : '') +
+    `Tell them these times and ask whether to cut ${one ? 'it' : 'them'}. When they say yes, send ${one ? 'that pause' : 'those pauses'} again with confirmPauses: ${JSON.stringify(doubts.map((d) => d.confirm))}, leaving out any they did not agree to.`
+}

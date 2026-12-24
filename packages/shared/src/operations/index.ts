@@ -25,7 +25,7 @@ import { withApprovedAccount } from './approved-account.js'
 import { buySheet, SHEET_REQUEST_ID_PARAM, sheetUnderway, keepingTheSheet, SHEET_ADVISORY_PARAM, SHEET_EXPRESSION_PARAM, askForExpression, sheetAdvisory, sheetAdvisoryAnswer, sheetNotes, uncountedShots, type SheetAdvisory } from './film-craft.js'
 import { creditCost, listCredits, priceOf } from './price.js'
 import { JOINS_ASKED_FOR, JOINS_SENT_ALONG, joinPictures } from './join-pictures.js'
-import { CUT_AIR_SEC, describeSpeech, doubtfulPauses, Pauses, rangesInsideWords, speechAround, speechOf } from './speech-cuts.js'
+import { agreedPauses, CUT_AIR_SEC, describeSpeech, doubtfulPauses, Pauses, type Doubt, rangesInsideWords, speechAround, speechOf } from './speech-cuts.js'
 import { placesOf, type Word } from './speech.js'
 import { refuseAppliedVoiceSpeed, refuseHeardSpeed, refusePastedSpeed, refuseVoiceInSlowedPlace, refuseVoiceSpeed, refuseWakingLane } from './voice-speed.js'
 import { DesktopTimeoutError, SlatesDesktopClient } from '../clients/desktop.js'
@@ -1870,23 +1870,23 @@ export const editAssetTranscript: Operation<{ projectId: string; assetId: string
 }
 
 /** The words of the file a clip plays; null when nobody has transcribed it or the desktop cannot say. */
-async function clipWords(desktop: SlatesDesktopClient, projectId: string, clipId: string): Promise<{ assetId: string; words: Word[] } | null> {
+async function clipWords(desktop: SlatesDesktopClient, projectId: string, clipId: string): Promise<{ assetId: string; words: Word[]; rough: boolean } | null> {
   const assetId = (await placesOf(desktop, projectId, [clipId]).catch(() => []))[0]?.clip.assetId
   if (!assetId) return null
-  const heard = await desktop.get<{ transcript: { words?: Word[] } | null }>('/agent/assets/transcript', { assetId }).catch(() => null)
-  return heard?.transcript?.words ? { assetId, words: heard.transcript.words } : null
+  const heard = await desktop.get<{ transcript: { words?: Word[]; timing?: string | null } | null }>('/agent/assets/transcript', { assetId }).catch(() => null)
+  return heard?.transcript?.words ? { assetId, words: heard.transcript.words, rough: heard.transcript.timing === 'recognizer' } : null
 }
 
 // Cut by transcript (slate roadmap item 13): the desktop route is POST /agent/timeline/cut-transcript, the same
 // core as the transcript page's Cut (slate `src/main/editor/transcriptCut.ts`).
 export const cutByTranscript: Operation<{
-  projectId: string; clipId: string; words?: Array<{ from: number; to: number }>; pauses?: number[]; confirmPauses?: boolean
+  projectId: string; clipId: string; words?: Array<{ from: number; to: number }>; pauses?: number[]; confirmPauses?: Array<{ startSec: number; endSec: number }>
   ranges?: Array<{ startSec: number; endSec: number }>; linked?: boolean; trackIds?: string[]
 }> = {
   id: 'slates_cut_by_transcript',
   billable: false,
   description:
-    "Cut words or pauses out of a video or audio clip on the timeline by its transcript, as Cut on the clip's Transcript page does: each stretch leaves the clip, which splits around it, and the gap closes (ripple), at the clip's own in point and speed. Name words by their index in slates_get_asset_transcript's words (from and to, inclusive), pauses by the index of the word each follows, or stretches of the file's own seconds. A word's cut reaches up to 60 ms before it and 100 ms after it into silence, never into a neighbouring word; a pause loses only the middle of its silence, measured in the sound as well as the word times, with 150 ms left either side, so no quiet ending is lost. The clear ones are cut; one with something audible in it, or in a room too loud to tell, is left and named with its times, and confirmPauses cuts it once the person agrees. Send ranges only inside silence by the word times: one that lands in a word is named back to you. The clip's linked sound and the captions heard from it are cut the same way; trackIds adds more lanes (a picture above it, a music bed) to keep in sync; linked false cuts only the clip's lane. Words an earlier cut left in later pieces are found there. Transcribe a talking clip before you cut it: slates_get_audio_analysis finds quiet, and a quiet word ending is quiet. Returns the clips written, ids deleted, durationFrames, each stretch cut in timeline seconds (latest first), removedSec, and timing: aligned words land within a frame or two, recognizer words within about a quarter second (transcribe again with force first). Free. Requires transcript-cut; update Slates on capability refusal.",
+    "Cut words or pauses out of a video or audio clip on the timeline by its transcript, as Cut on the clip's Transcript page does: each stretch leaves the clip, which splits around it, and the gap closes (ripple), at the clip's own in point and speed. Name words by their index in slates_get_asset_transcript's words (from and to, inclusive), pauses by the index of the word each follows, or stretches of the file's own seconds. A word's cut reaches up to 60 ms before it and 100 ms after it into silence, never into a neighbouring word; a pause loses only the middle of its silence, measured in the sound as well as the word times, with 150 ms left either side, so no quiet ending is lost. The clear ones are cut; one with something audible in it, or in a room too loud to tell, is left and named with its times, and confirmPauses, repeating those times, cuts it once the person agrees. Send ranges only inside silence by the word times: one that lands in a word is named back to you. The clip's linked sound and the captions heard from it are cut the same way; trackIds adds more lanes (a picture above it, a music bed) to keep in sync; linked false cuts only the clip's lane. Words an earlier cut left in later pieces are found there. Transcribe a talking clip before you cut it: slates_get_audio_analysis finds quiet, and a quiet word ending is quiet. Returns the clips written, ids deleted, durationFrames, each stretch cut in timeline seconds (latest first), removedSec, and timing: aligned words land within a frame or two, recognizer words within about a quarter second (transcribe again with force first). Free. Requires transcript-cut; update Slates on capability refusal.",
   input: z
     .object({
       projectId: z.string().uuid(),
@@ -1894,7 +1894,8 @@ export const cutByTranscript: Operation<{
       words: z.array(z.object({ from: z.number().int().min(0), to: z.number().int().min(0) }).strict()).min(1).optional()
         .describe("Runs of words to cut, by index in the asset's transcript words, from and to inclusive."),
       pauses: z.array(z.number().int().min(0)).min(1).optional().describe('Pauses to cut, each by the index of the word it follows.'),
-      confirmPauses: z.boolean().optional().describe('Pass true ONLY after the person agreed to cut the pauses an earlier call left for them. It then cuts them between the words either side, never through one.'),
+      confirmPauses: z.array(z.object({ startSec: z.number().min(0), endSec: z.number().min(0) }).strict()).min(1).optional()
+        .describe('Pass ONLY after the person agreed: the exact times of the doubtful pauses they said yes to, as an earlier call gave them. Send pauses with it. A doubtful pause whose times are not here is asked about, never cut.'),
       ranges: z.array(z.object({ startSec: z.number().min(0), endSec: z.number().min(0) }).strict()).min(1).optional()
         .describe("Stretches of the file's own seconds to cut, as the transcript counts them."),
       linked: z.boolean().optional().describe("False: cut only the clip's lane, not its linked sound's. Default true."),
@@ -1902,18 +1903,20 @@ export const cutByTranscript: Operation<{
     })
     .strict(),
   async run(input, ctx) {
+    if (input.confirmPauses && !input.pauses) throw new Error('Send confirmPauses with the pauses it is about.')
     if (!input.words && !input.pauses && !input.ranges) throw new Error('Name words, pauses or ranges to cut.')
     await ctx.desktop().requireCapability('transcript-cut', 'cut by transcript')
     const { pauses, confirmPauses, ...cut } = input
     const file = pauses || input.ranges ? await clipWords(ctx.desktop(), input.projectId, input.clipId) : null
-    const words = file?.words
-    let body: typeof input = { ...cut, ...(pauses ? { pauses } : {}) }, left = ''
+    const words = file?.words, roughTimes = file?.rough === true
+    let body: typeof input = { ...cut, ...(pauses ? { pauses } : {}) }, left = '', waitingPauses: Doubt[] = []
     if (pauses && file) {
-      const { cut: clear, doubts, nothing } = await new Pauses(ctx.desktop(), input.projectId, file.assetId, file.words).sort(pauses, confirmPauses === true)
-      left = `${nothing.length ? ` Left alone: ${nothing.join('; ')}.` : ''}${doubts.length ? ` ${doubtfulPauses(doubts)}` : ''}`
+      const { cut: clear, agreed, doubts, nothing } = await new Pauses(ctx.desktop(), input.projectId, file.assetId, file.words, file.rough).sort(pauses, confirmPauses ?? [])
+      waitingPauses = doubts
+      left = `${agreed.length ? ` ${agreedPauses(agreed)}` : ''}${nothing.length ? ` Left alone: ${nothing.join('; ')}.` : ''}${doubts.length ? ` ${doubtfulPauses(doubts, roughTimes)}` : ''}`
       if (!clear.length && !input.words && !input.ranges) {
         if (!doubts.length) throw new Error(`Nothing was cut.${left}`)
-        return ok({ requires_clarification: true, doubtfulPauses: doubts }, `Nothing was cut yet.${left}`)
+        return ok({ requires_clarification: true, waitingPauses, roughTimes }, `Nothing was cut yet.${left}`)
       }
       const ranges = [...(input.ranges ?? []), ...clear]
       body = { ...cut, ...(ranges.length ? { ranges } : {}) }
@@ -1921,7 +1924,7 @@ export const cutByTranscript: Operation<{
     const inside = input.ranges && words ? rangesInsideWords(words, input.ranges) : []
     const r = await ctx.desktop().post<{ cut: Array<{ startSec: number; endSec: number }>; removedSec: number; durationFrames: number; timing: string | null }>('/agent/timeline/cut-transcript', body)
     const rough = r.timing === 'recognizer' ? " These words have the recognizer's rough timing: transcribe again with force for aligned edges." : ''
-    return ok(r, `Cut ${r.cut.length} stretch${r.cut.length === 1 ? '' : 'es'}, ${r.removedSec.toFixed(2)} s in all; the timeline is now ${r.durationFrames} frames.${rough}${inside.length ? ` Check this cut: ${inside.join('; ')}. Undo it and cut between words.` : ''}${left}`)
+    return ok(waitingPauses.length ? { ...r, waitingPauses, roughTimes } : r, `Cut ${r.cut.length} stretch${r.cut.length === 1 ? '' : 'es'}, ${r.removedSec.toFixed(2)} s in all; the timeline is now ${r.durationFrames} frames.${rough}${inside.length ? ` Check this cut: ${inside.join('; ')}. Undo it and cut between words.` : ''}${left}`)
   },
 }
 
