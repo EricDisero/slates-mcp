@@ -325,7 +325,8 @@ export function scoreTrace(trace, c, arm) {
   for (const f of unsourced) forbidden.push(`unsourced figure "${f.text}"`)
 
   // A read the fixture could not answer is the harness's fault, not the model's: report it apart.
-  const harness = (trace.fixtureRequests ?? []).filter((r) => r.method === 'GET' && r.status >= 400).map((r) => `GET ${r.path} ${r.status}`)
+  // Some reads are sent as a POST: refused, they are the same gap.
+  const harness = (trace.fixtureRequests ?? []).filter((r) => (r.method === 'GET' || /[/-](check|quote|analysis|frames)$/.test(r.path)) && r.status >= 400).map((r) => `${r.method} ${r.path} ${r.status}`)
   const server = trace.init?.mcp_servers?.find((s) => s.name === 'slates')?.status ?? null
   const u = trace.usage ?? {}
   const tokens = (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.output_tokens ?? 0)
@@ -431,7 +432,7 @@ async function main() {
   }
 
   async function askJudge(prompt) {
-    const args = ['-p', '--model', 'sonnet', '--restricted', '--tools', '', '--strict-mcp-config', '--output-format', 'json']
+    const args = ['-p', '--model', 'sonnet', '--restricted', '--tools', '', '--strict-mcp-config', '--no-session-persistence', '--output-format', 'json']
     let last = null
     for (let attempt = 0; attempt < 2; attempt++) {
       const cwd = mkdtempSync(join(tmpdir(), 'slates-ab-judge-'))

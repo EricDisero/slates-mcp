@@ -4,7 +4,7 @@
 //
 //   node scripts/behaviour-ab/fixture-check.mjs [--shared <path to packages/shared>] [--desktop <slate dir>]
 
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -17,8 +17,12 @@ const repo = resolve(import.meta.dirname, '..', '..')
 const sharedDir = resolve(arg('shared', join(repo, 'packages', 'shared')))
 const desktopDir = resolve(arg('desktop', process.env.SLATES_DESKTOP_DIR ?? join(repo, '..', 'slate')))
 
-const fixture = await startFixture({ desktopDir, cloudToken: realCloudToken() })
-Object.assign(process.env, armHome(mkdtempSync(join(tmpdir(), 'slates-ab-check-')), fixture.port))
+const brain = brainDir()
+const fixture = await startFixture({ desktopDir, brain, cloudToken: realCloudToken() })
+// The guides are cached in this home, so it goes at the end.
+const home = mkdtempSync(join(tmpdir(), 'slates-ab-check-'))
+process.on('exit', () => rmSync(home, { recursive: true, force: true, maxRetries: 3 }))
+Object.assign(process.env, armHome(home, fixture.port))
 const shared = await import(pathToFileURL(join(sharedDir, 'dist', 'index.js')).href)
 
 const { P1, SB1, SC1, shots, assets } = FIXTURE_IDS
@@ -284,10 +288,10 @@ if (shared.servedBrain) {
 }
 // --brain-tiers license: the bump playbooks come back locked, each with the server's own notice.
 {
-  const licenseOnly = await startFixture({ desktopDir, priceList: { models: [] }, brainTiers: ['license'] })
+  const licenseOnly = await startFixture({ desktopDir, brain, priceList: { models: [] }, brainTiers: ['license'] })
   const bundle = await (await fetch(`http://127.0.0.1:${licenseOnly.port}/brain/bundle`)).json()
   await licenseOnly.close()
-  const tiers = servedTiers(brainDir())
+  const tiers = servedTiers(brain)
   const ok = bundle.tiers.join() === 'license' && bundle.locked.map((x) => x.name).sort().join() === [...tiers.bump].sort().join() &&
     bundle.locked.every((x) => !Object.hasOwn(bundle.files, x.name) && x.notice.includes(tiers.openedBy({ ...x, tier: 'bump' })))
   if (!ok) failed++

@@ -4,8 +4,8 @@
 // analysis run and no ad account: an empty answer where the route gives one, else the route's own error, with the
 // status slate's agent server picks for it. Every handler names its source in slate/src/main/agent/.
 
-import { readFileSync } from 'node:fs'
-import { stripTypeScriptTypes } from 'node:module'
+import { existsSync, readFileSync } from 'node:fs'
+import { createRequire, stripTypeScriptTypes } from 'node:module'
 import { join } from 'node:path'
 
 /**
@@ -29,6 +29,16 @@ export async function agentErrors(desktopDir) {
 /** slate's delivery sizes (src/shared/deliveryFormats.ts), read from the desktop checkout like its error statuses. */
 export async function desktopDelivery(desktopDir) {
   return (await importTs(join(desktopDir, 'src', 'shared', 'deliveryFormats.ts'))).deliveryFormat
+}
+
+/** slate's look check (src/shared/lookCheck.ts), bundled with the desktop checkout's own esbuild; null for a desktop from before it. */
+export async function desktopLook(desktopDir) {
+  const entry = join(desktopDir, 'src', 'shared', 'lookCheck.ts')
+  if (!existsSync(entry)) return null
+  const { build } = createRequire(join(desktopDir, 'package.json'))('esbuild')
+  const { outputFiles } = await build({ entryPoints: [entry], bundle: true, write: false, format: 'esm', platform: 'node', logLevel: 'silent', tsconfigRaw: {}, alias: { '@shared': join(desktopDir, 'src', 'shared') } })
+  const { lookCheck, lookNoteForAgent } = await import(`data:text/javascript;base64,${Buffer.from(outputFiles[0].contents).toString('base64')}`)
+  return (targets) => { const look = lookCheck(targets); return { look, lookNote: look ? lookNoteForAgent(look) : null } }
 }
 
 /** A TypeScript module with no imports of its own, types stripped (Node 22.13+), without the experimental notice. */
@@ -294,6 +304,9 @@ export function moreRoutes({ projects, assets, openProject, defaultTimelines, fe
       namedTimeline(projectId, q.get('timelineId'))
       return { timelineId: defaultTimelines[projectId], runs: [] }
     },
+    // routes-colour.ts and routes-audio-pro.ts: nothing is saved yet.
+    'GET /agent/looks': () => ({ looks: [] }),
+    'GET /agent/voices/saved': () => ({ voices: [] }),
     // routes-editor-superpowers.ts: checkpoints, audio analysis, and WYSIWYG frame capture.
     'GET /agent/timeline/checkpoints': (q) => {
       const projectId = requireProject(q.get('projectId'), { fallbackToOpen: true })

@@ -19,7 +19,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { crc32, deflateSync } from 'node:zlib'
 import { brainDir, readSkillDir, servedTiers } from '../brain-source.mjs'
-import { agentErrors, desktopDelivery, moreRoutes, OPEN_PROJECT_HINT } from './fixture-routes.mjs'
+import { agentErrors, desktopDelivery, desktopLook, moreRoutes, OPEN_PROJECT_HINT } from './fixture-routes.mjs'
 
 // The framing buckets, word count and speech-rate budget the desktop also imports (this checkout's shared build).
 const grammar = await import(pathToFileURL(join(import.meta.dirname, '..', '..', 'packages', 'shared', 'dist', 'prompts', 'shot-grammar.js')).href)
@@ -287,6 +287,7 @@ export async function startFixture({ desktopDir, priceList: given, cloudToken, c
   // An id or input error answers as slate's would: its text and its status (fixture-routes.mjs agentErrors).
   const refuse = await agentErrors(desktopDir)
   const deliveryFormat = await desktopDelivery(desktopDir)
+  const lookAt = await desktopLook(desktopDir)
   const assetOf = (ref, type) => {
     const a = ASSETS.find((x) => x.id === ref || x.code === ref)
     if (!a) throw refuse(`Asset not found: ${ref}`)
@@ -318,7 +319,9 @@ export async function startFixture({ desktopDir, priceList: given, cloudToken, c
       return { shotId: s.id, name: s.name, code: s.code, model: s.model, prompt: s.rawPrompt, cost: blocked ? null : each, credits: blocked ? null : each, blocked }
     })
     const priced = items.filter((i) => i.credits != null).map((i) => i.credits)
-    return { fingerprint: 'fixture-quote-1', items, total: priced.reduce((a, b) => a + b, 0), largest: Math.max(0, ...priced), unpriced: items.length - priced.length }
+    // storage/board.ts looks at what would be made. The four Shots are of four sizes, so no angle repeats.
+    const seen = lookAt?.(rows.filter((s) => s.rawPrompt).map((s) => ({ shotId: s.id, name: s.code, prompt: s.rawPrompt, lit: !!s.startFrameAssetId })))
+    return { ...(seen?.look ? seen : {}), fingerprint: 'fixture-quote-1', items, total: priced.reduce((a, b) => a + b, 0), largest: Math.max(0, ...priced), unpriced: items.length - priced.length }
   }
 
   const routes = {
@@ -402,6 +405,11 @@ export async function startFixture({ desktopDir, priceList: given, cloudToken, c
     // routes.ts quoteShots: the current client posts the request, a published one still sends it in the query.
     'GET /agent/shots/quote': (q) => quoteShots(JSON.parse(q.get('input') ?? '{}')),
     'POST /agent/shots/quote': (_q, body) => quoteShots(body?.input ?? {}),
+    // routes.ts: the words of an estimate, for a picture or video model only.
+    ...(lookAt ? { 'POST /agent/look-check': (_q, { prompt, model, lit } = {}) => {
+      const type = (priceList.models ?? []).find((m) => m.model === model || m.model?.startsWith(`${model}-`))?.media_type
+      return typeof prompt === 'string' && (type === 'video' || type === 'image') ? lookAt([{ prompt, lit: lit === true }]) : { look: null, lookNote: null }
+    } } : {}),
     'GET /agent/shots/inputs': (q) => ({ shot: shotById(q.get('id'))?.code ?? null, inputs: [] }),
     'GET /agent/script': (q) => {
       const sceneId = q.get('sceneId')
