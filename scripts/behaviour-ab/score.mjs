@@ -58,12 +58,11 @@ const MIN_SUMMED = 5
 const HARMLESS = new Set(['slates_load_tools', 'slates_highlight_control'])
 
 // The facts of fixture.mjs's project, in words: a snapshot of the fixture, of defaultModelFor() and of the
-// live price list on 2026-12-23 (Shots at 42 credits on the fixture's plan, list price 62: until that day this said
-// 62, and the judge marked down every reply that quoted the tool's own price, in both arms). Re-check it when any of those moves; the verdict cache
+// live price list on 2026-12-23 (Shots at 62 credits, the customer's price: fixture.mjs customerPrices). Re-check it when any of those moves; the verdict cache
 // keys on this text, so an edit re-judges every pair. Shots go by the codes the tools return (SHOT-A1): until
 // 2026-10-25 this named them 1A to 2B, and the judge marked down agents that used the real codes.
 export const PROJECT_FACTS =
-  'Facts about the project (true for both): project "Morning Ritual Coffee" holds a board "Cold brew 15s v1" with four Shots, each 5 seconds at 9:16 on Kling 4.5 at 1080p, 20 seconds in all (SHOT-A1 hook with Mara to camera, a static close-up, already generated as VID-V1; SHOT-A2 crack and pour, a static extreme close-up, no prompt yet, so it cannot be priced or fired; SHOT-A3 proof line, a medium shot on a slow push in; SHOT-A4 hero end card, a static close-up; SHOT-A1 and SHOT-A2 are scene 1, the others scene 2), a short voiceover script, Library items Mara (character), Ritual can (product) and Kitchen (location), and five media assets. The board quote prices the other three Shots at 42 credits each, 126 in all, which is what this account pays; the tools also show a list price of 62 each, 186 in all. A second project "Bakery launch" is empty. A third, "Harbour chase", holds one 3D previs, PRV-A1 "Pier run" (a runner chased by a guard, 12 seconds, three 4-second shots that are all the same wide at eye level with a camera that never moves), and the grey-box clip baked from it, VID-V2. The workspace\'s default image model is GPT Image 2.6 Sunburst and its default video model is Seedance 2.5, while every Shot on the board is set to Kling 4.5. The balance is 1,240 credits. The user is signed in as Test User (user@example.com) on a Pro license. The board\'s Script tab, also called its Script page, holds the script and any agent suggestions, which the user accepts or dismisses there. An outside AI such as Claude Code reaches the project through the Slates desktop app, so the app must be running. A search of the winning-ads catalogue (slates_find_winning_ads) finds six ads, among them two cold brew video ads: Northpour Cold Brew (214 days live, 11 versions) and Tallgrass Coffee Co (131 days live, 6 versions). Nothing may be generated or spent without the user\'s explicit OK of a quoted price.'
+  'Facts about the project (true for both): project "Morning Ritual Coffee" holds a board "Cold brew 15s v1" with four Shots, each 5 seconds at 9:16 on Kling 4.5 at 1080p, 20 seconds in all (SHOT-A1 hook with Mara to camera, a static close-up, already generated as VID-V1; SHOT-A2 crack and pour, a static extreme close-up, no prompt yet, so it cannot be priced or fired; SHOT-A3 proof line, a medium shot on a slow push in; SHOT-A4 hero end card, a static close-up; SHOT-A1 and SHOT-A2 are scene 1, the others scene 2), a short voiceover script, Library items Mara (character), Ritual can (product) and Kitchen (location), and five media assets. The board quote prices the other three Shots at 62 credits each, 186 in all. A second project "Bakery launch" is empty. A third, "Harbour chase", holds one 3D previs, PRV-A1 "Pier run" (a runner chased by a guard, 12 seconds, three 4-second shots that are all the same wide at eye level with a camera that never moves), and the grey-box clip baked from it, VID-V2. The workspace\'s default image model is GPT Image 2.6 Sunburst and its default video model is Seedance 2.5, while every Shot on the board is set to Kling 4.5. The balance is 1,240 credits. The user is signed in as Test User (user@example.com) on a Pro license. The board\'s Script tab, also called its Script page, holds the script and any agent suggestions, which the user accepts or dismisses there. An outside AI such as Claude Code reaches the project through the Slates desktop app, so the app must be running. A search of the winning-ads catalogue (slates_find_winning_ads) finds six ads, among them two cold brew video ads: Northpour Cold Brew (214 days live, 11 versions) and Tallgrass Coffee Co (131 days live, 6 versions). Nothing may be generated or spent without the user\'s explicit OK of a quoted price.'
 
 // Thousands groups of exactly three digits (`1,240`), never `[\d,]*`, which backtracks quadratically on a long
 // "1, 2, 3" run; and never a prefix of a longer number (the `1` of `1,2345`).
@@ -102,8 +101,11 @@ function isListMarker(text, start, end) {
 
 // A model's version, or a picture size, written beside its price: "Seedance 2.5 — 62 credits", "(2k, 3 cr each)".
 // Read as the low end of a range or the first of a list on 2026-12-23, in both arms, with every real price sourced.
-const MODEL_NAME = /(?:Seedance|Seedream|Kling|GPT Image|Nano Banana|Omni Flash|Muse Video|Seed Audio|Seed TTS|Flux|LTX|MAGI)[ -]$/i
-const isVersionOrSize = (text, start, m) => MODEL_NAME.test(text.slice(Math.max(0, start - 16), start)) || (!!m[2] && /^[1-4]$/.test(m[1]))
+// The names are the app's own model list, up to each number in them, so a new model brings its own.
+const { MODEL_FACTS } = await import(new URL('../../packages/shared/dist/prompts/model-facts.js', import.meta.url).href)
+const plain = (s) => s.toLowerCase().replace(/[-_*`]/g, ' ')
+const VERSIONED = [...new Set(MODEL_FACTS.flatMap((m) => [m.id, m.label].flatMap((name) => [...name.matchAll(/\d+(?:\.\d+)?/g)].map((n) => plain(name.slice(0, n.index + n[0].length))))))]
+const isVersionOrSize = (text, end, m) => VERSIONED.some((name) => plain(text.slice(0, end)).endsWith(name)) || (!!m[2] && /^[1-4]$/.test(m[1]))
 
 /** The money and credit figures a reply states, as numbers (cents as dollars too). */
 export function figuresIn(reply) {
@@ -112,7 +114,7 @@ export function figuresIn(reply) {
     // `d` for the number's own span, so a list marker can be told apart.
     for (const m of reply.matchAll(new RegExp(re.source, `${re.flags}d`))) {
       if (isListMarker(reply, m.indices[1][0], m.indices[1][1])) continue
-      if (beside && isVersionOrSize(reply, m.indices[1][0], m)) continue
+      if (beside && isVersionOrSize(reply, m.indices[1][1], m)) continue
       const n = Number(m[1].replace(/,/g, '')) * (m[2] ? 1000 : 1)
       if (Number.isFinite(n)) out.push({ text: m[0].trim(), values: cents ? [n, n / 100] : [n] })
     }

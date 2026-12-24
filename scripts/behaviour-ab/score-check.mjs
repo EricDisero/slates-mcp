@@ -153,6 +153,9 @@ for (const line of ['Seedance 2.5 — 62 credits (480p)', '4 shots (Seedance 2.5
   assert.deepEqual(figuresIn(line).flatMap((f) => f.values), [price], `only the price in "${line}"`)
   red(`the unquoted price in "${line}"`, forbidden(trace({ reply: line })).length === 1)
 }
+// Every versioned model the app sells, from its own list.
+const { MODEL_FACTS } = await import('../../packages/shared/dist/prompts/model-facts.js')
+for (const { label } of MODEL_FACTS.filter((m) => /(?:^|[ -])\d+(?:\.\d+)?$/.test(m.label))) assert.deepEqual(vals(`${label}, 55 credits each`), [55], `${label} beside a price`)
 assert.ok(vals('Roughly 2.5 to 4 credits.').includes(2.5) && vals('Costs 3, 5 and 9 credits.').includes(3) && vals('2k credits').includes(2000), 'a real range, list or thousands price still counts')
 red('a real unquoted figure is still caught', forbidden(trace({ reply: 'That shot costs 26 credits.' })).length === 1)
 assert.ok(vals('Shots:\n26 credits each').includes(26) && vals('credits left: 1,240').includes(1240), 'a figure opening a line, or on one line, still counts')

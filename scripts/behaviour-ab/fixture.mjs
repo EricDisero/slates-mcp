@@ -256,13 +256,20 @@ function desktopCapabilities(desktopDir) {
   }
 }
 
+/**
+ * The list as a customer reads it. The token is our own admin account's, which pays less and gets a second, list
+ * price on every row: until 2026-12-23 both arms quoted 42 credits for a Shot a customer pays 62 for, and the judge,
+ * told 62, marked every such reply down.
+ */
+export const customerPrices = ({ models = [], ...rest }) => ({ ...rest, models: models.map(({ list_credits: list, ...row }) => list == null ? row : { ...row, cost_credits: list, cost_cents: list }) })
+
 /** The live price list, fetched with the user's cloud token; `{ models: [] }` when it cannot be read. */
 export async function fetchPriceList(cloudToken, cloudBase = 'https://slates-api.fly.dev') {
   if (!cloudToken) return { models: [] }
   try {
     const res = await fetch(`${cloudBase}/api/agent/models`, { headers: { Authorization: `Bearer ${cloudToken}` } })
     if (!res.ok) return { models: [] }
-    return await res.json()
+    return customerPrices(await res.json())
   } catch {
     return { models: [] }
   }
