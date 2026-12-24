@@ -4755,7 +4755,7 @@ const PREVIOUS_DEFAULT_IMAGE_MODEL = 'gpt-image-2-6-sunburst' satisfies ImageMod
 
 /**
  * The seat to run when the caller left `model` out, on this desktop. Seedream
- * 5.5 is the default, and only a desktop advertising `image-models-v6` (1.7.0
+ * 5.5 is the default, and only a desktop advertising `image-models-v6` (1.6.10
  * and newer) knows it: an older one would render its Nano Banana fallback at a
  * Seedream quote. So an unnamed call on such a desktop runs the previous
  * default, which it knows, and the result says so; a call that NAMES Seedream
