@@ -57,12 +57,13 @@ export interface ConsentCall {
 }
 
 /**
- * Hosts that say they can ask and then answer "no" themselves, by the name they connect with. They count as hosts that
- * cannot ask, or their users could never spend or delete. Codex: measured 2026-12-23 on codex-cli 0.179.0 through its
- * app-server. With approval policy "never" it declined a form in 21 ms and its app was shown nothing; with "on-request" it
- * passed the form on. Both send the same name and capabilities, so the name is all there is to tell it by.
+ * Codex says it can ask, and with approval policy "never" it declines every form itself. Measured 2026-12-23 on codex-cli
+ * 0.179.0 through its app-server: "never" declined in 21 ms and its app was shown nothing, "on-request" passed the form on.
+ * Both send the same name and capabilities, so only the speed tells them apart: no person reads and closes a form in under
+ * 100 ms. From this client alone, a decline that fast is the policy's, and its user could otherwise never spend or delete.
  */
-const ANSWERS_FOR_ITS_USER = new Set(['codex-mcp-client'])
+const CODEX = 'codex-mcp-client'
+const CODEX_POLICY_ANSWERS_WITHIN_MS = 100
 
 export interface AskingHost {
   /** The name the host connected with. */
@@ -75,21 +76,24 @@ export interface AskingHost {
 
 /**
  * Asks the person at one host. Only a missing ability makes a host one that cannot ask: it never said it can, it answered
- * that it has no such method, or it is named above. A no never does, however fast it came, so the same call asks again.
+ * that it has no such method, or it is a Codex whose policy answered. A person's no never does: the same call asks again.
  */
 export function personAt(host: AskingHost): { canAsk(): boolean; ask(message: string): Promise<boolean | null> } {
-  let noSuchMethod = false
+  let cannotAsk = false
   return {
-    canAsk: () => host.showsForms() && !noSuchMethod && !ANSWERS_FOR_ITS_USER.has(host.name() ?? ''),
+    canAsk: () => host.showsForms() && !cannotAsk,
     async ask(message) {
+      const asked = performance.now()
       try {
         const answer = await host.elicit(message)
-        return answer.action === 'accept' && answer.content?.confirm === true
+        if (answer.action === 'accept') return answer.content?.confirm === true
+        if (answer.action !== 'decline' || host.name() !== CODEX || performance.now() - asked >= CODEX_POLICY_ANSWERS_WITHIN_MS) return false
       } catch (err) {
-        noSuchMethod ||= err instanceof McpError && err.code === ErrorCode.MethodNotFound
         // Anything else that goes wrong is a no: a prompt nobody answered must never leave a model's `confirm` to spend alone.
-        return noSuchMethod ? null : false
+        if (!(err instanceof McpError && err.code === ErrorCode.MethodNotFound)) return false
       }
+      cannotAsk = true
+      return null
     },
   }
 }

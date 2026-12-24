@@ -233,17 +233,51 @@ try {
       assert.equal(asked, 3)
     }
   }))))
-  // Codex says it can ask and, with approval policy "never", answers no by itself (receipt in confirm-gate.ts). By its name
-  // it is a host that cannot ask, from its first call.
-  await approvalSession({elicitation: {form: {}, url: {}}}, async (client) => {
-    let asked = 0
-    client.setRequestHandler(ElicitRequestSchema, async () => { asked++; return {action: 'decline'} })
-    for (const [name, [args, ran]] of Object.entries(calls)) assert.equal(await textOf(tool(client, name, args)), ran, `${name}: Codex takes the text path`)
-    assert.equal(await textOf(generate(client, 'fixture')), QUOTED)
-    assert.equal(await textOf(generate(client, 'fixture', 'bare')), QUOTED)
-    assert.equal(await textOf(tool(client, 'slates_delete_project', {id: project})), 'Approve fixture delete')
-    assert.equal(asked, 0)
-  }, [], 'codex-mcp-client')
+  // Codex is asked like any host. With approval policy "never" it declines by itself in about 21 ms (receipt in
+  // confirm-gate.ts): from that client alone, under 100 ms, that call does nothing and the rest is the text path. The server's
+  // clock stands still but for the answer's own time, so 99 and 100 ms are exact.
+  await Promise.all([21, 99, 100, 700].flatMap((ms) => ['codex-mcp-client', 'another-host'].map((host) => {
+    const clock = join(fixtureDir, `clock-${ms}.mjs`)
+    writeFileSync(clock, `import { Server } from ${JSON.stringify(import.meta.resolve('@modelcontextprotocol/sdk/server/index.js'))};
+let now = 0;
+performance.now = () => now;
+const elicitInput = Server.prototype.elicitInput;
+Server.prototype.elicitInput = async function (...args) { const answer = await elicitInput.apply(this, args); now += ${ms}; return answer };`)
+    return approvalSession({elicitation: {form: {}, url: {}}}, async (client) => {
+      let asked = 0
+      let answer = {action: 'decline'}
+      client.setRequestHandler(ElicitRequestSchema, async () => { asked++; return answer })
+      const policy = host === 'codex-mcp-client' && ms < 100
+      for (const [n, [name, [args, ran]]] of Object.entries(calls).entries()) {
+        const cell = `${host}, ${name}, a decline in ${ms} ms`
+        answer = {action: 'decline'}
+        asked = 0
+        if (!policy) {
+          for (const nth of [1, 2]) {
+            assert.match(await textOf(tool(client, name, args)), REFUSED, `${cell}: call ${nth} does nothing`)
+            assert.equal(asked, nth, `${cell}: call ${nth} asks`)
+          }
+          answer = {action: 'accept', content: {confirm: true}}
+          assert.equal(await textOf(tool(client, name, args)), ran, `${cell}: a yes to the third runs it`)
+          assert.equal(asked, 3)
+          continue
+        }
+        if (n === 0) assert.match(await textOf(tool(client, name, args)), NOTHING_DONE, `${cell}: that call does nothing`)
+        assert.equal(await textOf(tool(client, name, args)), ran, `${cell}: after it the model's confirm is what runs`)
+        assert.equal(asked, n === 0 ? 1 : 0, `${cell}: and nobody is asked again`)
+      }
+      if (policy) {
+        assert.equal(await textOf(generate(client, 'fixture', 'bare')), QUOTED, 'a confirm that names no price still only quotes')
+        assert.equal(await textOf(tool(client, 'slates_delete_project', {id: project})), 'Approve fixture delete', 'and so does a delete with no confirm')
+      }
+    }, [clock], host)
+  })))
+  // Under "never" every kind of call may be the first one: it does nothing.
+  await Promise.all(Object.entries(calls).map(([name, [args, ran]]) => approvalSession({elicitation: {form: {}}}, async (client) => {
+    client.setRequestHandler(ElicitRequestSchema, async () => ({action: 'decline'}))
+    assert.match(await textOf(tool(client, name, args)), NOTHING_DONE, `Codex on "never", ${name} first: nothing`)
+    assert.equal(await textOf(tool(client, name, args)), ran)
+  }, [join(fixtureDir, 'clock-21.mjs')], 'codex-mcp-client')))
   // A host that advertised elicitation and has no such method: that call does nothing, and the rest is the text path.
   await approvalSession({elicitation: {}}, async (client) => {
     assert.match(await textOf(generate(client, 'fixture', true)), NOTHING_DONE)
@@ -262,5 +296,5 @@ try {
     assert.equal(await textOf(generate(client, 'fixture', true)), SPENT, 'the same as no elicitation')
     assert.equal(asked, 0, 'no form question ever goes to it')
   })
-  console.log("MCP approval: where a person can be asked only their yes spends, and silence, a no or a host error spend nothing; a no is asked again on the next call; on Codex and on a host with no form elicitation the model asks in chat, and its confirm is what runs")
+  console.log("MCP approval: where a person can be asked only their yes spends, and silence, a no or a host error spend nothing; a no is asked again on the next call; on a Codex whose policy answers for its user and on a host with no form elicitation the model asks in chat, and its confirm is what runs")
 } finally { rmSync(fixtureDir, { recursive: true, force: true }) }

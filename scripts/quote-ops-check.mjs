@@ -273,18 +273,27 @@ try {
     console.log(`quote-ops: on ${gated.length} ops that ask first, a confirm runs only at the price it names`)
 
     // ── 2c. who is asked and what runs: every host × every kind of confirm × every tool that takes one, through the MCP server's gate ──
-    const says = (action, confirm) => async () => ({ action, content: { confirm } })
-    const host_ = (elicit, { form = true, name = 'claude-code' } = {}) => ({ name: () => name, showsForms: () => form, elicit })
+    // An answer moves this clock by the time it took, so 99 and 100 ms are exact.
+    const realNow = performance.now
+    let clock = 0
+    performance.now = () => clock
+    const says = (action, ms = 5_000) => async () => { clock += ms; return { action, ...(action === 'accept' ? { content: { confirm: true } } : {}) } }
+    const personWith = (elicit, { form = true, name = 'claude-code' } = {}) => personAt({ name: () => name, showsForms: () => form, elicit })
+    const CODEX = { name: 'codex-mcp-client' }
     const HOSTS = {
-      'person says yes': () => host_(says('accept', true)),
-      'person says no': () => host_(says('decline')),
-      'has no such method': () => host_(async () => { throw new McpError(ErrorCode.MethodNotFound, 'none') }),
-      'never said it can ask': () => host_(says('decline'), { form: false }),
-      'Codex, answers for its user': () => host_(says('decline'), { name: 'codex-mcp-client' }),
+      'person says yes': () => personWith(says('accept')),
+      'person says no': () => personWith(says('decline')),
+      'has no such method': () => personWith(async () => { throw new McpError(ErrorCode.MethodNotFound, 'none') }),
+      'never said it can ask': () => personWith(says('decline'), { form: false }),
+      'Codex, person says yes': () => personWith(says('accept'), CODEX),
+      'Codex, person says no': () => personWith(says('decline'), CODEX),
+      'Codex on "never", first call': () => personWith(says('decline', 21), CODEX),
+      'Codex on "never", after it': async () => { const person = personWith(says('decline', 21), CODEX); assert.equal(await person.ask('first'), null); return person },
     }
-    const ASKED = ['asked, runs', 'asked, nothing', 'asked, nothing', 'nothing', 'nothing'] // the five hosts, in that order
-    const CLAIMED = ['asked, runs', 'asked, nothing', 'asked, nothing', 'runs', 'runs']
-    const [RUNS, NOTHING] = ['runs', 'nothing'].map((what) => Array(5).fill(what))
+    // One result per host, in that order.
+    const ASKED = ['asked, runs', 'asked, nothing', 'asked, nothing', 'nothing', 'asked, runs', 'asked, nothing', 'asked, nothing', 'nothing']
+    const CLAIMED = ['asked, runs', 'asked, nothing', 'asked, nothing', 'runs', 'asked, runs', 'asked, nothing', 'asked, nothing', 'runs']
+    const [RUNS, NOTHING] = ['runs', 'nothing'].map((what) => Object.keys(HOSTS).map(() => what))
     const effects = [...paid, ...['generation/upscale-image', 'characters/generate-identity', 'environments/generate-plate', 'projects/delete', 'shots/batch-generate',
       'assets/finish-draft', 'timeline/cut'].map((r) => `POST /agent/${r}`)]
     const limits = 'POST /agent/spend-limits'
@@ -355,47 +364,49 @@ try {
       for (const [name, call] of Object.entries(tools)) {
         for (const [n, [label, at]] of Object.entries(HOSTS).entries()) {
           const cell = `${kind}, ${name}, confirm ${confirm}, ${label}`
-          const { asks, outcome, refused, what } = await press(personAt(at()), name, { ...call, ...extra }, cell)
+          const { asks, outcome, refused, what } = await press(await at(), name, { ...call, ...extra }, cell)
           assert.equal(!refused, !(kind === 'finish drafts' && confirm !== 'with maxCredits'), `${cell}: ${refused}`)
           assert.equal(what, expected[n], cell)
           if (asks.length && kind.startsWith('paid')) assert.match(asks[0], new RegExp(`\\b${now}\\b`), `${cell}: the question names the price`)
           if (asks.length && /, now /.test(confirm)) assert.match(asks[0], new RegExp(`above the ${extra.approvedCredits} approved`), `${cell}: and the ceiling it is over`)
-          if (asks.length && label === 'person says no') assert.deepEqual(outcome, { declined: true }, cell)
-          if (asks.length && label === 'has no such method') assert.match(outcome.text, /^Nothing was done: .*Ask the user in chat first/, cell)
+          if (asks.length && label.endsWith('person says no')) assert.deepEqual(outcome, { declined: true }, cell)
+          if (asks.length && (label === 'has no such method' || label.endsWith('first call'))) assert.match(outcome.text, /^Nothing was done: .*Ask the user in chat first/, cell)
         }
       }
     }
-    // The same call after a no. The answer never changes what the host can do, however fast it came: it is asked again, and
-    // again, until a yes. A slow answer moves the clock instead of waiting.
-    const realNow = Date.now
-    const SEQUENCES = TABLE.filter(([, , , , , expected]) => expected === CLAIMED && expected[0] === 'asked, runs')
+    // The same call after a no: it asks again, and again, until a yes. Only Codex's own policy, a decline in under 100 ms from
+    // that client, makes the rest of the session one that cannot ask.
+    const SEQUENCES = TABLE.filter(([, , , , , expected]) => expected === CLAIMED)
     for (const [kind, tools, now, confirm, extra] of SEQUENCES) {
       price = now
       for (const [name, call] of Object.entries(tools)) {
-        for (const action of ['decline', 'cancel']) {
-          for (const [speed, ms] of [['quick', 0], ['slow', 5_000]]) {
-            let skew = 0
-            Date.now = () => realNow() + skew
-            let answers = says(action)
-            const person = personAt(host_(async () => { skew += ms; return answers() }))
-            const cell = `${kind}, ${name}, confirm ${confirm}, a ${speed} ${action}`
-            try {
-              for (const nth of ['first', 'second', 'third']) assert.equal((await press(person, name, { ...call, ...extra }, cell)).what, 'asked, nothing', `${cell}, ${nth} call`)
-              answers = says('accept', true)
-              assert.equal((await press(person, name, { ...call, ...extra }, cell)).what, 'asked, runs', `${cell}, then a yes`)
-            } finally { Date.now = realNow }
+        for (const client of [undefined, CODEX.name]) {
+          for (const action of ['decline', 'cancel']) {
+            for (const ms of [0, 21, 99, 100, 700]) {
+              let answer = says(action, ms)
+              const person = personWith(() => answer(), { name: client })
+              const cell = `${kind}, ${name}, confirm ${confirm}, ${client ?? 'another host'}, a ${action} in ${ms} ms`
+              const next = async () => (await press(person, name, { ...call, ...extra }, cell)).what
+              const policy = client === CODEX.name && action === 'decline' && ms < 100
+              assert.equal(await next(), 'asked, nothing', `${cell}, first call`)
+              if (policy) { assert.equal(await next(), 'runs', `${cell}, second call`); continue }
+              for (const nth of ['second', 'third']) assert.equal(await next(), 'asked, nothing', `${cell}, ${nth} call`)
+              answer = says('accept', ms)
+              assert.equal(await next(), 'asked, runs', `${cell}, then a yes`)
+            }
           }
         }
       }
     }
+    performance.now = realNow
     const confirms = Object.values(operations).filter((op) => op?.id && op.input?.safeParse && confirmGate(toolDefinition(op).inputSchema) !== 'none').map((op) => op.id)
     assert.deepEqual([...new Set(confirms)].filter((opId) => !seen.has(opId)), [], 'every tool that takes a confirm is in the table')
     if (process.argv.includes('--table')) {
       console.log(['Call', 'confirm', ...Object.keys(HOSTS)].join(' | '))
       for (const [kind, , , confirm, , expected] of TABLE) console.log([kind, confirm, ...expected].join(' | '))
-      for (const [kind, , , confirm] of SEQUENCES) console.log(`${kind} | ${confirm} | decline or cancel, quick or slow, then the same call twice more, then a yes: asked, nothing ×3; asked, runs`)
+      for (const [kind, , , confirm] of SEQUENCES) console.log(`${kind} | ${confirm} | decline or cancel in 0, 21, 99, 100 and 700 ms, the same call twice more, then a yes: asked, nothing ×3; asked, runs. Codex declining in under 100 ms: asked, nothing; runs`)
     }
-    console.log(`quote-ops: ${TABLE.length} kinds of call on 5 kinds of host, ${seen.size} tools, and ${SEQUENCES.length} of them repeated after a no: what a model claims never stands in for a person who can be asked`)
+    console.log(`quote-ops: ${TABLE.length} kinds of call on ${Object.keys(HOSTS).length} kinds of host, ${seen.size} tools, and ${SEQUENCES.length} of them repeated after a no: what a model claims never stands in for a person who can be asked`)
   }
 
   // ── 2. the desktop is the one place a video is quoted, and the submission carries the ceiling ──
