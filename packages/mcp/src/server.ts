@@ -3,13 +3,11 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import {
   CallToolRequestSchema,
-  ErrorCode,
   ListToolsRequestSchema,
   ListPromptsRequestSchema,
   GetPromptRequestSchema,
   ListResourcesRequestSchema,
   ListResourceTemplatesRequestSchema,
-  McpError,
   ReadResourceRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js'
 import { spawn } from 'node:child_process'
@@ -46,7 +44,7 @@ import {
   isDesktopDown,
   type Operation,
 } from '@slatesvideo/shared'
-import { DECLINED_TEXT, confirmGate, runWithConsent } from './confirm-gate.js'
+import { DECLINED_TEXT, confirmGate, personAt, runWithConsent } from './confirm-gate.js'
 
 // Slates MCP server. Stdio transport. Wires every operation in
 // @slatesvideo/shared as an MCP tool. Both the desktop server and the
@@ -257,53 +255,29 @@ function warn(message: string): void {
  * half-supports it must not hang the call.
  */
 const ELICIT_TIMEOUT_MS = 60_000
-/** A decline or cancel back inside this came from the host's own policy, not from a person reading the question. */
-const HUMAN_ANSWER_MS = 500
 
-/** The question is a form, so a host that declares only `url` elicitation counts as a host without elicitation. */
-function clientSupportsElicitation(): boolean {
-  return !!server.getClientCapabilities()?.elicitation?.form
-}
-
-/** The host advertised elicitation and has no such method: its text path is all this connection has. */
-let elicitationFailed = false
-
-/**
- * The user's answer, or null when no person gave one and the text path decides this call. Anything else that
- * goes wrong is a no: a prompt nobody answered must never leave a model's `confirm` to spend alone.
- */
-async function elicitConfirm(message: string): Promise<boolean | null> {
-  const asked = Date.now()
-  try {
-    const res = await server.elicitInput(
-      {
-        message,
-        requestedSchema: {
-          type: 'object',
-          properties: {
-            confirm: {
-              type: 'boolean',
-              title: 'Go ahead',
-              description: 'Yes does what the message above says, including any charge to the account.',
-            },
+const person = personAt({
+  name: () => server.getClientVersion()?.name,
+  // The question is a form, so a host that declares only `url` elicitation counts as a host without elicitation.
+  showsForms: () => !!server.getClientCapabilities()?.elicitation?.form,
+  elicit: (message) => server.elicitInput(
+    {
+      message,
+      requestedSchema: {
+        type: 'object',
+        properties: {
+          confirm: {
+            type: 'boolean',
+            title: 'Go ahead',
+            description: 'Yes does what the message above says, including any charge to the account.',
           },
-          required: ['confirm'],
         },
+        required: ['confirm'],
       },
-      { timeout: ELICIT_TIMEOUT_MS }
-    )
-    if (res.action === 'accept') return (res.content as { confirm?: boolean } | undefined)?.confirm === true
-    // Codex with approval policy "never" declines every form at once. Counting that as the user's no would
-    // leave its users unable to spend or delete at all.
-    return Date.now() - asked < HUMAN_ANSWER_MS ? null : false
-  } catch (err) {
-    if (err instanceof McpError && err.code === ErrorCode.MethodNotFound) {
-      elicitationFailed = true
-      return null
-    }
-    return false
-  }
-}
+    },
+    { timeout: ELICIT_TIMEOUT_MS }
+  ),
+})
 
 // The guides this connection has read. One server process is one client session
 // (stdio), so a generation is refused until its model's guide was served here:
@@ -365,12 +339,12 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
         opId: op.id,
         gate: CONFIRM_GATES.get(op.id) ?? 'none',
         args: args as Record<string, unknown>,
-        hostCanAsk: clientSupportsElicitation() && !elicitationFailed,
+        hostCanAsk: person.canAsk(),
         run: (patch) => call.run({
           ...defaultContext(), signal: extra?.signal, guidesRead, guideEvidence: evidenceAtArrival,
           onGenerationGuide: (topic) => topics.add(topic),
         }, patch as never),
-        ask: elicitConfirm,
+        ask: person.ask,
       })
     } finally {
       if (ticker) clearInterval(ticker)

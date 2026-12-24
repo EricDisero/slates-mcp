@@ -51,7 +51,7 @@ export {
   checkVideoParams, checkReferenceSeconds, checkFramesWithReferenceMedia, billedReferenceSeconds, referenceClipInBounds, referenceSecondsBounds,
   REFERENCE_SECONDS_TOLERANCE, maxIngredientImagesFor, aspectRatioApplies,
   maxReferenceVideosFor, lastFrameMaxSecondsFor,
-  previsModelIssue, supportsDraftResolution, draftFinishResolutionsFor, supportsFinishableDraft,
+  previsModelIssue, draftFinishResolutionsFor, supportsFinishableDraft,
   KLING_V4_5_PROMPT_LIMITS, kling45PromptWeight,
   describeAspectRatios, describeVideoResolutions, describeDurations, describeReferenceImageCaps,
   type AspectRatio, type VideoResolution, type ModelCapability,

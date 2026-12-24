@@ -148,10 +148,10 @@ try {
   const gates = shared.ALL_OPERATIONS.map((o) => [o, confirmGate(shared.toolDefinition(o).inputSchema)])
   const serverAsks = gates.filter(([, gate]) => gate === 'server-asks').map(([o]) => o)
   for (const id of ['slates_finish_draft', 'slates_finish_cut_drafts']) {
-    assert.ok(serverAsks.some((o) => o.id === id) || confirmGate(shared.toolDefinition(op(id)).inputSchema) === 'op-asks', `${id} has no consent gate`)
+    assert.ok(serverAsks.some((o) => o.id === id) || confirmGate(shared.toolDefinition(op(id)).inputSchema) !== 'none', `${id} has no consent gate`)
   }
   for (const o of serverAsks) {
-    for (const [answer, runs] of [[false, 0], [true, 1], [null, 1]]) {
+    for (const [answer, runs] of [[false, 0], [true, 1], [null, 0]]) {
       const asked = []
       let ran = 0
       const outcome = await runWithConsent({
@@ -168,7 +168,7 @@ try {
   // An approved quote runs under the request id it was quoted with, so a retry cannot pay twice.
   const patches = []
   await runWithConsent({
-    opId: 'slates_upscale_image', gate: 'op-asks', args: {}, hostCanAsk: true,
+    opId: 'slates_upscale_image', gate: 'price-asks', args: {}, hostCanAsk: true,
     run: async (patch) => { patches.push(patch); return patch?.confirm ? { text: 'ran' } : { text: 'quote', data: { requires_confirm: true, requestId: 'R1', message: 'Cost' } } },
     ask: async () => true,
   })
@@ -176,14 +176,14 @@ try {
   // The amount the user approved binds the run: the quote's own approvedCredits, never the model's figure.
   const bound = []
   await runWithConsent({
-    opId: 'slates_generate_video', gate: 'op-asks', args: { confirm: true, approvedCredits: 9999 }, hostCanAsk: true,
-    run: async (patch) => { bound.push(patch); return patch?.confirm ? { text: 'ran' } : { text: 'quote', data: { requires_confirm: true, estimated_credits: 60, approvedCredits: 60, message: 'Cost: 60 credits' } } },
+    opId: 'slates_generate_video', gate: 'price-asks', args: { confirm: true, approvedCredits: 9999 }, hostCanAsk: true,
+    run: async (patch) => { bound.push(patch); return patch?.approvedCredits ? { text: 'ran' } : { text: 'quote', data: { requires_confirm: true, estimated_credits: 60, approvedCredits: 60, message: 'Cost: 60 credits' } } },
     ask: async () => true,
   })
-  assert.deepEqual(bound, [{ confirm: undefined }, { approvedCredits: 60, confirm: true }], 'the confirmed run is held to the approved quote, not the 9999 the model sent')
+  assert.deepEqual(bound, [{ approvedCredits: undefined }, { approvedCredits: 60, confirm: true }], 'the confirmed run is held to the approved quote, not the 9999 the model sent')
   const dropped = []
   await runWithConsent({
-    opId: 'slates_generate_image', gate: 'op-asks', args: { approvedCredits: 9999 }, hostCanAsk: true,
+    opId: 'slates_generate_image', gate: 'price-asks', args: { approvedCredits: 9999 }, hostCanAsk: true,
     run: async (patch) => { dropped.push(patch); return patch?.confirm ? { text: 'ran' } : { text: 'quote', data: { requires_confirm: true, message: 'Cost' } } },
     ask: async () => true,
   })
@@ -191,7 +191,7 @@ try {
   // The model's confirmAdvisory is a claim, never the user's yes: stripped on the probe, set only by the user's answer.
   const advisoryPatches = []
   await runWithConsent({
-    opId: 'slates_generate_video', gate: 'op-asks', args: { confirmAdvisory: true }, hostCanAsk: true,
+    opId: 'slates_generate_video', gate: 'price-asks', args: { confirmAdvisory: true }, hostCanAsk: true,
     run: async (patch) => {
       advisoryPatches.push(patch)
       return patch?.confirmAdvisory
@@ -213,11 +213,11 @@ try {
   assert.deepEqual(quoteAdvisory.at(-1), { fingerprint: 'F1', confirmAdvisory: true, confirm: true }, 'a quote that carries an advisory is answered with confirmAdvisory too')
   const noAnswer = []
   await runWithConsent({
-    opId: 'slates_generate_video', gate: 'op-asks', args: { confirmAdvisory: true }, hostCanAsk: true,
+    opId: 'slates_generate_video', gate: 'price-asks', args: { confirmAdvisory: true }, hostCanAsk: true,
     run: async (patch) => { noAnswer.push(patch); return patch?.confirmAdvisory === undefined && noAnswer.length === 1 ? { text: 'advisory', data: { requires_advisory_confirm: true, message: 'Advisory' } } : { text: 'ran' } },
     ask: async () => null,
   })
-  assert.deepEqual(noAnswer, [{ confirmAdvisory: undefined }, undefined], 'with no person to answer, the model’s own confirmAdvisory stands')
+  assert.deepEqual(noAnswer, [{ confirmAdvisory: undefined }], 'with no person to answer, the model’s own confirmAdvisory is no yes either')
   // End to end on the real op: the price rises while the form is open, and the confirmed run asks again.
   let videoQuote = { costKey: 'seedance-2.5-720p-5s', credits: 60 }
   const videoSent = []
@@ -232,7 +232,7 @@ try {
   }
   const video = shared.prepareOperation(op('slates_generate_video'), { projectId: PROJECT, model: 'seedance-2.5', prompt: 'A lighthouse at dusk.', aspectRatio: '16:9', duration: 5, videoResolution: '720p', background: true })
   const rose = await runWithConsent({
-    opId: 'slates_generate_video', gate: 'op-asks', args: video.call.input, hostCanAsk: true,
+    opId: 'slates_generate_video', gate: 'price-asks', args: video.call.input, hostCanAsk: true,
     run: (patch) => video.call.run(videoCtx, patch),
     ask: async () => { videoQuote = { costKey: 'seedance-2.5-720p-6s', credits: 72 }; return true },
   })
@@ -246,7 +246,7 @@ try {
     post: async () => { throw new Error('socket hang up') },
   }) }
   const retryId = '44444444-4444-4444-8444-444444444444'
-  await assert.rejects(op('slates_upscale_image').run({ projectId: PROJECT, assetId: PROJECT, factor: 2, confirm: true, requestId: retryId }, upscaleCtx),
+  await assert.rejects(op('slates_upscale_image').run({ projectId: PROJECT, assetId: PROJECT, factor: 2, confirm: true, approvedCredits: 1, requestId: retryId }, upscaleCtx),
     new RegExp(`socket hang up.*requestId=${retryId}`), 'the error text carries the request id')
   const topaz = op('slates_upscale_image')
   const topazInput = topaz.input.parse({ projectId: PROJECT, assetId: PROJECT, factor: 2, approvedCredits: 20, requestId: retryId })

@@ -277,7 +277,11 @@ for (const [id, input, route] of sheets) {
   const seat = toolModelFor(id.includes('character') ? 'character-sheet' : 'environment-plate')
   assert.deepEqual(asked.quoted, [operations.imageCostKey(seat, defaultImageResolutionFor(seat), SHEET_TOOL_GPT_QUALITY, SHEET_TOOL_ASPECT_RATIO, 1)], `${id} quotes what the desktop bills`)
   const confirmed = fakeHost(10)
-  await op(id).run({ ...input, confirm: true }, confirmed.ctx)
+  const alone = await op(id).run({ ...input, confirm: true }, confirmed.ctx)
+  assert.deepEqual([alone.data.requires_confirm, alone.data.approvedCredits, confirmed.posted.length], [true, 10, 0], `${id} quotes again when a confirm names no price`)
+  const dearer = await op(id).run({ ...input, confirm: true, approvedCredits: 9 }, confirmed.ctx)
+  assert.deepEqual([dearer.data.quote_exceeded, dearer.data.approvedCredits, confirmed.posted.length], [true, 10, 0], `${id} runs nothing above the approved price`)
+  await op(id).run({ ...input, confirm: true, approvedCredits: 10 }, confirmed.ctx)
   assert.deepEqual(confirmed.posted, [route], `${id} runs on confirm`)
   assert.ok(op(id).input.safeParse({ ...input, confirm: true }).data.confirm, `${id} keeps confirm through its schema`)
   assert.doesNotMatch(op(id).description, /no confirm gate/, `${id} no longer says it has no gate`)
@@ -307,7 +311,7 @@ for (const [id, input, route] of sheets) {
     assert.match(quote.text, /Update Slates/)
   }
   const named = fakeHost(10, [], older)
-  await assert.rejects(op(id).run({ ...input, model: 'seedream-5-5', confirm: true }, named.ctx), /lacks sheet-tool-seedream/)
+  await assert.rejects(op(id).run({ ...input, model: 'seedream-5-5', confirm: true, approvedCredits: 10 }, named.ctx), /lacks sheet-tool-seedream/)
   assert.deepEqual(named.posted, [], `${route} is never reached`)
 }
 {
@@ -316,6 +320,9 @@ for (const [id, input, route] of sheets) {
   const cheap = fakeHost(CONFIRM_CREDITS)
   await op(id).run(noBase, cheap.ctx)
   assert.deepEqual(cheap.posted, [route], 'a plate at the threshold with no base image runs, as an image op does')
+  const bare = fakeHost(CONFIRM_CREDITS)
+  const again = await op(id).run({ ...noBase, confirm: true }, bare.ctx)
+  assert.deepEqual([again.data.requires_confirm, again.data.approvedCredits, bare.posted], [true, CONFIRM_CREDITS, []], 'a confirm that names no price is quoted again there too')
   const dear = fakeHost(CONFIRM_CREDITS + 1)
   assert.equal((await op(id).run(noBase, dear.ctx)).data.requires_confirm, true, 'and one above it asks')
   assert.deepEqual(dear.posted, [])

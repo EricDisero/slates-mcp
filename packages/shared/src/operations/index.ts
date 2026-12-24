@@ -5,7 +5,7 @@ import { STYLE_LIBRARY, DEFAULT_STYLE_ID } from '../prompts/style-library.js'
 import { discoverGuides, guideCatalog, type GuideCatalogEntry } from '../prompts/guide-discovery.js'
 import { retrieveGuide, servedDepth, type GuideDepth } from '../prompts/guide-retrieval.js'
 import { BRAIN_ROUTER, MY_BRAIN_TOPIC, ROUTER_ALIASES } from '../prompts/brain.js'
-import { MINIMAX_MAX_REFERENCE, minimaxMaxReferenceTokens, MODEL_CAPABILITIES, RETIRED_MODELS, retiredModelOfKey, checkReferenceShape, checkReferenceSeconds, checkFramesWithReferenceMedia, checkVideoParams, checkDuration, EDIT_SECONDS_TOLERANCE, GPT_QUALITY_TIERS, DEFAULT_GPT_QUALITY, GPT_BACKGROUNDS, seedream55CostKey, type GptQuality, type GptBackground } from '../prompts/model-capabilities.js'
+import { MINIMAX_MAX_REFERENCE, minimaxMaxReferenceTokens, MODEL_CAPABILITIES, RETIRED_MODELS, retiredModelOfKey, checkReferenceShape, checkReferenceSeconds, checkFramesWithReferenceMedia, checkVideoParams, checkDuration, EDIT_SECONDS_TOLERANCE, GPT_QUALITY_TIERS, DEFAULT_GPT_QUALITY, GPT_BACKGROUNDS, seedream55CostKey, happyWanCostKey, SEEDANCE_26, seedanceBilledInputSeconds, seedanceReadsTaskFromPrompt, type GptQuality, type GptBackground } from '../prompts/model-capabilities.js'
 // Operations layer — the ONE place every Slates agent tool is defined.
 // Both the MCP server and the CLI register these as their tool / command
 // surface. Every operation:
@@ -60,7 +60,7 @@ import {
   aspectRatioUnion, videoResolutionUnion, durationBounds,
   aspectRatioApplies, promptLengthError, promptLengthFor, videoPromptError, aspectRatiosFor, videoResolutionsFor, getModelCapability, defaultVideoResolutionFor,
   maxIngredientImagesFor, maxReferenceVideosFor, frameReferenceSlots, audioCopyLineError, editSourceBounds, editSourceBilledSeconds, editOutputSeconds,
-  previsModelIssue, supportsDraftResolution, draftFinishResolutionsFor, supportsFinishableDraft,
+  previsModelIssue, draftFinishResolutionsFor, supportsFinishableDraft,
   checkAspectRatio, checkVideoResolution,
   describeAspectRatios, describeVideoResolutions, describeDurations,
   describeReferenceImageCaps,
@@ -364,6 +364,17 @@ function approvedSpend(ctx: OperationContext, input: { approvedCredits?: number 
   return { approvedCredits: ctx.spend.approvedCredits, quoteFingerprint: ctx.spend.quoteFingerprint }
 }
 
+/**
+ * True when a call is answered with its quote instead of being run. A model's `confirm` relays an OK of a price, so it
+ * runs only with that price beside it (`approvedCredits`, which every quote names), whatever the price: alone it is a
+ * yes to nobody knows what. A call with no `confirm` is asked about when `gate` says so (over CONFIRM_CREDITS, or
+ * references to look at). A host that decides for the user (`ctx.spend`) has its own ceiling.
+ */
+function asksFirst(ctx: OperationContext, input: { confirm?: boolean; approvedCredits?: number }, gate: boolean): boolean {
+  if (input.confirm) return !ctx.spend && input.approvedCredits == null
+  return gate
+}
+
 /** The fields a held send carries: the ceiling, and the quote it was approved for when there is one. */
 const heldBody = (maxCredits: number, quoteFingerprint: string | undefined) => ({ maxCredits, ...(quoteFingerprint ? { quoteFingerprint } : {}) })
 
@@ -427,13 +438,17 @@ const ASSET_UUID_ONLY = 'Asset UUID, not a badge code: pass the code to slates_l
 //
 // `alsoWhen` names a second trigger, only on an op whose run gates on it.
 const confirmGateSentence = (alsoWhen?: string) =>
-  `Show the user the estimate and wait for their OK before any generation, however small. Cost above ${CONFIRM_CREDITS} credits${alsoWhen ? `, or ${alsoWhen},` : ''} also returns requires_confirm — pass confirm=true only to relay that OK.`
+  `Show the user the estimate and wait for their OK before any generation, however small. Cost above ${CONFIRM_CREDITS} credits${alsoWhen ? `, or ${alsoWhen},` : ''} also returns requires_confirm — pass confirm=true and the approvedCredits it names only to relay that OK.`
 const CONFIRM_GATE_SENTENCE = confirmGateSentence()
 const STYLE_DESCRIBE = (omitted: string) => `Art style. ${omitted} Canonical styles: ${STYLE_LIBRARY.filter((s) => s.id !== DEFAULT_STYLE_ID).map((s) => s.id).join(', ')}. Or pass any free-text instruction, e.g. 'turn this into a real person'.`
 /** The character, location and look ops read and write Library items (slate routes-library.ts); new work uses the Library op named. */
 const LIBRARY_TWIN = (op: string, does: string) => ` These are Library items: ${op} ${does}.`
 /** The confirm param, one wording: it relays the user's OK of a quoted spend. */
 const CONFIRM_PARAM = `Set true only to relay the user's explicit OK of this exact spend.`
+/** The approvedCredits param, one wording. `asksFirst` wants it, and every op that quotes takes it. */
+const approvedCreditsField = z.number().int().positive().optional().describe(
+  'With confirm=true: the approvedCredits the quote named, once the user approved it. Without it nothing runs and the quote comes back; a higher price runs nothing and is named.'
+)
 
 // Paths an op passes to the desktop, which reads or writes them with the user's rights. Any spelling of a
 // network path is refused, `/\server\share` included, because Windows reads it as `\\server\share`:
@@ -2476,6 +2491,8 @@ export const VIDEO_MODELS = [
   // beside it as the 4K seat, cheaper at every shared tier. 2.5's EDIT row is
   // not here; edit models live on slates_edit_video, same as the Omni Flash ones.
   'seedance-2.5',
+  'seedance-2.6',
+  'seedance-2.6-flash',
   // Kling 4.5 Preview (2026-12-21, replaces Kling 3.0 & 4.0): 3-45s takes at
   // 480p Draft Mode (convertible to 1080p within its live expiry window) or
   // 1080p direct, sound always on, start/end/both boundary frames, no refs.
@@ -2896,7 +2913,7 @@ export const estimateGenerationCost: Operation<{
           duration,
         })
         if (capErr) return ok(capErr)
-        const refErr = referenceSecondsRefusal(resolved.model, referenceVideoClips(input))
+        const refErr = referenceSecondsRefusal(resolved.model, referenceVideoClips(input), seedanceFaceRoute(input))
         if (refErr) return ok(refErr)
         key = videoCostKey({
           model: resolved.model,
@@ -4214,6 +4231,7 @@ export const generateCharacterIdentity: Operation<{
   userNotes?: string
   model?: 'nano-banana-3' | 'gpt-image-2-6-flare' | 'gpt-image-2-6-sunburst' | 'seedream-5-5'
   confirm?: boolean
+  approvedCredits?: number
 }> = {
   id: 'slates_generate_character_identity',
   billable: true,
@@ -4230,6 +4248,7 @@ export const generateCharacterIdentity: Operation<{
       .optional()
       .describe(`Image model for the sheet. Omit for the sheet tool's seat (${toolModelFor('character-sheet')}), which is what the app's own button uses. A real person's sheet goes on nano-banana-3; otherwise pass another only to compare seats side by side.`),
     confirm: z.boolean().optional().describe(CONFIRM_PARAM),
+    approvedCredits: approvedCreditsField,
   }),
   async run(input, ctx) {
     // 🚨 THE ROSTER GATE, WHICH THIS OP NEVER HAD. Its `model` enum offers
@@ -4268,6 +4287,7 @@ export const generateEnvironmentPlate: Operation<{
   baseAssetId?: string
   userNotes?: string
   confirm?: boolean
+  approvedCredits?: number
 }> = {
   id: 'slates_generate_environment_plate',
   billable: true,
@@ -4284,6 +4304,7 @@ export const generateEnvironmentPlate: Operation<{
       .describe('Optional base image to establish from (e.g. a rough location shot).'),
     userNotes: z.string().optional(),
     confirm: z.boolean().optional().describe(CONFIRM_PARAM),
+    approvedCredits: approvedCreditsField,
   }),
   async run(input, ctx) {
     requireGuideRead(ctx, toolModelFor('environment-plate'))
@@ -4551,11 +4572,10 @@ async function characterSheetInputCount(
  */
 async function sheetConfirmGate(
   ctx: OperationContext,
-  input: { baseAssetId?: string; confirm?: boolean },
+  input: { baseAssetId?: string; confirm?: boolean; approvedCredits?: number },
   { model, note }: { model: ImageModelId; note: string },
   inputImageCount: () => Promise<number>
 ): Promise<OperationResult | null> {
-  if (input.confirm) return null
   const inputImages = billsEachInputImage(model) ? await inputImageCount() : 0
   const costKey = imageCostKey(model, defaultImageResolutionFor(model), SHEET_TOOL_GPT_QUALITY, SHEET_TOOL_ASPECT_RATIO, inputImages)
   const cloud = ctx.cloud()
@@ -4564,7 +4584,10 @@ async function sheetConfirmGate(
     (await cloud.get<ModelRegistryResponse>(`/api/agent/models?costKey=${encodeURIComponent(costKey)}`)).models[0]
   if (!entry) throw new Error(`Model not in registry: ${costKey}`)
   const credits = creditCost(entry)
-  if (credits <= CONFIRM_CREDITS && !input.baseAssetId) return null
+  const list = listCredits(entry)
+  const requested = requestedCredits(ctx, input)
+  if (requested != null && list > requested) return toolPriceChanged(`${model} sheet`, requested, { credits: list, costKey })
+  if (!asksFirst(ctx, input, credits > CONFIRM_CREDITS || !!input.baseAssetId)) return null
   const previews = input.baseAssetId ? await previewAssets(ctx, [{ id: input.baseAssetId, type: 'image', role: 'base image' }]) : []
   return {
     text:
@@ -4572,7 +4595,7 @@ async function sheetConfirmGate(
       (previews.length ? ` Base image attached above: ${previews[0].ref}.` : '') +
       (inputImages > 1 ? ` The price counts ${inputImages} input images: this item's own pictures are sent with the base image.` : '') +
       (note ? ` ${note}` : '') +
-      ` Re-call with confirm=true once the user has OK'd this spend.`,
+      ` Re-call with confirm=true, approvedCredits=${list} once the user has OK'd this spend.`,
     images: previews.flatMap((p) => p.images),
     data: {
       requires_confirm: true,
@@ -4580,6 +4603,7 @@ async function sheetConfirmGate(
       variant: costKey,
       estimated_cents: credits,
       estimated_credits: credits,
+      approvedCredits: list,
       references: previews.map((p) => ({ role: p.role, ref: p.ref, asset_id: p.meta.asset_id, code: p.meta.code, label: p.meta.label, type: p.meta.type })),
     },
   }
@@ -4800,6 +4824,11 @@ function omniFlashSubstitution(asked: string, sent: string): string {
 /** The Muse Video 2 seats, all gated on the one desktop token `muse-video-2`. */
 const MUSE_VIDEO_2_SEATS = new Set<string>(['muse-video-2', 'muse-video-2-edit', 'muse-video-2-continue'])
 
+/** Seedance 2.6, 2.6 Flash and HappyWan at 4K arrived in one desktop release, on the one token `seedance-2-6`. */
+function needsSeedance26Desktop(model: string | null | undefined, resolution?: unknown): boolean {
+  return !!model && (!!SEEDANCE_26[model] || (model === 'happywan' && resolution === '4k'))
+}
+
 /**
  * A model id an op hands the desktop by name (a generation's, a Shot's or a draft's model), as this desktop knows
  * it: a GPT Image 2.6 seat goes through `gptImageSeatFor`, an Omni Flash 1.2 seat through `omniFlashSeatFor`
@@ -4813,6 +4842,7 @@ async function desktopModelId<M extends string | null | undefined>(
   seconds?: number,
   imageOptions?: NanoBananaOptions
 ): Promise<{ model: M; note: string }> {
+  if (needsSeedance26Desktop(model)) await desktop.requireCapability('seedance-2-6', feature)
   if (model === 'happywan') {
     await desktop.requireCapability('happywan', feature)
     return { model, note: '' }
@@ -5334,7 +5364,7 @@ export const generateImage: Operation<{
     // slates_generate_video) whenever reference assets are involved
     // regardless of cost — the LLM must see what it's referencing before
     // committing spend.
-    if ((totalCents > CONFIRM_CREDITS || referenceAssetIds.length > 0 || videoReferenceAssetId || ceiling.raised) && !input.confirm) {
+    if (asksFirst(ctx, input, totalCents > CONFIRM_CREDITS || referenceAssetIds.length > 0 || !!videoReferenceAssetId || ceiling.raised)) {
       if (referenceAssetIds.length === 0 && !videoReferenceAssetId) {
         return ok({
           requires_confirm: true,
@@ -5346,7 +5376,7 @@ export const generateImage: Operation<{
           ...(promptWarning ? { prompt_warning: promptWarning } : {}),
           message:
             (promptWarning ? `${promptWarning}\n\n` : '') +
-            `Cost: ${fmtCredits(totalCents)}. ${ceiling.sentence}Re-call with confirm=true to proceed, or pick a smaller resolution / count.${pressText}`,
+            `Cost: ${fmtCredits(totalCents)}. ${ceiling.sentence}Re-call with confirm=true, approvedCredits=${ceiling.credits} to proceed, or pick a smaller resolution / count.${pressText}`,
         })
       }
       const previews = await previewAssets(
@@ -5365,7 +5395,7 @@ export const generateImage: Operation<{
           `Review them against your prompt — every reference's role must be labeled in the prompt text. ` +
           `If the references suggest a different composition / style than the current prompt captures, REVISE the prompt before confirming. ` +
           `When you talk to the user about this gen, refer to each reference by its code (e.g. "${previews[0]?.ref ?? 'IMG-A?'}") — they'll see the matching badge in the Slates gallery.` +
-          `\n\n${ceiling.sentence}When ready, re-call slates_generate_image with confirm=true and the (possibly revised) prompt.${pressText}` +
+          `\n\n${ceiling.sentence}When ready, re-call slates_generate_image with confirm=true, approvedCredits=${ceiling.credits} and the (possibly revised) prompt.${pressText}` +
           (promptWarning ? `\n\n${promptWarning}` : ''),
         images: previews.flatMap((p) => p.images),
         data: {
@@ -5388,6 +5418,11 @@ export const generateImage: Operation<{
       }
     }
 
+    const requested = requestedCredits(ctx, input)
+    if (requested != null && listQuote > requested) {
+      return toolPriceChanged(`${imageModel} image`, requested, { credits: listQuote, costKey }, pressId)
+    }
+
     // Two paths:
     //   1. projectId given → route through the desktop's normal generation
     //      pipeline. Eric sees the progress card light up, the asset save
@@ -5399,9 +5434,6 @@ export const generateImage: Operation<{
     if (input.projectId) {
       const desktop = ctx.desktop()
       const approved = approvedSpend(ctx, input)
-      if (holdQuote && approved.approvedCredits != null && listQuote > approved.approvedCredits) {
-        return toolPriceChanged(`${imageModel} image`, approved.approvedCredits, { credits: listQuote, costKey })
-      }
       const result = await desktop.post<{
         success: boolean
         background?: boolean
@@ -5731,6 +5763,7 @@ export const editImage: Operation<{
   backgroundMode?: GptBackgroundId
   aspectRatio?: string
   confirm?: boolean
+  approvedCredits?: number
   background?: boolean
 }> = {
   id: 'slates_edit_image',
@@ -5750,6 +5783,7 @@ export const editImage: Operation<{
     backgroundMode: z.enum(GPT_BACKGROUNDS).optional().describe('Nano Banana 3, GPT Image, Seedream 5.5. transparent = PNG with alpha.'),
     aspectRatio: zEnum(IMAGE_ASPECT_RATIOS).optional().describe("Omit to keep the source picture's shape: the edit runs at the nearest ratio the model takes, and the reply names it. Each model's ratios: slates_generate_image's aspectRatio. A price dimension on GPT Image."),
     confirm: z.boolean().optional().describe(CONFIRM_PARAM),
+    approvedCredits: approvedCreditsField,
     background: z.boolean().optional().describe(BACKGROUND_DESCRIBE),
   }),
   async run(input, ctx) {
@@ -5824,19 +5858,23 @@ export const editImage: Operation<{
       (await cloud.get<ModelRegistryResponse>(`/api/agent/models?costKey=${encodeURIComponent(costKey)}`)).models[0]
     if (!entry) throw new Error(`Model not in registry: ${costKey}`)
     const totalCents = creditCost(entry)
+    const listQuote = listCredits(entry)
+    const requested = requestedCredits(ctx, input)
+    if (requested != null && listQuote > requested) return toolPriceChanged(`${editModel} edit`, requested, { credits: listQuote, costKey })
 
-    if (totalCents > CONFIRM_CREDITS && !input.confirm) {
+    if (asksFirst(ctx, input, totalCents > CONFIRM_CREDITS)) {
       const sourceRef = await lookupAssetRef(desktop, input.sourceAssetId)
       return ok({
         requires_confirm: true,
         variant: costKey,
         estimated_cents: totalCents,
         estimated_credits: totalCents,
+        approvedCredits: listQuote,
         source_ref: sourceRef,
         message:
           `Cost: ${fmtCredits(totalCents)} to edit ${sourceRef} with ${editModel} (${costKey})` +
           (aspectRatio && !input.aspectRatio ? `, at ${aspectRatio}, the ratio nearest the picture's shape. ` : '. ') +
-          `Re-call with confirm=true after the user explicitly OKs the spend. ` +
+          `Re-call with confirm=true, approvedCredits=${listQuote} after the user explicitly OKs the spend. ` +
           `When discussing with the user, refer to the source by its code (matches the gallery badge).`,
       })
     }
@@ -5953,6 +5991,7 @@ export const extractGridCells: Operation<{
   prompt?: string
   referenceAssetIds?: string[]
   confirm?: boolean
+  approvedCredits?: number
   background?: boolean
 }> = {
   id: 'slates_extract_grid_cells',
@@ -5973,6 +6012,7 @@ export const extractGridCells: Operation<{
     prompt: z.string().max(2500).optional().describe('Words for every cell (what the shot is). On the default seat @name and #look attach their pictures; the crop is image 1.'),
     referenceAssetIds: z.array(z.string()).max(13).optional().describe('Pictures added beside the crop (default seat only), UUIDs or badge codes.'),
     confirm: z.boolean().optional().describe(CONFIRM_PARAM),
+    approvedCredits: approvedCreditsField,
     background: z.boolean().optional().describe(BACKGROUND_DESCRIBE),
   }),
   async run(input, ctx) {
@@ -6000,11 +6040,14 @@ export const extractGridCells: Operation<{
     // refuses what the viewer would (not a grid, a cell the grid lacks, a seat it does not offer) before any spend.
     const quote = await desktop.quote<ExtractQuote>('/agent/generation/extract-quote', 'request', request)
     const gridName = grid.code ?? grid.id
-    if (quote.credits > CONFIRM_CREDITS && !input.confirm) {
+    const requested = requestedCredits(ctx, input)
+    if (requested != null && quote.credits > requested) return toolPriceChanged('extraction', requested, { credits: quote.credits })
+    if (asksFirst(ctx, input, quote.credits > CONFIRM_CREDITS)) {
       return ok({
         requires_confirm: true,
         estimated_credits: quote.credits,
         estimated_cents: quote.credits,
+        approvedCredits: quote.credits,
         cells: quote.cells,
         model: quote.model,
         resolution: quote.resolution,
@@ -6015,7 +6058,7 @@ export const extractGridCells: Operation<{
         message:
           `Cost: ${fmtCredits(quote.credits)} to extract ${quote.cells.length} cell${quote.cells.length === 1 ? '' : 's'} (${quote.cells.join(', ')}) of ${gridName} with ${quote.modelLabel} at ${quote.resolution}, ${fmtCredits(quote.creditsPerCell)} each. ` +
           (quote.notes.length ? `${quote.notes.join('. ')}. ` : '') +
-          `Re-call with confirm=true after the user explicitly OKs the spend. When discussing with the user, refer to the grid by its code (matches the gallery badge).`,
+          `Re-call with confirm=true, approvedCredits=${quote.credits} after the user explicitly OKs the spend. When discussing with the user, refer to the grid by its code (matches the gallery badge).`,
       })
     }
     approvedSpend(ctx)
@@ -6097,6 +6140,8 @@ function assertVideoCapabilities(input: {
   characterAssetIds?: string[]
   environmentAssetIds?: string[]
   styleAssetIds?: string[]
+  seedanceFace?: boolean
+  seedanceRealFace?: boolean
 }): { requires_clarification: true; missing: string[]; message: string } | null {
   // `checkVideoParams` is the verdict the desktop's composition check reads too
   // (the prompt bar, the agent route and the handlers), so the op and the app
@@ -6113,6 +6158,7 @@ function assertVideoCapabilities(input: {
       (input.characterAssetIds?.length ?? 0) +
       (input.environmentAssetIds?.length ?? 0) +
       (input.styleAssetIds?.length ?? 0),
+    face: seedanceFaceRoute(input),
   })
   return refusal
     ? { requires_clarification: true, missing: [refusal.field === 'references' ? 'videoResolution' : refusal.field], message: refusal.message }
@@ -6126,11 +6172,16 @@ function referenceVideoClips(input: { videoReferenceSecondsEach?: readonly numbe
   return [...(input.videoReferenceSecondsEach ?? []), ...(single ? [single] : [])]
 }
 
+/** The face route a request takes, as the shared checks read it. */
+function seedanceFaceRoute(input: { seedanceFace?: boolean; seedanceRealFace?: boolean }): boolean | 'real' {
+  return input.seedanceRealFace ? 'real' : !!input.seedanceFace
+}
+
 /** The reference-seconds gate, on every model: `checkReferenceSeconds` is the
  *  verdict the desktop, its handlers and the server's key derivation reach for
  *  the same clips, so a set quoted here is never refused after confirm. */
-function referenceSecondsRefusal(model: string, clips: readonly number[]): { requires_clarification: true; missing: string[]; message: string } | null {
-  const error = checkReferenceSeconds(model, 'video', clips).error
+function referenceSecondsRefusal(model: string, clips: readonly number[], face: boolean | 'real'): { requires_clarification: true; missing: string[]; message: string } | null {
+  const error = checkReferenceSeconds(model, 'video', clips, { face }).error
   return error
     ? { requires_clarification: true, missing: [], message: error.replace(/Trim (it|a clip) first\./, 'Trim $1 first with slates_trim_video.') }
     : null
@@ -6221,15 +6272,15 @@ export function videoCostKey(input: {
     // reaches 60, DOUBLE 2.0's ceiling of 30. Clamping a 2.5 quote at 30 would
     // quote a real key at a fraction of the real bill. The ladder itself lives in
     // MODEL_CAPABILITIES; only the per-version DEFAULT is stated below.
-    const v25 = input.model.startsWith('seedance-2.5')
-    const res = input.videoResolution ?? (v25 ? '720p' : '1080p')
+    const res = input.videoResolution ?? defaultVideoResolutionFor(input.model) ?? '720p'
+    const unmade = checkVideoResolution(input.model, res, input.model, seedanceFaceRoute(input))
+    if (unmade) throw new Error(unmade)
     const face = input.seedanceRealFace ? '-realface' : input.seedanceFace ? '-face' : ''
     if (refVideo.billed > 0) {
-      // EvoLink (the AI-face rail) bills a reference on max(input, output) +
-      // output on 2.0 and 2.5. Mirrors seedanceBilledRefSeconds in slate pricing.ts.
+      // Each rail bills a short reference its own way: seedanceBilledInputSeconds.
       // Never clamped: a total past the last priced key is no price at all, and
       // `referenceSecondsRefusal` has already refused a set outside the row's bounds.
-      const billedIn = face === '-face' ? Math.max(refVideo.billed, input.duration) : refVideo.billed
+      const billedIn = seedanceBilledInputSeconds(input.model, seedanceFaceRoute(input), refVideo.billed, input.duration)
       return `${input.model}${face}-vref-${res}-${billedIn + input.duration}s`
     }
     return `${input.model}${face}-${res}-${input.duration}s`
@@ -6256,12 +6307,8 @@ export function videoCostKey(input: {
     // addition to output duration", fal) and flips to `-vref-{res}-{T}s`,
     // T = in + out. Sound on or off, reference images and reference audio do
     // not move the price.
-    const res = input.videoResolution ?? defaultVideoResolutionFor(input.model)
-    if (refVideo.billed > 0) {
-      // Never clamped: a clamp bills a longer clip at a shorter one's price.
-      return `happywan-vref-${res}-${refVideo.billed + input.duration}s`
-    }
-    return `happywan-${res}-${input.duration}s`
+    const res = input.videoResolution ?? defaultVideoResolutionFor(input.model) ?? '720p'
+    return happyWanCostKey(res, input.duration, refVideo.billed)
   }
   if (input.model === 'muse-video-2') {
     // Mirrors the desktop's Muse Video 2 credit key. One rate per second at its
@@ -6470,6 +6517,9 @@ function resolveVideoModel(raw: string): {
   batch?: boolean
 } | null {
   let s = raw.trim().toLowerCase()
+  const prime = /^happywan-vref-4k-(\d+)s-in(\d+)s$/.exec(s)
+  // Its output and input seconds bill at two rates, so the key names both. The total marks it a reference key.
+  if (prime) return { model: 'happywan', videoResolution: '4k', duration: Number(prime[1]), billedSeconds: Number(prime[1]) + Number(prime[2]) }
   const vref = /^happywan-vref-(\d+p)-(\d+)s$/.exec(s)
   if (vref && MODEL_CAPABILITIES.happywan.videoResolution?.options.includes(vref[1] as VideoResolution)) {
     return { model: 'happywan', videoResolution: vref[1] as VideoResolution, billedSeconds: Number(vref[2]) }
@@ -6538,6 +6588,12 @@ function resolveVideoModel(raw: string): {
     'seedance-25': 'seedance-2.5',
     'seedance-2-5': 'seedance-2.5',
     'seedance2.5': 'seedance-2.5',
+    'seedance-26': 'seedance-2.6',
+    'seedance-2-6': 'seedance-2.6',
+    'seedance2.6': 'seedance-2.6',
+    'seedance-26-flash': 'seedance-2.6-flash',
+    'seedance-2-6-flash': 'seedance-2.6-flash',
+    'seedance2.6-flash': 'seedance-2.6-flash',
     seedance: 'seedance-2',
     // Every Omni Flash spelling lands on 1.2, the retired 1.1 id and its cost
     // keys (`omni-flash-720p-8s`) included: RETIRED_MODELS moves 1.1 to 1.2.
@@ -6833,7 +6889,7 @@ export const generateVideo: Operation<{
     background: z.boolean().optional().describe(BACKGROUND_DESCRIBE),
     confirm: z.boolean().optional().describe(CONFIRM_PARAM),
     confirmAdvisory: z.boolean().optional().describe('With confirm=true: pass true ONLY after informing the user of a pre-flight quality advisory and getting their explicit OK to proceed as requested.'),
-    approvedCredits: z.number().int().positive().optional().describe('With confirm=true: the credits the pre-flight named and the user approved. A call that now prices higher runs nothing and answers with the new price.'),
+    approvedCredits: approvedCreditsField,
     folderId: folderIdField,
   }),
   async run(input, ctx) {
@@ -6860,7 +6916,7 @@ export const generateVideo: Operation<{
     // A host can confirm by replaying the parsed input. Preserve the pasted cost key for that second quote.
     input = { ...input }
     const requestedRefKey = resolved.billedSeconds !== undefined ? input.model.trim().toLowerCase() : undefined
-    if (resolved.billedSeconds !== undefined && input.duration === undefined) {
+    if (resolved.billedSeconds !== undefined && resolved.duration === undefined && input.duration === undefined) {
       const clips = referenceVideoClips(input)
       if (clips.length) input.duration = resolved.billedSeconds - checkReferenceSeconds(resolved.model, 'video', clips).billed
     }
@@ -7040,7 +7096,7 @@ export const generateVideo: Operation<{
       videoReferenceSecondsEach: input.videoReferenceSecondsEach,
       videoReferenceSeconds: input.videoReferenceAssetId ? input.videoReferenceSeconds : undefined,
     })
-    const refSecondsErr = referenceSecondsRefusal(input.model, referenceClips)
+    const refSecondsErr = referenceSecondsRefusal(input.model, referenceClips, seedanceFaceRoute(input))
     if (refSecondsErr) return ok(refSecondsErr)
     // Frames beside reference video or audio, every model: the verdict the desktop's composer reaches.
     const framesErr = checkFramesWithReferenceMedia(input.model, {
@@ -7184,6 +7240,9 @@ export const generateVideo: Operation<{
     if (input.model === 'happywan') {
       await ctx.desktop().requireCapability('happywan', 'HappyWan video generation')
     }
+    if (needsSeedance26Desktop(input.model, input.videoResolution)) {
+      await ctx.desktop().requireCapability('seedance-2-6', input.model === 'happywan' ? 'HappyWan at 4K' : `${getModelFact(input.model)?.label} video generation`)
+    }
     if (input.model === 'muse-video-2') {
       await ctx.desktop().requireCapability('muse-video-2', 'Muse Video 2 video generation')
     }
@@ -7232,14 +7291,14 @@ export const generateVideo: Operation<{
     // A video reference bills combined input+output seconds (the vref key) —
     // the quote needs the clip's length. The server probes the uploaded ref
     // and corrects the key anyway, so this only gates quote accuracy.
-    // 🚨 Seedance 2.5 PROMPT-INTENT PRE-FLIGHT. With references attached, the
+    // 🚨 Seedance PROMPT-INTENT PRE-FLIGHT. With references attached, the
     // provider sorts a request into one of five task types from the roles PLUS
     // the prompt's intent, then fails a mismatch ASYNCHRONOUSLY — after the task
     // queues and credits are reserved. Catch it before the spend, NAME the words,
     // and never rewrite the prompt (the prompt-transparency invariant). The
     // refusal waits for the quote below, because a yes to it sends the job and spends.
     let intentHits: string[] = []
-    if (input.model === 'seedance-2.5') {
+    if (seedanceReadsTaskFromPrompt(input.model, input.seedanceRealFace ? 'real' : input.seedanceFace)) {
       // 🚨 EVERY reference shape counts, singular AND plural. The classifier
       // engages on the presence of reference ROLES, and the plural arrays are
       // the surface new callers use — listing only the deprecated singular ones
@@ -7394,7 +7453,7 @@ export const generateVideo: Operation<{
     if (approvedCredits != null && quotedCredits > approvedCredits) {
       return ok(videoPriceChanged(input.model, costKey, quotedCredits, approvedCredits, { debit: totalCents }))
     }
-    if (intentHits.length > 0 && !input.confirm) {
+    if (intentHits.length > 0 && asksFirst(ctx, input, true)) {
       return ok({
         requires_clarification: true,
         confirm_sends_as_written: true,
@@ -7403,7 +7462,7 @@ export const generateVideo: Operation<{
         estimated_credits: totalCents,
         approvedCredits: quotedCredits,
         message:
-          `Seedance 2.5 reads ${intentHits.map((w) => `"${w}"`).join(', ')} in this prompt as an EDIT or EXTEND instruction and may run it as a video edit, ` +
+          `${getModelFact(input.model)?.label ?? input.model} reads ${intentHits.map((w) => `"${w}"`).join(', ')} in this prompt as an EDIT or EXTEND instruction and may run it as a video edit, ` +
           `which fails after the job has queued. If you mean to edit an existing clip, call slates_edit_video with model "seedance-2.5-edit". ` +
           `If you mean a fresh shot, describe the finished frame instead of an instruction to change one ("the workshop bench, clear and uncluttered" rather than "remove the tripod"). ` +
           `Sending it as written costs ${fmtCredits(totalCents)}. Pass confirm=true, approvedCredits=${quotedCredits} to send it as written.`,
@@ -7534,7 +7593,8 @@ export const generateVideo: Operation<{
       !input.seedanceDraft &&
       videoRefIds.length === 0 &&
       totalCents > CONFIRM_CREDITS &&
-      supportsDraftResolution(input.model)
+      supportsFinishableDraft(input.model) &&
+      videoResolutionsFor(input.model, seedanceFaceRoute(input)).includes('480p')
     ) {
       const draftKey = videoCostKey({
         model: input.model as VideoModel,
@@ -7552,9 +7612,7 @@ export const generateVideo: Operation<{
           draftCredits = candidate
           draftHint =
             `Draft hint: a 480p draft costs ${fmtCredits(candidate)} vs ${fmtCredits(totalCents)} at ${input.videoResolution} (no blocking/motion ref locks motion yet)` +
-            (supportsFinishableDraft(input.model)
-              ? ' — test motion on a draft (seedanceDraft=true) and finish keepers with slates_finish_draft.'
-              : '.')
+            ' — test motion on a draft (seedanceDraft=true) and finish keepers with slates_finish_draft.'
         }
       }
     }
@@ -7593,7 +7651,7 @@ export const generateVideo: Operation<{
     const hasReferences = referenceRefs.length > 0
     const quoteWarnings = quote?.warnings
 
-    if ((totalCents > CONFIRM_CREDITS || hasReferences || quoteWarnings?.length) && !input.confirm) {
+    if (asksFirst(ctx, input, totalCents > CONFIRM_CREDITS || hasReferences || !!quoteWarnings?.length)) {
       const previews = hasReferences ? await previewAssets(ctx, referenceRefs) : []
       const refLines = previews.map((p) => `  - ${p.role}: ${p.ref}`).join('\n')
       const refSummary = hasReferences
@@ -7840,6 +7898,7 @@ export const generateAudio: Operation<{
   imageReferenceAssetId?: string
   background?: boolean
   confirm?: boolean
+  approvedCredits?: number
   folderId?: string | null
 }> = {
   id: 'slates_generate_audio',
@@ -7916,6 +7975,7 @@ export const generateAudio: Operation<{
       .describe('seed-audio-1.5 only — ONE image asset to score what is in frame. MUTUALLY EXCLUSIVE with audioReferenceAssetIds.'),
     background: z.boolean().optional().describe(BACKGROUND_DESCRIBE),
     confirm: z.boolean().optional().describe(CONFIRM_PARAM),
+    approvedCredits: approvedCreditsField,
     folderId: folderIdField,
   }),
   run: async (input, ctx) => {
@@ -8082,13 +8142,18 @@ export const generateAudio: Operation<{
     }
     const totalCents = creditCost(entry)
 
-    if (!input.confirm && totalCents > CONFIRM_CREDITS) {
+    const listQuote = listCredits(entry)
+    const requested = requestedCredits(ctx, input)
+    if (requested != null && listQuote > requested) return toolPriceChanged(`${input.model} audio`, requested, { credits: listQuote, costKey })
+
+    if (asksFirst(ctx, input, totalCents > CONFIRM_CREDITS)) {
       return ok({
         requires_confirm: true,
         model: input.model,
         variant: costKey,
         cost_credits: totalCents,
         cost_display: fmtCredits(totalCents),
+        approvedCredits: listQuote,
         message:
           `${input.model} audio will cost ${fmtCredits(totalCents)}. ` +
           (input.model === 'seed-audio-1.5'
@@ -8096,7 +8161,7 @@ export const generateAudio: Operation<{
             : cloneMode === 'activate'
               ? 'This includes the one-time voice clone setup charge for this clip (future takes with the same clip bill speech only). '
               : '') +
-          'Confirm with the user, then call again with confirm: true.',
+          `Confirm with the user, then call again with confirm=true, approvedCredits=${listQuote}.`,
       })
     }
 
@@ -8107,7 +8172,7 @@ export const generateAudio: Operation<{
       await desktop.requireCapability('background-generation', 'background generation')
     }
 
-    const approved = approvedSpend(ctx)
+    const approved = approvedSpend(ctx, input)
     const maxCredits =
       approved.approvedCredits !== undefined ? Math.min(totalCents, approved.approvedCredits) : totalCents
     const result = await desktop.post<{
@@ -8240,6 +8305,7 @@ export const editVideo: Operation<{
   seedanceFace?: boolean
   background?: boolean
   confirm?: boolean
+  approvedCredits?: number
   folderId?: string | null
 }> = {
   id: 'slates_edit_video',
@@ -8277,6 +8343,7 @@ export const editVideo: Operation<{
     seedanceFace: z.boolean().optional().describe(`seedance-2.5-edit ONLY: set true when a CHARACTER FACE is visible in the clip. Without it a face is blocked outright; with it the edit is priced higher: quote it with slates_estimate_generation_cost by its cost key as model (${seedanceEditCostKey({ duration: SEEDANCE_25_EDIT_MIN_SECONDS, videoResolution: defaultVideoResolutionFor('seedance-2.5-edit') as VideoResolution, seedanceFace: true })} for ${SEEDANCE_25_EDIT_MIN_SECONDS}s at ${defaultVideoResolutionFor('seedance-2.5-edit')}). A face edit submitted without this flag is rejected, not silently downgraded.`),
     background: z.boolean().optional().describe(BACKGROUND_DESCRIBE),
     confirm: z.boolean().optional().describe(CONFIRM_PARAM),
+    approvedCredits: approvedCreditsField,
     folderId: folderIdField,
   }),
   async run(input, ctx) {
@@ -8403,10 +8470,14 @@ export const editVideo: Operation<{
       (await cloud.get<ModelRegistryResponse>(`/api/agent/models?costKey=${encodeURIComponent(costKey)}`)).models[0]
     if (!entry) throw new Error(`Model variant not in registry: ${costKey}`)
     const totalCents = creditCost(entry)
+    // What the edit is approved at and sent held to, in the desktop's unit.
+    const quotedCredits = listCredits(entry)
+    const requested = requestedCredits(ctx, input)
+    if (requested != null && quotedCredits > requested) return toolPriceChanged(`${model} edit`, requested, { credits: quotedCredits, costKey })
 
     // Confirm gate — look-first: preview the source clip + refs so the LLM
     // sees what it's editing before committing spend (mirrors generateVideo).
-    if ((totalCents > CONFIRM_CREDITS || refInputs.length > 1) && !input.confirm) {
+    if (asksFirst(ctx, input, totalCents > CONFIRM_CREDITS || refInputs.length > 1)) {
       const previews = await previewAssets(ctx, [
         { id: sourceId, type: 'video' as const, role: 'source clip' },
         ...characterAssetIds.map((id) => ({ id, type: 'image' as const, role: 'subject element' })),
@@ -8415,10 +8486,11 @@ export const editVideo: Operation<{
       return {
         text:
           `Cost: ${fmtCredits(totalCents)} to ${model === 'muse-video-2-continue' ? `continue a ${clipSeconds.toFixed(1)}s clip with ${billedSeconds}s of new footage` : `edit a ${billedSeconds}s clip`} with ${model} (${costKey}). ` +
-          `${refEcho} Re-call with confirm=true after the user explicitly OKs the spend.`,
+          `${refEcho} Re-call with confirm=true, approvedCredits=${quotedCredits} after the user explicitly OKs the spend.`,
         images: previews.flatMap((p) => p.images),
         data: {
           requires_confirm: true,
+          approvedCredits: quotedCredits,
           model,
           variant: costKey,
           billed_seconds: billedSeconds,
@@ -8431,14 +8503,8 @@ export const editVideo: Operation<{
       }
     }
 
-    approvedSpend(ctx)
-    const result = await desktop.post<{
-      success: boolean
-      background?: boolean
-      asset?: Record<string, unknown>
-      generationId?: string
-      error?: string
-    }>('/agent/generation/edit-video', {
+    const approved = approvedSpend(ctx, input)
+    const result = await desktop.post<ToolRunAnswer>('/agent/generation/edit-video', {
       projectId: input.projectId,
       model: seat.model,
       prompt: input.prompt,
@@ -8453,7 +8519,9 @@ export const editVideo: Operation<{
       seedanceFace: input.seedanceFace,
       ...folderBody(input.folderId),
       background: input.background,
+      ...heldBody(quotedCredits, approved.quoteFingerprint),
     })
+    if (result.quoteExceeded) return toolPriceChanged(`${model} edit`, quotedCredits, result.quoteExceeded)
     if (!result.success) throw new Error(result.error ?? 'Video edit failed')
     if (result.background) {
       const ids = result.generationId ? [result.generationId] : []
@@ -9288,7 +9356,7 @@ const studioImageInput = z.object({
   aspectRatio: zEnum(NB3_STUDIO_ASPECT_RATIOS).optional(),
   folderId: folderIdField,
   requestId: z.string().uuid().optional().describe('Optional stable UUID; reuse on retry so one run never pays twice.'),
-  approvedCredits: z.number().int().positive().optional(),
+  approvedCredits: approvedCreditsField,
   confirm: z.boolean().optional().describe(CONFIRM_PARAM),
 }).strict()
 
@@ -9343,7 +9411,7 @@ export const imageStudio: Operation<z.infer<typeof studioImageInput>> = {
     const echo = describeResolvedRefs(refInputs, refs)
     const price = await studioImagePrice(ctx, costKey)
     const requestId = input.requestId ?? randomUUID()
-    if (price.credits > CONFIRM_CREDITS && !input.confirm) {
+    if (asksFirst(ctx, input, price.credits > CONFIRM_CREDITS)) {
       return ok({
         requires_confirm: true, variant: costKey, estimated_credits: price.credits, approvedCredits: price.list, requestId,
         message: `Cost: ${fmtCredits(price.credits)}. ${echo ? echo + ' ' : ''}After approval, re-call with confirm=true, approvedCredits=${price.list} and requestId=${requestId}. Reuse this ID on retry.`,
@@ -9384,7 +9452,7 @@ export const upscaleImage: Operation<{
     factor: z.union([z.literal(2), z.literal(4)]).optional(),
     engine: z.enum(['topaz', 'nano-banana-3']).optional(),
     resolution: z.enum(NB3_UPSAMPLE_RESOLUTIONS).optional(),
-    approvedCredits: z.number().int().positive().optional(),
+    approvedCredits: approvedCreditsField,
     confirm: z.boolean().optional().describe(CONFIRM_PARAM),
     requestId: z.string().uuid().optional().describe('A new UUID per intended upscale; the same one on a retry. Absent: one is made for this call.'),
   }).strict(),
@@ -9414,7 +9482,7 @@ export const upscaleImage: Operation<{
     // confirmed call and any retry of it then carry one id, so a retry after a
     // dropped connection waits on the same run instead of paying again.
     const requestId = input.requestId ?? randomUUID()
-    if (credits > CONFIRM_CREDITS && !input.confirm) {
+    if (asksFirst(ctx, input, credits > CONFIRM_CREDITS)) {
       return ok({
         requires_confirm: true, estimated_credits: credits, estimated_cents: credits, approvedCredits: list, requestId,
         ...(quote ? { factor: quote.factor, width: quote.width, height: quote.height, outWidth: quote.outWidth, outHeight: quote.outHeight } : { resolution, variant: costKey }),
@@ -14413,6 +14481,7 @@ async function requireDraftShotDesktop(desktop: SlatesDesktopClient, model: stri
   } else if (params?.videoResolution === '4k') {
     const target = model ?? (read ? (await read()).model : undefined)
     if (target === 'seedance-2.5') await desktop.requireCapability('seedance-drafts', 'saving a native 4K Seedance Shot')
+    if (needsSeedance26Desktop(target, '4k')) await desktop.requireCapability('seedance-2-6', 'saving a 4K Shot on this model')
   }
 }
 
@@ -15510,6 +15579,9 @@ export const generateFromShots: Operation<{
     if (!input.draft && details.some((shot) => shot.model === 'kling-v4.5')) {
       await desktop.requireCapability('kling-4-5', 'generating saved Kling 4.5 Preview Shots')
     }
+    if (!input.draft && details.some((shot) => needsSeedance26Desktop(shot.model, shot.params?.videoResolution))) {
+      await desktop.requireCapability('seedance-2-6', 'generating saved Seedance 2.6 or HappyWan 4K Shots')
+    }
     const { draft, note: seatNote } = await desktopDraft(desktop, input.draft)
     const shotIds = [...new Set(details.map((d) => d.id))]
     const quote = await desktop.quote<DesktopShotQuote>('/agent/shots/quote', 'input', { projectId: details[0].projectId, shotIds, draft })
@@ -16082,6 +16154,7 @@ export function resolveGuideTopic(topic: string): string | null {
   ) {
     return 'slates-prompting-seedance-2-5'
   }
+  if (/^seedance-2[.\-]6(?:\b|$)/.test(t)) return 'slates-prompting-seedance-2-6'
   if (t.startsWith('seedance')) return 'slates-prompting-seedance'
   // Style names → the per-style prompting guide (photoreal/anime/painterly/
   // 3d-render across Seedance/Kling/Nano Banana). Matches the style-library ids plus

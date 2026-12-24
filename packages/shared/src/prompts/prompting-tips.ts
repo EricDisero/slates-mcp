@@ -56,6 +56,7 @@ export type PromptingTipsKey =
   | 'seedance'
   | 'seedance-2-5'
   | 'seedance-2-5-edit'
+  | 'seedance-2-6'
   | 'kling-4-5'
   | 'omni-flash'
   | 'omni-flash-edit'
@@ -200,9 +201,31 @@ const SEEDANCE_25: PromptingTipsEntry = {
   ],
   footer: [
 '30 image references is a budget, not a target — 2-4 strong references still beat both extremes, one per role. ByteDance\'s own ceilings for 2.5: 1-8 subjects bound by image reference stay stable (9-12 works but needs re-rolls), 1-5 subjects bound by video or audio reference, and 5-10 seconds is the sweet spot for a reference clip. Unlike 2.0, a multi-view turnaround sheet can be a single subject reference here — past 5 subjects, go back to one view per image. The larger budget is for long multi-shot takes and for video plus audio references alongside images.',
-    'A reference VIDEO bills input seconds PLUS output seconds, and 2.5 accepts references up to 30s combined — so a 20-second reference driving a 20-second output bills 40 seconds. On a Face row the reference counts as at least as long as the output: a 5-second reference on a 20-second output bills 40 seconds, not 25. The Generate button shows the total.',
+    'A reference VIDEO bills input seconds PLUS output seconds, and 2.5 accepts references up to 30s combined — so a 20-second reference driving a 20-second output bills 40 seconds. On a Face row the reference counts as at least as long as the output: a 5-second reference on a 20-second output bills 40 seconds, not 25. With Face off, it counts as at least two thirds of the output: a 5-second reference on a 15-second output bills 25 seconds, not 20. The Generate button shows the total.',
     ...(SEEDANCE.footer ?? []).slice(0, 2),
     'Frames and reference images stay mutually exclusive, and on a first/last-frame generation Seedance 2.5 chooses the aspect ratio itself — the ratio control shows "Adaptive" because the start frame decides the shape.',
+  ],
+}
+
+const SEEDANCE_26_TIPS: PromptingTipsEntry = {
+  label: 'Seedance 2.6 and 2.6 Flash',
+  intro: ['Seedance 2.6 renders up to native 4K (Pro). Flash costs less per second and renders up to 1080p. Neither has Draft Mode: make drafts on Seedance 2.5.'],
+  columns: [[
+    {
+      heading: 'Give each reference a job',
+      example: 'Use Image 1 for the courier, Video 1 for the dolly move, and Audio 1 for her voice.',
+      note: 'Number images, videos and audio separately. Spell out which subject or property each reference controls.',
+    },
+  ], [
+    {
+      heading: 'Block the action in whole-second beats',
+      example: '0–2 seconds: she turns into the alley with the parcel. 2–5 seconds: she stops, and the camera settles beside her.',
+      note: 'Name what visibly changes in each beat. If you supply a start or end frame, let the frame set the shape.',
+    },
+  ]],
+  footer: [
+    'With Face on and a reference attached, words like add, remove, replace, change, extend or continue can turn a new take into an edit, which then fails. Describe the finished shot instead.',
+    'A reference VIDEO bills its seconds plus the output. A short one counts as at least two thirds of the output, or the full output with Face on: a 2-second reference on a 30-second take bills 50 seconds, or 60 with Face. The Generate button shows the total.',
   ],
 }
 
@@ -996,6 +1019,7 @@ export const PROMPTING_TIPS: Record<PromptingTipsKey, PromptingTipsEntry> = {
   seedance: SEEDANCE,
   'seedance-2-5': SEEDANCE_25,
   'seedance-2-5-edit': SEEDANCE_25_EDIT,
+  'seedance-2-6': SEEDANCE_26_TIPS,
   'kling-4-5': KLING_4_5,
   'omni-flash': OMNI_FLASH,
   'omni-flash-edit': OMNI_FLASH_EDIT,

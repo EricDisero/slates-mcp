@@ -303,7 +303,7 @@ export const MODEL_FACTS: ModelFact[] = [
     kind: 'video',
     ...caps('seedance-2'),
     audioRefNeedsCompanion: true,
-    notes: 'The lower-cost Seedance seat through native 4K (Pro), with the same physics, effects and scale strengths; shorter takes, fewer references, no timestamps. VIDEO-ONLY.',
+    notes: 'The lowest-cost Seedance at native 4K (Pro). Shorter takes and fewer references than Seedance 2.5, and no timestamps. VIDEO-ONLY.',
   },
   {
     id: 'seedance-2.5',
@@ -315,7 +315,27 @@ export const MODEL_FACTS: ModelFact[] = [
     ...caps('seedance-2.5'),
     // No companion requirement — audio-only references are one of the things
     // the second seat actually buys.
-    notes: 'DEFAULT VIDEO MODEL — the strongest seat for physics, effects, scale and hero shots, and the only Seedance that takes long single takes, many references, audio-only references and integer-second timestamps. Generate directly through native 4K (Pro), or finish a selected 480p draft at 1080p or 4K. The final is billed separately at full duration. LENGTH is the price dial — quote long takes first. VIDEO-ONLY. Timestamp grammar and the edit/extend words that make the provider reclassify and fail a generation are in slates-prompting-seedance-2-5.',
+    notes: 'DEFAULT VIDEO MODEL. Takes long single takes, many references, audio-only references and integer-second timestamps, and is the only Seedance with draft mode. Generate directly through native 4K (Pro), or finish a selected 480p draft at 1080p or 4K. The final is billed separately at full duration. LENGTH is the price dial — quote long takes first. VIDEO-ONLY. Timestamp grammar and the edit/extend words that make the provider reclassify and fail a generation are in slates-prompting-seedance-2-5.',
+  },
+  {
+    id: 'seedance-2.6',
+    tipsKey: 'seedance-2-6',
+    route: 'generate',
+    tier: 'specialist',
+    label: 'Seedance 2.6',
+    kind: 'video',
+    ...caps('seedance-2.6'),
+    notes: 'Long single takes through native 4K (Pro), with many image, video and audio references. No draft mode: draft on Seedance 2.5. VIDEO-ONLY. The words that make the Face route read a take as an edit are in slates-prompting-seedance-2-6.',
+  },
+  {
+    id: 'seedance-2.6-flash',
+    tipsKey: 'seedance-2-6',
+    route: 'generate',
+    tier: 'specialist',
+    label: 'Seedance 2.6 Flash',
+    kind: 'video',
+    ...caps('seedance-2.6-flash'),
+    notes: 'The lowest price per second of any Seedance, through 1080p, with fewer references than Seedance 2.6. No draft mode: draft on Seedance 2.5. VIDEO-ONLY. It shares the Seedance 2.6 guide.',
   },
   {
     id: 'seedance-2.5-edit',

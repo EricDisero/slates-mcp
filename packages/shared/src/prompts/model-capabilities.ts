@@ -627,6 +627,78 @@ export const AGENT_ROUTE_PROVIDER = 'fal'
 // 2026-08-16. A relocation, not a re-derivation — the three slates-api checkers
 // prove it (see the header).
 
+// Provider list rates per billed second at 16:9. See slates-api/PRICING.md.
+export const SEEDANCE_26: Readonly<Record<string, {
+  byteplusId: string
+  falRoot: string
+  byteplus: { base: Record<string, number>; vref: Record<string, number> }
+  evolink: { base: Record<string, number>; vref: Record<string, number> }
+  fal: { base: Record<string, number>; vref: Record<string, number> }
+} | undefined>> = {
+  'seedance-2.6': {
+    byteplusId: 'dreamina-seedance-2-6-261215',
+    falRoot: 'bytedance/seedance-2.6',
+    byteplus: { base: { '720p': 0.253, '1080p': 0.622, '4k': 1.011 }, vref: { '720p': 0.1512, '1080p': 0.37422, '4k': 0.62208 } },
+    evolink: { base: { '720p': 0.293 * 1.1, '1080p': 0.721 * 1.1, '4k': 1.164 * 1.1 }, vref: { '720p': 0.176 * 1.1, '1080p': 0.434 * 1.1, '4k': 0.716 * 1.1 } },
+    fal: { base: { '720p': 0.50544, '1080p': 1.24416, '4k': 2.02176 }, vref: { '720p': 0.3024, '1080p': 0.74844, '4k': 1.24416 } },
+  },
+  'seedance-2.6-flash': {
+    byteplusId: 'dreamina-seedance-2-6-flash-261215',
+    falRoot: 'bytedance/seedance-2.6/flash',
+    byteplus: { base: { '480p': 0.050, '720p': 0.102, '1080p': 0.204 }, vref: { '480p': 0.030744, '720p': 0.06048, '1080p': 0.1215 } },
+    evolink: {
+      base: { '480p': 0.059 / 0.8 * 1.1, '720p': 0.115 / 0.8 * 1.1, '1080p': 0.232 / 0.8 * 1.1 },
+      vref: { '480p': 0.037 / 0.8 * 1.1, '720p': 0.069 / 0.8 * 1.1, '1080p': 0.138 / 0.8 * 1.1 },
+    },
+    fal: { base: { '720p': 0.20304, '1080p': 0.40824 }, vref: { '720p': 0.12096, '1080p': 0.243 } },
+  },
+}
+
+/**
+ * The reference-video seconds a Seedance take bills on top of its output, from
+ * the ceiled combined reference seconds. The one home of the rule: the server,
+ * the desktop quote and the agent quote all call it.
+ *   - EvoLink (`face` true) bills the longer of input and output.
+ *   - BytePlus (`face` false) bills at least two thirds of the output, rounded
+ *     up, on 2.5 and 2.6. Its calculator's rows: slates-api docs/seedance-2-6-and-happywan-4k.md.
+ *   - fal (`face` 'real') bills the input as given.
+ */
+export function seedanceBilledInputSeconds(model: string, face: boolean | 'real' | undefined, input: number, output: number): number {
+  if (input <= 0) return 0
+  if (face === true && model !== 'seedance-2.5-edit') return Math.max(input, output)
+  if ((SEEDANCE_26[model] || model === 'seedance-2.5') && !face) return Math.max(input, Math.ceil((output * 2) / 3))
+  return input
+}
+
+/**
+ * Whether the provider decides from the prompt's words if a request with
+ * references is a new take or an edit. Seedance 2.5 does. On 2.6 and Flash,
+ * BytePlus is sent the task by name and fal defaults to it, so only the AI-face
+ * route (`face` true, EvoLink) does.
+ */
+export function seedanceReadsTaskFromPrompt(model: string, face: boolean | 'real' | undefined): boolean {
+  return model === 'seedance-2.5' || (!!SEEDANCE_26[model] && face === true)
+}
+
+export const HAPPYWAN_4K_OUTPUT_RATE = 0.51
+export const HAPPYWAN_4K_INPUT_RATE = 0.31
+
+export function happyWanCostKey(resolution: string, output: number, input = 0): string {
+  if (input <= 0) return `happywan-${resolution}-${output}s`
+  if (resolution === '4k') return `happywan-vref-4k-${output}s-in${input}s`
+  return `happywan-vref-${resolution}-${input + output}s`
+}
+
+const SEEDANCE_26_COMMON: ModelCapability = {
+  maxPromptLength: 4000,
+  aspectRatios: SEEDANCE_ASPECT_RATIOS,
+  duration: { min: 4, max: 30, mode: 'continuous' },
+  maxReferenceVideoSeconds: 30,
+  maxReferenceAudioSeconds: 30,
+  referenceVideoSecondsBasis: 'billed',
+  minReferenceVideoSeconds: 2,
+}
+
 export const MODEL_CAPABILITIES: Record<string, ModelCapability> = {
   // ── Image models ───────────────────────────────────────────────────────────
 
@@ -828,9 +900,8 @@ export const MODEL_CAPABILITIES: Record<string, ModelCapability> = {
     standaloneLastFrame: true,
     maxPromptLength: 20000,
     aspectRatios: HAPPYWAN_ASPECT_RATIOS,
-    // fal enum 480p / 720p / 1080p, schema default 1080p. Default 720p so a 45s
-    // take does not surprise at 450 credits.
-    videoResolution: { options: ['480p', '720p', '1080p'], default: '720p' },
+    // 4K uses HappyWan Prime. All lower resolutions use HappyWan Standard.
+    videoResolution: { options: ['480p', '720p', '1080p', '4k'], default: '720p' },
     // integer 2-45, or null ("smart duration", refused server-side).
     duration: { min: 2, max: 45, mode: 'continuous' },
     // fal reference-to-video OpenAPI: maxItems 50 images, 10 videos (2-45s each,
@@ -1050,6 +1121,22 @@ export const MODEL_CAPABILITIES: Record<string, ModelCapability> = {
     previsSupport: 'supported',
   },
 
+  'seedance-2.6': {
+    ...SEEDANCE_26_COMMON,
+    videoResolution: { options: ['720p', '1080p', '4k'], default: '720p' },
+    maxIngredientImages: 30,
+    maxReferenceVideos: 10,
+    maxReferenceAudio: 10,
+    maxReferenceFilesTotal: 50,
+  },
+  'seedance-2.6-flash': {
+    ...SEEDANCE_26_COMMON,
+    videoResolution: { options: ['480p', '720p', '1080p'], default: '720p' },
+    maxIngredientImages: 10,
+    maxReferenceVideos: 5,
+    maxReferenceAudio: 5,
+    maxReferenceFilesTotal: 20,
+  },
   'seedance-2.5-edit': {
     maxPromptLength: 4000,
     aspectRatios: SEEDANCE_ASPECT_RATIOS,
@@ -1318,10 +1405,13 @@ export function upscaledFrom(model: string, resolution: string | undefined): Vid
   return MODEL_CAPABILITIES[model]?.videoResolution?.upscaledFrom?.[resolution as VideoResolution]
 }
 
-export function videoResolutionsFor(model: string): VideoResolution[] {
+/** `face` 'real': the real-person route, which makes fewer sizes on some rows. */
+export function videoResolutionsFor(model: string, face?: boolean | 'real'): VideoResolution[] {
   const vr = MODEL_CAPABILITIES[model]?.videoResolution
   if (!vr) return []
-  return vr.fixed ? [vr.fixed] : vr.options
+  const all = vr.fixed ? [vr.fixed] : vr.options
+  const real = face === 'real' ? SEEDANCE_26[model]?.fal.base : undefined
+  return real ? all.filter((r) => Object.hasOwn(real, r)) : all
 }
 
 /** The resolution a model would actually run at. Fixed wins; else keep a legal
@@ -1629,6 +1719,51 @@ export function referenceClipInBounds(model: string, kind: 'video' | 'audio', se
   return !clip || (seconds >= clip.min && seconds <= clip.max + tolerance)
 }
 
+export interface ReferenceSecondsLimits { minSeconds?: number; minTotalSeconds?: number; maxTotalSeconds?: number }
+
+/**
+ * The measured seconds each Seedance provider takes, per clip and in total, with no rounding: 1.96s is under 2s and
+ * 30.04s is over 30s. The app refuses on them before anything uploads, and the server again on what arrived.
+ * Pages: slates-api src/lib/seedance-reference-limits.ts, which holds each provider's other limits.
+ */
+export const SEEDANCE_REFERENCE_SECONDS: Readonly<Record<'byteplus' | 'evolink' | 'fal',
+  Readonly<Record<'2.0' | '2.5', Readonly<Record<'video' | 'audio', ReferenceSecondsLimits>>>>>> = {
+  byteplus: {
+    '2.0': { video: { minSeconds: 2, maxTotalSeconds: 15 }, audio: { minSeconds: 2, maxTotalSeconds: 15 } },
+    '2.5': { video: { minSeconds: 2, maxTotalSeconds: 30 }, audio: { minSeconds: 2, maxTotalSeconds: 30 } },
+  },
+  evolink: {
+    '2.0': { video: { minSeconds: 2, maxTotalSeconds: 15 }, audio: { minSeconds: 2, maxTotalSeconds: 15 } },
+    '2.5': { video: { minSeconds: 2, maxTotalSeconds: 30 }, audio: { minSeconds: 2, maxTotalSeconds: 30 } },
+  },
+  fal: {
+    '2.0': { video: { minTotalSeconds: 2, maxTotalSeconds: 15 }, audio: { maxTotalSeconds: 15 } },
+    '2.5': { video: { minSeconds: 1.8, maxTotalSeconds: 30.2 }, audio: { minSeconds: 1.8, maxTotalSeconds: 30.2 } },
+  },
+}
+
+/** The first of those limits a set of measured clips breaks, in plain words, or null. */
+export function referenceDurationProblem(
+  kind: 'video' | 'audio', clips: readonly number[], limits: ReferenceSecondsLimits, label: string
+): { error: string; code: 'CLIP_TOO_SHORT' | 'CLIP_TOO_LONG' } | null {
+  if (!clips.length) return null
+  const { minSeconds, minTotalSeconds, maxTotalSeconds } = limits
+  const measured = (seconds: number): string => `${Math.round(seconds * 100) / 100}s`
+  const what = kind === 'audio' ? 'audio clip' : 'video'
+  const short = minSeconds === undefined ? undefined : clips.find((seconds) => seconds < minSeconds)
+  if (short !== undefined) {
+    return { error: `Each ${label} reference ${what} must be at least ${minSeconds}s long, and one is ${measured(short)}. Use a longer clip.`, code: 'CLIP_TOO_SHORT' }
+  }
+  const total = clips.reduce((sum, seconds) => sum + seconds, 0)
+  if (maxTotalSeconds !== undefined && total > maxTotalSeconds) {
+    return { error: `${label} takes at most ${maxTotalSeconds}s of reference ${kind} in total, and this has ${measured(total)}. Trim a clip first.`, code: 'CLIP_TOO_LONG' }
+  }
+  if (minTotalSeconds !== undefined && total < minTotalSeconds) {
+    return { error: `${label} needs at least ${minTotalSeconds}s of reference ${kind} in total, and this has ${measured(total)}. Use a longer clip.`, code: 'CLIP_TOO_SHORT' }
+  }
+  return null
+}
+
 export interface ReferenceSecondsVerdict {
   /** Measured seconds, summed. */
   actual: number
@@ -1644,13 +1779,15 @@ export interface ReferenceSecondsVerdict {
  * combined length inside the row's bounds, counted on the row's own basis
  * (`referenceVideoSecondsBasis`). A length of zero or less is a clip nobody has
  * measured yet: it is skipped, unless `measured` says every clip was probed, in
- * which case it is refused. A row with no bounds for the kind accepts.
+ * which case it is refused. A row with no bounds for the kind accepts. With
+ * `face` the route is known, so a Seedance row is held to its provider's own
+ * measured seconds first (`SEEDANCE_REFERENCE_SECONDS`).
  */
 export function checkReferenceSeconds(
   model: string,
   kind: 'video' | 'audio',
   clips: readonly number[],
-  opts: { label?: string; measured?: boolean } = {}
+  opts: { label?: string; measured?: boolean; face?: boolean | 'real' } = {}
 ): ReferenceSecondsVerdict {
   const name = opts.label ?? model
   const known = clips.filter((sec) => Number.isFinite(sec) && sec > 0)
@@ -1661,6 +1798,13 @@ export function checkReferenceSeconds(
   const verdict = (error: string | null): ReferenceSecondsVerdict => ({ actual, billed, error })
   if (opts.measured && known.length < clips.length) {
     return verdict(`A reference ${kind} clip could not be measured. Attach it again.`)
+  }
+  if (opts.face !== undefined && /^seedance-/.test(model) && !model.endsWith('-edit')) {
+    const { fal, evolink, byteplus } = SEEDANCE_REFERENCE_SECONDS
+    const limits = opts.face === 'real' ? fal : opts.face ? evolink : byteplus
+    const problem = referenceDurationProblem(kind, known, limits[model === 'seedance-2' ? '2.0' : '2.5'][kind], name)
+    // Audio has no other window: the row's own maximum below is for a route nobody has named yet.
+    if (problem || kind === 'audio') return verdict(problem?.error ?? null)
   }
   const { clip, min, max, basis } = referenceSecondsBounds(model, kind)
   if (clip && known.some((sec) => !referenceClipInBounds(model, kind, sec))) {
@@ -1816,11 +1960,14 @@ export function checkAspectRatio(
   return `${label} does not accept aspectRatio "${aspectRatio}". It accepts ${legal.join(', ')}. Pick one of those, or switch to a model that takes the shape you want.`
 }
 
-export function checkVideoResolution(model: string, videoResolution: string | undefined, label: string = model): string | null {
+export function checkVideoResolution(model: string, videoResolution: string | undefined, label: string = model, face?: boolean | 'real'): string | null {
   if (!videoResolution) return null
-  const legal = videoResolutionsFor(model)
+  const legal = videoResolutionsFor(model, face)
   if (legal.length === 0) return null
   if (legal.includes(videoResolution as VideoResolution)) return null
+  if (videoResolutionsFor(model).includes(videoResolution as VideoResolution)) {
+    return `${label} with a real person needs ${legal.join(' or ')}, not ${videoResolution}.`
+  }
   const vr = MODEL_CAPABILITIES[model]?.videoResolution
   if (vr?.fixed) {
     return `${label} renders at ${vr.fixed} only: it has no resolution parameter, so videoResolution "${videoResolution}" cannot apply. Drop the param.`
@@ -1848,6 +1995,8 @@ export function checkVideoParams(
     lastFrame?: boolean
     /** Free reference images (ingredients, characters, environments, styles). */
     referenceImages?: number
+    /** The face route the request takes: AI face `true`, a consented real person 'real'. */
+    face?: boolean | 'real'
     label?: string
   }
 ): { field: 'aspectRatio' | 'videoResolution' | 'references' | 'duration'; message: string } | null {
@@ -1857,7 +2006,7 @@ export function checkVideoParams(
     ? checkAspectRatio(model, req.aspectRatio, req.provider, name)
     : null
   if (ratio) return { field: 'aspectRatio', message: ratio }
-  const resolution = checkVideoResolution(model, req.videoResolution, name)
+  const resolution = checkVideoResolution(model, req.videoResolution, name, req.face)
   if (resolution) return { field: 'videoResolution', message: resolution }
   if (refs > 0 && maxIngredientImagesFor(model) > 0 && maxIngredientImagesFor(model, req.videoResolution) === 0) {
     return { field: 'references', message: `${name} takes no reference images at ${req.videoResolution}. Pick a lower resolution, or remove the references.` }
@@ -2022,7 +2171,3 @@ export function supportsFinishableDraft(model: string): boolean {
   return draftFinishResolutionsFor(model).length > 0
 }
 
-/** Whether a video model supports a lower-cost 480p preview/draft tier. */
-export function supportsDraftResolution(model: string): boolean {
-  return getModelCapability(model)?.videoResolution?.options.includes('480p') ?? false
-}

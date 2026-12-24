@@ -173,7 +173,7 @@ try {
   let headlessRequest
   const headless = await call('slates_generate_image', {
     prompt: 'a lighthouse', aspectRatio: '1:1', resolution: '8k', backgroundMode: 'transparent',
-    referenceImageUrls: ['https://cdn.example.com/source.png'], count: 4, confirm: true,
+    referenceImageUrls: ['https://cdn.example.com/source.png'], count: 4, confirm: true, approvedCredits: 9999,
   }, {
     desktop,
     cloud: () => ({ ...pricedCloud(21), post: async (_path, body) => {
@@ -270,7 +270,7 @@ const upscaleDesktop = {
 }
 const quote = await call('slates_upscale_image', { projectId, assetId, factor: 2 }, { cloud: ctx.cloud, desktop: () => upscaleDesktop })
 assert.match(quote.data.requestId ?? '', /^[0-9a-f-]{36}$/, 'the confirm gate hands back a requestId')
-await call('slates_upscale_image', { projectId, assetId, factor: 2, confirm: true, requestId: quote.data.requestId }, { cloud: ctx.cloud, desktop: () => upscaleDesktop })
+await call('slates_upscale_image', { projectId, assetId, factor: 2, confirm: true, approvedCredits: quote.data.approvedCredits, requestId: quote.data.requestId }, { cloud: ctx.cloud, desktop: () => upscaleDesktop })
 assert.equal(sentId, quote.data.requestId)
 
 console.log(`image-op-guards: ${cells} seat x ratio/rung cells agree with MODEL_CAPABILITIES; dropped params, the poller, headless downloads, blank refs and the upscale id hold`)
