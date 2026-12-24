@@ -188,7 +188,7 @@ const num = (v: unknown): number | undefined => (typeof v === 'number' && Number
 /**
  * Refuses a written clip that would play a voice at another speed: by its `speed`, or without one, by an in, out and
  * length that do not agree, or a length past the file's end, which stretches the file to fill it. The sums are the
- * desktop's (slate `src/main/agent/routes-layered.ts`).
+ * desktop's (slate `src/main/agent/routes-layered.ts`). A voice the person slowed by hand may be written again as it is.
  */
 export async function refuseAppliedVoiceSpeed(desktop: Desktop, input: { projectId?: string; timelineId?: string; name?: string; settings?: { frameRate?: number }; tracks?: ReadonlyArray<{ type: string; muted?: boolean; volume?: number; clips?: ReadonlyArray<ApplySpec> }> }): Promise<void> {
   const specs = (input.tracks ?? []).flatMap((track, ti) => (track.type === 'overlay' ? [] : (track.clips ?? []).map((spec, ci) => ({ spec, track, at: `tracks[${ti}].clips[${ci}]` }))))
@@ -197,12 +197,19 @@ export async function refuseAppliedVoiceSpeed(desktop: Desktop, input: { project
   const { assets = [] } = await desktop.get<{ assets?: AssetRow[] }>('/agent/assets', { projectId: input.projectId })
   const find = (spec: ApplySpec): AssetRow | undefined =>
     assets.find((a) => (spec.assetId ? a.id === spec.assetId : a.filePath?.toLowerCase() === String(spec.assetPath).toLowerCase()))
-  let fps = input.settings?.frameRate
-  if (!fps && (input.timelineId || input.name)) {
-    const { timelines = [] } = await desktop.get<{ timelines?: CutTimeline[] }>('/agent/timelines', { projectId: input.projectId })
-    fps = timelines.find((t) => (input.timelineId ? t.id === input.timelineId : t.name === input.name))?.frameRate
+  const { timelines = [] } = input.timelineId || input.name ? await desktop.get<{ timelines?: CutTimeline[] }>('/agent/timelines', { projectId: input.projectId }) : {}
+  const there = timelines.find((t) => (input.timelineId ? t.id === input.timelineId : t.name === input.name))
+  const fps = input.settings?.frameRate || (there?.frameRate ?? 30)
+  // Written again as it already plays: the person's own doing, and not this call's.
+  let was: Promise<CutTimeline | undefined> | undefined
+  const asItWas = async (assetId: string, rate: number): Promise<boolean> => {
+    was ??= there ? desktop.get<{ timeline?: CutTimeline }>('/agent/timeline', { projectId: input.projectId, timelineId: there.id }).then((r) => r.timeline) : Promise.resolve(undefined)
+    const old = await was
+    return !!old?.tracks?.some((t) => t.clips.some((c) => {
+      const speed = c.assetId === assetId && !soundIsOff(c, t) ? rateOf(c, old.frameRate) : 'ramp'
+      return speed !== 'ramp' && Math.abs(speed - rate) <= 0.005
+    }))
   }
-  fps ??= 30
   const speech = new Speech(desktop)
   for (const { spec, track, at } of specs) {
     const asset = find(spec)
@@ -223,7 +230,7 @@ export async function refuseAppliedVoiceSpeed(desktop: Desktop, input: { project
       volume: num(spec.volume), muted: spec.muted === true, audioOffsetFrames: num(spec.audioOffsetFrames),
     }
     const voice = await voiceIn(speech, { clip, track: { id: at, type: track.type, muted: track.muted, volume: track.volume, clips: [] }, timeline: { id: '', frameRate: fps, tracks: [] } }, input.projectId)
-    if (!voice) continue
+    if (!voice || (await asItWas(asset.id, asks(speed) ? speed! : (to - from) / length))) continue
     const why = asks(speed) ? `${at} plays it at speed ${speed}`
       : `${at} lasts ${length.toFixed(2)} s but plays ${Math.max(0, to - from).toFixed(2)} s of it, which would stretch or squeeze the voice to fit: make the clip as long as the part of the file it plays`
     refuseVoiced(voice, why, 'If its sound is not needed, send muted: true on that clip.')

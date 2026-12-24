@@ -254,6 +254,16 @@ await each({
   'a speed': { durationSec: 5, speed: 0.86 }, 'a clip longer than its file': { durationSec: 7.7 }, 'an in and out longer than the clip': { sourceInSec: 0, sourceOutSec: 6, durationSec: 4 },
   'the same in frames': { startFrame: 0, endFrame: 200, sourceInFrame: 0, sourceOutFrame: 100, sourceFps: 25 },
 }, async (spec, what) => { refused(await apply([{ assetId: ids.recorded, ...spec }]), `slates_apply_timeline, ${what}`); passes(await apply([{ assetId: ids.music, ...spec }]), `music, ${what}`) })
+{
+  // A voice the person slowed by hand does not hold up a whole timeline written again (review 12, Z-7); a new speed, or another voice at that one, does.
+  const old = cut([lane('audio', [clip('recorded', 0, 0, 4, { speed: 0.8 }), clip('tts', 6, 0, 4)]), lane('video', [clip('talk', 0, 0, 6, { speed: 0.5, muted: true })])], { name: 'Film' })
+  const again = (spec, where = { timelineId: old.id }, type = 'audio') => run('apply_timeline', { projectId, ...where, tracks: [{ type, name: 'L', clips: [spec] }] }, [old])
+  const slowed = { assetId: ids.recorded, durationSec: 5, speed: 0.8 }
+  passes(await again({ ...slowed, startSec: 3 }), 'a voice already slowed by hand, written again'); passes(await again(slowed, { name: 'Film' }), 'the same, by the name of its timeline')
+  passes(await again({ assetId: ids.recorded, sourceInSec: 0, sourceOutSec: 4, durationSec: 5 }), 'the same, by its length')
+  refused(await again({ ...slowed, speed: 0.6 }), 'it is slowed further'); refused(await again({ ...slowed, assetId: ids.tts }), 'another voice at that speed')
+  refused(await again({ assetId: ids.talk, durationSec: 12, speed: 0.5 }, undefined, 'video'), 'a silent slowed picture written with its sound on'); refused(await apply([slowed]), 'a new timeline with that voice')
+}
 refused(await apply([{ assetPath: 'c:/P/RECORDED', durationSec: 5, speed: 0.9 }]), 'a voice named by its file')
 await each({ 'its own length': { durationSec: 6.6 }, 'a part of it': { sourceInSec: 1, sourceOutSec: 3, durationSec: 2 }, 'speed 1': { durationSec: 3, speed: 1 }, 'a rounded frame': { sourceInSec: 1, sourceOutSec: 3, durationFrames: 61 } },
   async (spec, what) => passes(await apply([{ assetId: ids.recorded, ...spec }]), `a voice at ${what}`))
