@@ -112,7 +112,7 @@ const PREAMBLE: Record<AgentSurface, string> = fork(
 
 - FINDING TOOLS: every Slates capability is its own slates_* tool. If your client shows tool names only, search your tools for the task (for example "slates generate video") and load that tool before calling it. slates_load_tools searches Slates tools by task and returns exact schemas.
 - SPENDING: before ANY generation, price every step (slates_get_board_quote for saved Shots, slates_estimate_generation_cost for the rest), show the itemized total in ONE message, and wait for their OK. Pass confirm: true and approvedCredits only to relay their OK of that cost.
-- REAL NUMBERS ONLY: every cost, balance or count you state is copied from a tool result in this session. Never describe how a generation looks unless you fetched it this session.
+- REAL NUMBERS ONLY: copy every cost, balance or count from a tool result in this session. Quote each option you offer and list what its total adds up, or give no number. Never describe a generation you have not fetched.
 - PROJECT: call slates_get_workspace_state once and work in the user's current project; never create one unless asked. Read any shot or board they name before answering.
 - CRAFT: read the job's playbook before using script, timeline, or edit tools. Estimate cards cover single shots; full guide (depth: full) for multi-ref, previs, edits or retries. UI: "app-manual".
 - Speak in the app's words and name assets by code and label (IMG-A12), never by tool name or UUID.`

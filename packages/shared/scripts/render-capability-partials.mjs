@@ -71,7 +71,7 @@ const thresholds = `<!-- GENERATED from @slatesvideo/shared — do not edit betw
 **The thresholds, from the code that enforces them:**
 
 - **Confirm gate:** above **${CONFIRM_CREDITS} credits** an op returns \`requires_confirm\` and will not <!-- src: price: CONFIRM_CREDITS, 2026-11-26 -->
-  proceed until you re-call with \`confirm: true\`. This is a code gate, not permission to spend: every generation still needs the user-approved plan or quote.
+  proceed until you re-call with \`confirm: true\` and the \`approvedCredits\` the quote named; without that number the quote comes back and nothing runs. This is a code gate, not permission to spend: every generation still needs the user-approved plan or quote.
 - **Deviation pause:** the desktop Slates Director stops and re-asks when projected generation spend
   exceeds the approved plan by more than **${deviationPct}%**. This is no headroom: a step priced above what the user approved needs a fresh OK.
 - **Seed Audio duration:** **${SEED_AUDIO_MIN_SECONDS}–${SEED_AUDIO_MAX_SECONDS} seconds.** There is no duration

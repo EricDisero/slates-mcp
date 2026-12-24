@@ -3005,7 +3005,7 @@ export const estimateGenerationCost: Operation<{
     const lookLine = checked?.lookNote
       ? `\n${checked.lookNote}`
       : videoSeat && qty >= 3 && !input.prompt
-        ? '\nShots on a list: when three in a row are the same size (all wides, all close-ups), say so once and offer one change at the same price.'
+        ? '\nShots on a list: when three in a row are the same size (all wides, all close-ups), say so in one sentence and offer to change one of them, by number, at the same price ("shot 3 as a close-up of the hands"). Leave the rest of their list as they wrote it.'
         : ''
     const isBatchedImage = ownImage != null || isBatchedImageCostKey(key)
     // Image calls accept `count` in one call, so their ceiling is the batch list total; every other surface
