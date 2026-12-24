@@ -9993,10 +9993,14 @@ export const breakDownWinningAd: Operation<{ projectId?: string; adId: string; p
   },
 }
 
+type TracksWithClips = { clips: { endFrame?: number }[] }[]
 interface ListedTimeline {
-  id: string; name: string; width: number; height: number; frameRate: number; durationFrames: number
-  tracks: { clips: unknown[] }[]; delivery?: unknown; taxonomy?: unknown
+  id: string; name: string; width: number; height: number; frameRate: number
+  tracks: TracksWithClips; delivery?: unknown; taxonomy?: unknown
 }
+/** Where the last clip ends. The desktop sends a timeline's clips, never its length. */
+const timelineFrames = (tracks: TracksWithClips): number =>
+  Math.max(0, ...tracks.flatMap((track) => track.clips.map((clip) => clip.endFrame ?? 0)))
 /** The timeline the window shows, when the desktop can say. */
 async function openTimelineId(desktop: SlatesDesktopClient): Promise<string | undefined> {
   if (!(await desktop.hasCapability('selection'))) return undefined
@@ -10013,8 +10017,8 @@ export const listTimelines: Operation<{ projectId: string }> = {
       openTimelineId(ctx.desktop()),
     ])
     return ok({
-      timelines: timelines.map(({ id, name, width, height, frameRate, durationFrames, tracks, delivery, taxonomy }) => ({
-        id, name, width, height, frameRate, durationSec: Math.round((durationFrames / frameRate) * 100) / 100,
+      timelines: timelines.map(({ id, name, width, height, frameRate, tracks, delivery, taxonomy }) => ({
+        id, name, width, height, frameRate, durationSec: Math.round((timelineFrames(tracks) / frameRate) * 100) / 100,
         clips: tracks.reduce((sum, track) => sum + track.clips.length, 0),
         ...(id === open ? { onScreen: true } : {}), ...(delivery ? { delivery } : {}), ...(taxonomy ? { taxonomy } : {}),
       })),
@@ -10579,6 +10583,8 @@ const audioEffectList = z
         bands: z.array(eqBand).max(EQ_MAX_BANDS).optional().describe("The whole eq: a band left out is removed, [] empties it. slates_get_timeline with lists: true has presets as band lists, under eq."),
         changeBands: z.array(eqBandEdit).min(1).max(EQ_MAX_BANDS).optional().describe("Edits to a saved eq, with the effect's id: a band's id changes only the fields named; no id adds a band. Fields as in bands. The rest stay as they are."),
         removeBands: z.array(z.string().min(1).max(64)).min(1).max(EQ_MAX_BANDS).optional().describe("Band ids to take out of a saved eq, with the effect's id."),
+        duck: z.record(z.unknown()).optional().describe('Kept by Slates: send it back as read.'),
+        leveler: z.record(z.unknown()).optional().describe('Kept by Slates: send it back as read.'),
       })
       .strict()
       .refine((e) => e.type === 'eq' || !(e.bands || e.changeBands || e.removeBands), { message: 'only an eq takes bands, changeBands or removeBands' })
@@ -10976,8 +10982,9 @@ function requireOverlayStart(items: { startSec?: number; startFrame?: number; du
 }
 
 /** The clips an overlay write made and how long the timeline is now: the whole timeline came back with them, 13,000 characters after eight titles. */
-function overlaysAdded(r: { clips?: unknown[]; timeline?: { id?: string; durationFrames?: number; frameRate?: number } | null }, what: string, note = ''): OperationResult {
-  const { id: timelineId, durationFrames, frameRate } = r.timeline ?? {}
+function overlaysAdded(r: { clips?: unknown[]; timeline?: { id?: string; frameRate?: number; tracks?: TracksWithClips } | null }, what: string, note = ''): OperationResult {
+  const { id: timelineId, frameRate, tracks } = r.timeline ?? {}
+  const durationFrames = tracks && timelineFrames(tracks)
   const clips = r.clips ?? []
   return okWith(withoutNulls({ clips, timelineId, durationFrames, frameRate }), `Added ${clips.length} ${what}${clips.length === 1 ? '' : 's'}.${note}`)
 }

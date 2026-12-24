@@ -175,14 +175,21 @@ assert.doesNotMatch(missing({ projectId: 'x' }), /workspace_state/)
 assert.doesNotMatch(parseOperationInput(opOf('update_clip'), {}).message, /workspace_state/, 'only when it is the one thing missing')
 
 // ── 5. Short answers, and the project's own id ──
-const listed = (n, clips) => ({ id: id(n), name: `Cut ${n}`, width: 1080, height: 1920, frameRate: 24, durationFrames: 240, tracks: [{ id: trackId, clips }], delivery: null, taxonomy: null })
+const listed = (n, clips) => ({ id: id(n), name: `Cut ${n}`, width: 1080, height: 1920, frameRate: 24, tracks: [{ id: trackId, clips }], delivery: null, taxonomy: null })
 const cuts = await call('list_timelines', { projectId }, { answers: {
-  '/agent/timelines': { timelines: [listed(4, [{ id: clipId }, { id: other }]), listed(7, [])] }, '/agent/selection': { timeline: { timelineId } } } })
+  '/agent/timelines': { timelines: [listed(4, [{ id: clipId, startFrame: 120, endFrame: 240 }, { id: other, startFrame: 0, endFrame: 120 }]), listed(7, [])] }, '/agent/selection': { timeline: { timelineId } } } })
 const cut = { name: 'Cut 4', width: 1080, height: 1920, frameRate: 24, durationSec: 10 }
-assert.deepEqual(cuts.data.timelines, [{ id: timelineId, ...cut, clips: 2, onScreen: true }, { id: id(7), ...cut, name: 'Cut 7', clips: 0 }], 'one short row per timeline, and which is on screen')
+assert.deepEqual(cuts.data.timelines, [{ id: timelineId, ...cut, clips: 2, onScreen: true }, { id: id(7), ...cut, name: 'Cut 7', durationSec: 0, clips: 0 }], 'one short row per timeline, and which is on screen')
+
+// Auto duck and Level dialogue keep a record on their gain: the list read is the list sent back.
+const kept = [{ id: 'auto-duck', type: 'volume', keyframes: { gainDb: [{ frame: 0, value: -12 }] }, duck: { depthDb: 12 } }, { id: 'leveler', type: 'volume', params: { gainDb: 0 }, leveler: { strength: 0.5 } }]
+for (const [op, target] of [['update_timeline_track', { projectId, trackId }], ['update_clip', { projectId, clipId }]]) {
+  const back = parseOperationInput(opOf(op), { ...target, effects: kept })
+  assert.deepEqual(back.ok ? back.input.effects : back.message, kept, `${op} takes back the effect list it was read`)
+}
 
 const photo = (fill) => call('add_image_overlay', { projectId, timelineId, items: [{ assetId: 'IMG-A8', startSec: 0, durationSec: 3, fill: true }] },
-  { answers: { '/agent/timeline/add-image-overlay': { clips: [{ clip: { id: clipId, overlay: { fill } } }], timeline: { id: timelineId, durationFrames: 72, frameRate: 24, tracks: [] } } } })
+  { answers: { '/agent/timeline/add-image-overlay': { clips: [{ clip: { id: clipId, overlay: { fill } } }], timeline: { id: timelineId, frameRate: 24, tracks: [{ clips: [{ endFrame: 72 }] }] } } } })
 const [filled, dropped] = [await photo(true), await photo()]
 assert.ifError(filled.error)
 assert.ok(!('timeline' in filled.data) && filled.data.durationFrames === 72, 'a new overlay answers with its clips, not the whole timeline')
