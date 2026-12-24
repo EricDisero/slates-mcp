@@ -4675,12 +4675,14 @@ async function sheetSeatFor(
   }
 }
 
-/** The Library item a character sheet is for, as the app holds it. */
+/** The Library item a character sheet is for, as the app holds it. What it is, a character, a place or a prop, is its category's to say. */
 async function sheetItem(ctx: OperationContext, input: { characterId: string; projectId: string }) {
-  const { items } = await ctx.desktop().get<{
-    items?: Array<{ id: string; name?: string; description?: string; canonicalAssetId?: string | null; sourceAssetId?: string | null }>
+  const { items, categories } = await ctx.desktop().get<{
+    items?: Array<{ id: string; categoryId?: string; name?: string; description?: string; canonicalAssetId?: string | null; sourceAssetId?: string | null }>
+    categories?: Array<{ id: string; template?: string | null }>
   }>('/agent/library', { projectId: input.projectId })
-  return items?.find((i) => i.id === input.characterId)
+  const item = items?.find((i) => i.id === input.characterId)
+  return item && { ...item, isCharacter: categories?.find((c) => c.id === item.categoryId)?.template === 'person' }
 }
 
 /**

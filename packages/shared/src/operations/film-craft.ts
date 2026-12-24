@@ -95,15 +95,16 @@ export function sheetNotes(input: { expression?: string; userNotes?: string }): 
 /** Words that make a slight smile wrong for the part. */
 const GRIM = /\b(?:grim(?:-faced)?|stern|angry|furious|scowl(?:s|ing)?|glar(?:es|ing)|menacing|sinister|ruthless|merciless|brooding|unsmiling|villain(?:ous|ess)?|cold[- ]?(?:eyed|blooded|hearted|stare)|hard-faced)\b/i
 
-/** Asks for the face before a sheet is priced, when the item is written as grim and nobody chose one: the sheet smiles unless told otherwise. */
-export function askForExpression(item: { name?: string; description?: string } | undefined, input: { expression?: string; userNotes?: string; requestId?: string }) {
-  const word = GRIM.exec(`${item?.name ?? ''}. ${item?.description ?? ''}`)?.[0]
+/** Asks for the face before a sheet is priced, when a character is written as grim and nobody chose one: the sheet smiles unless told otherwise. A place or a prop has no face. */
+export function askForExpression(item: { name?: string; description?: string; isCharacter?: boolean } | undefined, input: { expression?: string; userNotes?: string; requestId?: string }) {
+  if (!item?.isCharacter) return null
+  const word = GRIM.exec(`${item.name ?? ''}. ${item.description ?? ''}`)?.[0]
   if (!word || input.expression?.trim() || input.requestId || /\b(?:expression|smil\w+|mouth|scowl\w*)\b/i.test(input.userNotes ?? '')) return null
   return {
     requires_clarification: true,
     missing: 'expression',
     message:
-      `Which face? (0 credits spent.) ${item?.name ?? 'This character'} is written as "${word}", and the portrait on a sheet smiles slightly unless expression says otherwise. ` +
+      `Which face? (0 credits spent.) ${item.name ?? 'This character'} is written as "${word}", and the portrait on a sheet smiles slightly unless expression says otherwise. ` +
       'Call again with expression from the brief, e.g. "a closed, hard mouth and a cold stare", or "a slight natural smile with the teeth showing" if the smile is wanted.',
   }
 }

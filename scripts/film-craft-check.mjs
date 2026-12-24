@@ -62,7 +62,7 @@ function app({ shots = [], variety = null, items = [], refuse } = {}) {
       if (path === '/agent/storyboards') return { storyboards: [{ id: uuid(50) }] }
       if (path === '/agent/assets/image') return { asset_id: params.id, code: 'IMG-A1', label: 'Portrait', file_path: '/tmp/a.png', data: 'AA==', mimeType: 'image/png', bytes: 2 }
       if (path === '/agent/assets') return { assets: [] }
-      if (path === '/agent/library') return { items }
+      if (path === '/agent/library') return { items, categories: [{ id: 'people', template: 'person' }, { id: 'places', template: 'location' }, { id: 'props', template: null }] }
       return {}
     },
     post: async (path, body) => {
@@ -175,7 +175,7 @@ const sheetInput = { characterId: uuid(2), projectId, baseAssetId: uuid(3), conf
 // ── 3a. A grim part, and nobody chose the face ──
 {
   const ask = async (item, extra = {}) => {
-    const { ctx, sent } = app({ items: [{ id: uuid(2), kind: 'character', ...item }] })
+    const { ctx, sent } = app({ items: [{ id: uuid(2), categoryId: 'people', kind: 'thing', ...item }] })
     return { r: await op('generate_character_identity').run({ ...sheetInput, ...extra }, ctx), sent }
   }
   const GRIM = [{ name: 'Grim Noodle Cook', description: '' }, { name: 'Kuma', description: 'A huge man in a crimson coat, scowling.' }, { name: 'The Boss', description: 'villain, fifties' }, { name: 'Rei', description: 'cold-eyed woman' }, { name: 'Ana', description: 'an ANGRY dockworker' }]
@@ -191,9 +191,11 @@ const sheetInput = { characterId: uuid(2), projectId, baseAssetId: uuid(3), conf
   for (const item of [{ name: 'Mei', description: 'noodle chef, 30, warm' }, { name: 'Sten', description: 'dresses for cold weather, a hangar mechanic' }, { name: 'Pilgrim', description: 'a pilgrim on the road' }]) {
     assert.equal((await ask(item)).sent.length, 1, `an ordinary character is asked about: ${item.name}`)
   }
+  // A place and a prop have no face (review 11, Y-2): a sheet of either is made without the question.
+  for (const [categoryId, name] of [['places', 'The sinister mill'], ['props', 'A grim iron mask'], ['gone', 'The stern statue']]) assert.equal((await ask({ categoryId, name })).sent.length, 1, `${name} is asked for a face`)
   assert.equal((await ask(GRIM[0], { userNotes: 'mouth shut, no smile' })).sent.length, 1, 'a face named in userNotes is asked for again')
   // Asking again for a sheet already bought is never held up (an app that keeps request ids).
-  const { ctx } = app({ items: [{ id: uuid(2), ...GRIM[0] }] }), desktop = ctx.desktop()
+  const { ctx } = app({ items: [{ id: uuid(2), categoryId: 'people', ...GRIM[0] }] }), desktop = ctx.desktop()
   const again = await op('generate_character_identity').run({ ...sheetInput, requestId: uuid(71) }, { ...ctx, desktop: () => ({ ...desktop, hasCapability: async () => true }) })
   assert.equal(again.data.requires_clarification, undefined, 'asking again for a sheet already bought is held up')
 }
