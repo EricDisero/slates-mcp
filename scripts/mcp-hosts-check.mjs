@@ -311,7 +311,7 @@ try {
   assert.deepEqual(inspectJsonMcpConfigs([claudeCode, cursor]).configured, [claudeCode, cursor], 'an entry is found by name, under a project, or by the package it launches')
 
   const { runDoctor } = await import(new URL('../packages/cli/dist/commands/doctor.js', import.meta.url))
-  const doctorSays = async (capabilities, answer) => {
+  const doctorSays = async (capabilities, answer, about = 'Slates account', closed) => {
     const app = httpServer((req, res) => res.end(JSON.stringify(req.url === '/agent/healthz' ? { ok: true, app: 'slates', capabilities } : answer)))
     await new Promise((up) => app.listen(0, '127.0.0.1', up))
     const { fetch } = globalThis, { log } = console, { exit } = process, said = []
@@ -319,10 +319,10 @@ try {
     console.log = (...words) => said.push(words.join(' '))
     process.exit = () => { throw new Error('exit') }
     try {
-      shared.writeConnection({ cloud: { token: null }, desktop: { enabled: true, port: app.address().port, token: 'check' } })
+      shared.writeConnection({ cloud: { token: null }, desktop: closed ?? { enabled: true, port: app.address().port, token: 'check' } })
       await runDoctor().catch((error) => assert.equal(error.message, 'exit'))
     } finally { globalThis.fetch = fetch; console.log = log; process.exit = exit; process.exitCode = undefined; app.closeAllConnections(); app.close() }
-    const lines = said.join('\n').split('\n'), at = lines.findIndex((line) => line.includes('Slates account'))
+    const lines = said.join('\n').split('\n'), at = lines.findIndex((line) => line.includes(about))
     return lines.slice(at, at + 3).join('\n')
   }
   const old = await doctorSays(['shots'], {})
@@ -334,3 +334,11 @@ try {
 } finally {
   rmSync(home, { recursive: true, force: true })
 }
+  // The app closes to tools at a sign-out: signing in is all it needs, and Settings is where nobody has to go.
+  const off = { enabled: false, port: null, token: null }
+  for (const [closed, says, not] of [[{ ...off, signedOut: true }, /sign in/, /Settings/], [off, /Settings → AI tools/, /signed out/]]) {
+    const told = await doctorSays([], {}, 'Desktop server', closed)
+    shared.setCloudToken('slates_sk_kept') // The CLI writes the file too, and keeps the reason.
+    assert.throws(() => new shared.SlatesDesktopClient(), (error) => says.test(error.message) && !not.test(error.message) && shared.isDesktopDown(error))
+    assert.match(told, says); assert.doesNotMatch(told, not)
+  }

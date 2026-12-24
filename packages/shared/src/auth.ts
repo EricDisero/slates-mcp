@@ -45,6 +45,8 @@ export interface AgentConnectionFile {
     enabled: boolean
     port: number | null
     token: string | null
+    /** The app closed it only because nobody is signed in: signing in opens it again. */
+    signedOut?: boolean
   }
 }
 
@@ -71,6 +73,7 @@ export function readConnection(): AgentConnectionFile {
       enabled: !!parsed.desktop?.enabled,
       port: parsed.desktop?.port ?? null,
       token: parsed.desktop?.token ?? null,
+      ...(parsed.desktop?.signedOut === true ? { signedOut: true } : {}),
     },
   }
 }
@@ -161,9 +164,10 @@ export class MissingCloudTokenError extends Error {
 
 export class MissingDesktopServerError extends Error {
   code = 'DESKTOP_SERVER_MISSING'
-  constructor() {
-    super(
-      'Slates desktop is not running with its local server on. Open Slates → Settings → AI tools and connect (Email authorization link, or Enable local bridge).'
+  constructor(signedOut = false) {
+    super(signedOut
+      ? 'Slates is signed out, so it closed to AI tools. Ask the person to open Slates and sign in: the tools come back by themselves. Nothing was sent or charged.'
+      : 'Slates desktop is not running with its local server on. Open Slates → Settings → AI tools and connect (Email authorization link, or Enable local bridge).'
     )
   }
 }
@@ -197,7 +201,7 @@ export function requireCloudToken(): string {
 export function requireDesktop(): { port: number; token: string } {
   const c = readConnection()
   if (!c.desktop.enabled || !c.desktop.port || !c.desktop.token) {
-    throw new MissingDesktopServerError()
+    throw new MissingDesktopServerError(c.desktop.signedOut)
   }
   return { port: c.desktop.port, token: c.desktop.token }
 }

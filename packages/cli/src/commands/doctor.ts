@@ -248,8 +248,8 @@ export async function runDoctor(): Promise<void> {
     checks.push({
       name: 'Desktop server',
       ok: false,
-      detail: 'not enabled in the connection file',
-      fix: 'Open Slates → Settings → AI tools and press Email authorization link (with a Slates API key, turn on Enable local bridge for API-key tools instead). Every workspace op needs this.',
+      detail: conn.desktop.signedOut ? 'closed because Slates is signed out' : 'not enabled in the connection file',
+      fix: conn.desktop.signedOut ? 'Open Slates and sign in. The tools come back by themselves.' : 'Open Slates → Settings → AI tools and press Email authorization link (with a Slates API key, turn on Enable local bridge for API-key tools instead). Every workspace op needs this.',
     })
   } else {
     try {
