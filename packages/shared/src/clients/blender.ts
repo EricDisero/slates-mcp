@@ -2,7 +2,7 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import net from 'node:net'
 import { join } from 'node:path'
-import { AGENT_DIR } from '../auth.js'
+import { PERSON_DIR } from '../auth.js'
 
 // Thin client for the Slates Blender add-on's localhost execution bridge.
 //
@@ -159,7 +159,7 @@ function macMatches(expected: string, received: unknown): boolean {
 /** The add-on rewrites this file on every bind, so it is read fresh for each handshake. */
 function readBridgeToken(port: number): string | null {
   try {
-    const token = readFileSync(join(AGENT_DIR, `blender-bridge-${port}.token`), 'utf8').trim()
+    const token = readFileSync(join(PERSON_DIR, `blender-bridge-${port}.token`), 'utf8').trim()
     return /^[0-9a-f]{64}$/.test(token) ? token : null
   } catch {
     return null

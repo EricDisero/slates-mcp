@@ -9,7 +9,7 @@
 //   F10  the blocking render's stem cannot leave its directory
 //   F11  the ops that run code or can write over a file unasked are annotated destructive
 //   F3   the sheet ops quote before they spend, and the Seedance refusal names its price
-//   F12  a brain folder named in the environment is read only with SLATES_DEV=1
+//   F12  a brain folder, or another Slates's folder, named in the environment is read only with SLATES_DEV=1
 //
 // F1, F2 and F5 are in blender-bridge-check.mjs, what a confirm is worth in compact-mcp-check.mjs and
 // F7 in the shared package's update-check-check.mjs.
@@ -234,6 +234,21 @@ assert.equal(op('slates_blender_scene').annotations.readOnlyHint, true)
   }
   assert.deepEqual(load({}), { planted: false, myBrain: join(AGENT_DIR, 'my-brain') }, 'both folders are ignored by default')
   assert.deepEqual(load({ SLATES_DEV: '1' }), { planted: true, myBrain: planted }, 'and read with SLATES_DEV=1')
+
+  // A second copy of Slates by its folder: refused without SLATES_DEV=1, never quietly the installed app instead.
+  const folders = (extra) => {
+    const code = `const s = await import(${JSON.stringify(pathToFileURL(join(root, 'packages', 'shared', 'dist', 'index.js')).href)});
+      console.log(JSON.stringify([s.CONNECTION_FILE, s.CLI_STATE_FILE, s.MCP_LAUNCHER_FILE, s.BRAIN_CACHE, s.myBrainDir()]))`
+    const { SLATES_DEV, SLATES_MY_BRAIN_DIR, ...env } = process.env
+    const run = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', env: { ...env, HOME: home, USERPROFILE: home, ...extra } })
+    return run.status === 0 ? JSON.parse(run.stdout) : run.stderr
+  }
+  const four = ['agent-connection.json', 'cli.json', 'mcp-server.json', 'brain-cache.json']
+  const copy = join(home, 'copy', '.slates')
+  assert.deepEqual(folders({}), [...four, 'my-brain'].map((f) => join(home, '.slates', f)), 'unset, everything is in ~/.slates')
+  assert.match(folders({ SLATES_AGENT_DIR: copy }), /read only with SLATES_DEV=1/)
+  assert.match(folders({ SLATES_AGENT_DIR: 'copy', SLATES_DEV: '1' }), /must be a full path/)
+  assert.deepEqual(folders({ SLATES_AGENT_DIR: copy, SLATES_DEV: '1' }), [...four.map((f) => join(copy, f)), join(home, '.slates', 'my-brain')], "the copy's four, and the person's own My brain")
 }
 
 // ── F3 ───────────────────────────────────────────────────────

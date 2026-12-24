@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
-import { basename, dirname, join, resolve, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import {
   chmodSync,
   existsSync,
@@ -19,7 +19,24 @@ import {
 // require the desktop server fail-fast with a clear message when only
 // the cloud token is present, and vice versa.
 
-export const AGENT_DIR = join(homedir(), '.slates')
+/** The person's own folder, whichever Slates is asked for: My brain, the Blender add-on's tokens, the update check. */
+export const PERSON_DIR = join(homedir(), '.slates')
+
+/**
+ * The folder of the Slates this process talks to: its connection file, the CLI's default project, the launcher file and
+ * the brain cache. `~/.slates`, or a second copy's own (`SLATES_AGENT_DIR`, second-brain tools/slates_copies.py).
+ *
+ * Read only with SLATES_DEV=1, as the brain folders are: one line in an MCP config's env block must not choose who an
+ * agent listens to. Set without it, or not a full path, it stops here: going on would reach the installed app instead.
+ */
+function chosenAgentDir(): string {
+  const named = process.env.SLATES_AGENT_DIR?.trim()
+  if (!named) return PERSON_DIR
+  if (process.env.SLATES_DEV !== '1') throw new Error('SLATES_AGENT_DIR is read only with SLATES_DEV=1')
+  if (!isAbsolute(named)) throw new Error(`SLATES_AGENT_DIR must be a full path, got "${named}"`)
+  return resolve(named)
+}
+export const AGENT_DIR = chosenAgentDir()
 export const CONNECTION_FILE = join(AGENT_DIR, 'agent-connection.json')
 
 export interface AgentConnectionFile {

@@ -21,9 +21,9 @@
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { AGENT_DIR } from './auth.js'
+import { PERSON_DIR } from './auth.js'
 
-export const UPDATE_CACHE_FILE = join(AGENT_DIR, 'update-check.json')
+export const UPDATE_CACHE_FILE = join(PERSON_DIR, 'update-check.json')
 const REFRESH_AFTER_MS = 60 * 60 * 1000
 const RETRY_FAILED_AFTER_MS = 10 * 60 * 1000
 const FETCH_TIMEOUT_MS = 2500

@@ -29,7 +29,7 @@
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { AGENT_DIR } from '../auth.js'
+import { PERSON_DIR } from '../auth.js'
 import { BRAIN_ROUTER, MY_BRAIN_TOPIC, ROUTER_ALIASES, overlayGuide } from '../prompts/brain.js'
 import { myBrainProblems } from './brain-check.js'
 import { BRAIN_SHAPE } from './content.js'
@@ -43,7 +43,7 @@ const MAX_FILE_BYTES = 64 * 1024
 const NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 
 export function myBrainDir(): string {
-  return (process.env.SLATES_DEV === '1' && process.env.SLATES_MY_BRAIN_DIR) || join(AGENT_DIR, 'my-brain')
+  return (process.env.SLATES_DEV === '1' && process.env.SLATES_MY_BRAIN_DIR) || join(PERSON_DIR, 'my-brain')
 }
 
 export interface Brain {
