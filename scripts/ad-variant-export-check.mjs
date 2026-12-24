@@ -88,6 +88,7 @@ async function fastCheck() {
     const caps = await readFile(desktopSource('src/main/agent/server.ts'), 'utf8')
     assert(caps.includes("'ad-variant-export'"), 'desktop capability must land first')
     assert(caps.includes("'recipe-lookup'"), 'the recipe-lookup capability must land first')
+    assert(caps.includes("'export-background'"), 'the export-background capability must land first')
   } else {
     console.log(`SKIP: desktop capability declaration and editor-route presence assertions; desktop checkout absent: ${desktopCheckout}`)
   }
@@ -96,6 +97,7 @@ async function fastCheck() {
     outputs: [{ key: `${timelineId}:catalog-aspect:mp4`, adName: 'angle-A', fileName: 'desktop-owned.mp4' }] }
   const desktop = {
     requireCapability: async cap => { gates.push(cap) },
+    hasCapability: async () => false,
     get: async (path, input) => { calls.push(['GET', path, input]); return receipt },
     post: async (path, input) => { calls.push(['POST', path, input]); return receipt },
   }
@@ -144,6 +146,28 @@ async function fastCheck() {
     const refusing = { ...desktop, requireCapability: async cap => { if (cap === 'ad-variant-export') throw new Error('Update Slates: ad-variant-export required') } }
     await assert.rejects(() => byId.get(name).run(byId.get(name).input.parse(input), { ...ctx, desktop: () => refusing }), /Update Slates/)
     assert.equal(calls.length, before, 'refusal must precede transport')
+  }
+  // One video's export answers as it starts, and its id says how it stands: a 22-minute one told its agent the app had not answered.
+  {
+    const exportId = '33333333-3333-4333-8333-333333333333', outputPath = '/fixture/long.mp4'
+    const run = { exportId, projectId, timelineId, outputPath, percent: 0, startedAt: '2026-12-24T12:35:00Z' }
+    const stands = [{ ...run, status: 'running', percent: 40 }, { ...run, status: 'completed', percent: 100, result: { outputPath, durationSec: 396, fileSizeBytes: 462 * 1024 * 1024 } }]
+    const sent = []
+    const background = { ...desktop, hasCapability: async cap => cap === 'export-background',
+      post: async (path, body) => { sent.push([path, body]); return { ...run, status: 'waiting' } },
+      get: async path => (path === '/agent/timeline/export-cuts/status' ? stands.length > 1 ? stands.shift() : stands[0] : {}) }
+    const ask = async (name, input, app = background) => byId.get(name).run(byId.get(name).input.parse(input), { ...ctx, desktop: () => app })
+    const started = await ask('slates_export_video', { timelineId, outputPath })
+    assert.equal(sent[0][1].background, true)
+    assert.match(started.text, new RegExp(`has started, exportId ${exportId}.*slates_get_export_batch.*waitSeconds 45`, 's'))
+    assert.match((await ask('slates_get_export_batch', { projectId, exportId })).text, /40% done/)
+    assert.match((await ask('slates_get_export_batch', { projectId, exportId, waitSeconds: 45 })).text, /Exported 396s MP4 \(462\.0 MB\) to \/fixture\/long\.mp4/)
+    const failed = { ...background, get: async () => ({ ...run, status: 'failed', error: 'The disk is full' }) }
+    assert.match((await ask('slates_get_export_batch', { projectId, exportId, waitSeconds: 45 }, failed)).text, /The export failed: The disk is full/)
+    assert.throws(() => byId.get('slates_get_export_batch').input.parse({ projectId, exportId, batchId: 'check-batch' }), /not both/)
+    // An app from before it answers when the file is done, as it always has.
+    const old = { ...desktop, post: async (_path, body) => { assert.equal(body.background, undefined); return { outputPath, durationSec: 4 } }, get: async () => ({}) }
+    assert.match((await ask('slates_export_video', { timelineId, outputPath }, old)).text, /Exported 4s MP4/)
   }
   assert.throws(() => byId.get('slates_reframe_clip').input.parse({ projectId, timelineId, clipId, aspect: 'catalog-aspect' }),
     /Send framing \(null resets it\) or follow/, 'reframe needs framing or follow, refused by the schema every host parses')

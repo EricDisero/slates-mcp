@@ -53,6 +53,7 @@ slates run slates_get_generation_status --generationId <uuid>
 # Assemble + export
 slates run slates_add_clip_to_timeline --projectId <uuid> --assetId <uuid>
 slates run slates_export_video --projectId <uuid> --outputPath "C:\\Videos\\ad.mp4"
+slates run slates_get_export_batch --projectId <uuid> --exportId <uuid> --waitSeconds 45
 
 # Structured output for scripting
 slates run slates_get_credit_balance --json

@@ -8847,12 +8847,93 @@ export const exportCuts: Operation<z.infer<typeof exportCutsInput>> = {
   },
 }
 
-export const getExportBatch: Operation<{ projectId: string; batchId?: string }> = {
-  id: 'slates_get_export_batch', description: 'Inspect the status of an ad variant export batch, or list saved batches in a project when batchId is omitted. Returns receipts and per-output states immediately through GET, including after a desktop restart. Never starts or retries a render and never spends credits. Requires ad-variant-export; update Slates on capability refusal.',
+/** An export's verification for the text a person or agent reads: passed or failed, and every issue. */
+function exportVerificationText(v: { passed?: boolean; issues?: Array<{ severity?: string; message?: string }> } | null | undefined): string {
+  if (!v) return ' Verification did not run: check the file before delivering it.'
+  const issues = (v.issues ?? []).map((i) => `${i.severity ?? 'issue'}: ${i.message ?? 'unknown'}`).join(' ')
+  return ` Verification ${v.passed ? 'passed' : 'FAILED'}${issues ? `: ${issues}` : '.'}`
+}
+
+/** What the app answers for a video it exported. */
+interface VideoExportAnswer {
+  success?: boolean
+  outputPath?: string
+  durationSec?: number
+  fileSizeBytes?: number
+  width?: number
+  height?: number
+  frameRate?: number
+  clipCount?: number
+  captionPath?: string | null
+  captionKept?: string
+  tenBit?: boolean
+  verification?: { passed?: boolean; issues?: Array<{ severity?: string; message?: string }>; frames?: Array<{ sec: number; data?: string; mimeType?: string }> } | null
+}
+
+/** One video export the app runs in the background (its `exportRuns.ts`). */
+interface ExportRun {
+  exportId: string
+  projectId: string
+  timelineId: string
+  outputPath: string
+  status: 'waiting' | 'running' | 'completed' | 'failed' | 'cancelled' | 'unknown'
+  percent: number
+  startedAt: string
+  endedAt?: string
+  result?: VideoExportAnswer
+  error?: string
+  note?: string
+}
+
+/** A finished export in words, with the stills its check took. */
+function exportedAnswer(r: VideoExportAnswer, askedPath: string, verify: boolean, speech: string): OperationResult {
+  const mb = r.fileSizeBytes != null ? (r.fileSizeBytes / (1024 * 1024)).toFixed(1) : '?'
+  const images = (r.verification?.frames ?? [])
+    .filter((f): f is { sec: number; data: string; mimeType: string } => typeof f.data === 'string' && typeof f.mimeType === 'string')
+    .map((f) => ({ data: f.data, mimeType: f.mimeType }))
+  const summary = `Exported ${r.durationSec ?? '?'}s ${/\.mov$/i.test(askedPath) ? 'MOV' : 'MP4'} (${mb} MB) to ${r.outputPath ?? askedPath}.${r.tenBit ? ' It kept 10 bits of colour.' : ''}${r.captionPath ? ` Captions: ${r.captionPath}.${r.captionKept ? ` ${r.captionKept} was already there and not ours, so it was left as it was.` : ''}` : r.captionPath === null ? ' No caption file: the timeline has no captions.' : ''}${verify ? exportVerificationText(r.verification) : ''}${speech ? `\n${speech}` : ''}`
+  if (images.length > 0) {
+    const clean = {
+      ...r,
+      verification: r.verification ? {
+        ...r.verification,
+        frames: r.verification.frames?.map(({ data: _d, ...rest }) => rest),
+      } : r.verification,
+    }
+    return { text: `${summary}\n${JSON.stringify(clean)}`, images, data: clean }
+  }
+  return ok(r, summary)
+}
+
+export const getExportBatch: Operation<{ projectId: string; batchId?: string; exportId?: string; waitSeconds?: number }> = {
+  id: 'slates_get_export_batch', description: 'How an export stands. exportId (from slates_export_video) with waitSeconds 45: waiting, running with its percent, completed with the file, its size and checks, or failed with the reason. batchId (from slates_export_cuts): an ad variant batch, its receipts and per-output states, after a desktop restart too; neither id lists the saved batches in the project. Never starts or retries a render and never spends credits. Requires export-background or ad-variant-export; update Slates on capability refusal.',
   billable: false,
-  input: z.object({ projectId: z.string().uuid(), batchId: z.string().min(1).optional() }).strict(),
+  input: z.object({
+    projectId: z.string().uuid(),
+    batchId: z.string().min(1).optional(),
+    exportId: z.string().uuid().optional().describe('One video export, from slates_export_video.'),
+    waitSeconds: z.number().int().min(0).max(50).optional().describe('With exportId: wait up to this many seconds, returning early when it ends. Use 45.'),
+  }).strict().refine((d) => !d.batchId || !d.exportId, { message: 'Pass batchId or exportId, not both' }),
   async run(input, ctx) {
     const desktop = ctx.desktop()
+    if (input.exportId !== undefined) {
+      await desktop.requireCapability('export-background', 'exports in the background')
+      const deadline = Date.now() + (input.waitSeconds ?? 0) * 1000
+      for (;;) {
+        const run = await desktop.get<ExportRun>('/agent/timeline/export-cuts/status', { projectId: input.projectId, exportId: input.exportId })
+        if (run.status === 'completed' && run.result) {
+          return exportedAnswer(run.result, run.outputPath, run.result.verification !== undefined, describeSpeech(await speechOf(desktop, { timelineId: run.timelineId })))
+        }
+        const going = run.status === 'waiting' || run.status === 'running'
+        if (!going || Date.now() >= deadline) {
+          return ok(run, run.status === 'running' ? `Exporting, ${run.percent}% done. Ask again with waitSeconds 45.`
+            : run.status === 'waiting' ? 'Waiting for its turn: another export is ahead of it, or it is getting ready. Ask again with waitSeconds 45.'
+              : run.status === 'failed' ? `The export failed: ${run.error}`
+                : run.status === 'cancelled' ? 'The export was stopped before it finished.' : run.note)
+        }
+        await new Promise((resolve) => setTimeout(resolve, Math.min(2000, deadline - Date.now())))
+      }
+    }
     await desktop.requireCapability('ad-variant-export', 'ad variant export batch status and listing')
     if (input.batchId !== undefined) return ok(await desktop.get('/agent/timeline/export-cuts/status', input))
     return ok(await desktop.get('/agent/timeline/export-batches', { projectId: input.projectId }))
@@ -11734,13 +11815,6 @@ export const updateTimelineSettings: Operation<{
 
 // ── Export ──────────────────────────────────────────────────────
 
-/** An export's verification for the text a person or agent reads: passed or failed, and every issue. */
-function exportVerificationText(v: { passed?: boolean; issues?: Array<{ severity?: string; message?: string }> } | null | undefined): string {
-  if (!v) return ' Verification did not run: check the file before delivering it.'
-  const issues = (v.issues ?? []).map((i) => `${i.severity ?? 'issue'}: ${i.message ?? 'unknown'}`).join(' ')
-  return ` Verification ${v.passed ? 'passed' : 'FAILED'}${issues ? `: ${issues}` : '.'}`
-}
-
 export const exportVideo: Operation<{
   projectId?: string
   timelineId?: string
@@ -11756,7 +11830,7 @@ export const exportVideo: Operation<{
   id: 'slates_export_video',
   billable: false,
   description:
-    "Render the project's timeline to a video file on disk through the desktop app's timeline engine, the renderer its monitor shows, so the file matches the preview (H.264 + AAC by default, every video lane composited with its transitions, fades and keyframes, gaps rendered as black). It renders in the Slates window, opening the timeline's project there first and answering openedProject: true when it did; headless: true renders out of sight instead and leaves the window as it is, for another project's timeline or while the user is working. Camera files (ProRes, DNxHR, 10-bit or 4:2:2) need no converting first: decoded names the ones Slates converted. A graded cut exported as ProRes or 10-bit H.265 keeps 10 bits from the camera file to the finished one, so skies stay smooth (tenBit: true in the answer when it did). No dialogs — pass an absolute outputPath ending in .mp4 (.mov for codec prores). presetId exports for a platform (tiktok, reels, meta-feed, stories, shorts, youtube: its bitrate, frame-rate ceiling and sound); codec, videoBitrateMbps and fps override it, or the cut's own encoding, for this file. Fails if the file exists unless overwrite=true. Blocks until encoding finishes (can take minutes for long timelines) and returns the real file size and probed duration. Pass verify: true to self-verify the rendered file (its length, LUFS loudness, silence, A/V drift, unreadable, black or frozen frames; verifyIncludeFrames: true also returns sampled frames inline). After success, consider slates_reveal_file to show the file to the user. Requires at least one video clip on the timeline. The sound is AAC at the timeline's Sound bitrate (slates_update_timeline_settings audioBitrate; default 320 kb/s) unless audioBitrate names one for this file. Pass exactly one of projectId (the project's default timeline) or timelineId (a named cut).",
+    "Render the project's timeline to a video file on disk through the desktop app's timeline engine, the renderer its monitor shows, so the file matches the preview (H.264 + AAC by default, every video lane composited with its transitions, fades and keyframes, gaps rendered as black). It renders in the Slates window, opening the timeline's project there first and answering openedProject: true when it did; headless: true renders out of sight instead and leaves the window as it is, for another project's timeline or while the user is working. Camera files (ProRes, DNxHR, 10-bit or 4:2:2) need no converting first: decoded names the ones Slates converted. A graded cut exported as ProRes or 10-bit H.265 keeps 10 bits from the camera file to the finished one, so skies stay smooth (tenBit: true in the answer when it did). No dialogs — pass an absolute outputPath ending in .mp4 (.mov for codec prores). presetId exports for a platform (tiktok, reels, meta-feed, stories, shorts, youtube: its bitrate, frame-rate ceiling and sound); codec, videoBitrateMbps and fps override it, or the cut's own encoding, for this file. Fails if the file exists unless overwrite=true. It answers as the export starts, with an exportId: ask slates_get_export_batch with it and waitSeconds 45 until it says completed, with the real file size and duration, or failed. A Slates older than export-background answers when the file is done instead. Pass verify: true to self-verify the rendered file (its length, LUFS loudness, silence, A/V drift, unreadable, black or frozen frames; verifyIncludeFrames: true also returns sampled frames inline). After success, consider slates_reveal_file to show the file to the user. Requires at least one video clip on the timeline. The sound is AAC at the timeline's Sound bitrate (slates_update_timeline_settings audioBitrate; default 320 kb/s) unless audioBitrate names one for this file. Pass exactly one of projectId (the project's default timeline) or timelineId (a named cut).",
   input: z
     .object({
       projectId: z.string().uuid().optional(),
@@ -11793,20 +11867,7 @@ export const exportVideo: Operation<{
     if (input.captionFile != null) await desktop.requireCapability('subtitle-files', SUBTITLE_FILES)
     // An older desktop ignores headless and would move the window.
     if (input.headless) await desktop.requireCapability('retiming-and-headless', RETIMING_AND_HEADLESS)
-    const r = await desktop.post<{
-      success: boolean
-      outputPath?: string
-      durationSec?: number
-      fileSizeBytes?: number
-      width?: number
-      height?: number
-      frameRate?: number
-      clipCount?: number
-      captionPath?: string | null
-      captionKept?: string
-      tenBit?: boolean
-      verification?: { passed?: boolean; issues?: Array<{ severity?: string; message?: string }>; frames?: Array<{ sec: number; data?: string; mimeType?: string }> } | null
-    }>('/agent/timeline/export-video', {
+    const r = await desktop.post<VideoExportAnswer & Partial<ExportRun>>('/agent/timeline/export-video', {
       projectId: input.projectId,
       timelineId: input.timelineId,
       outputPath: input.outputPath,
@@ -11821,24 +11882,12 @@ export const exportVideo: Operation<{
       verifyIncludeFrames: input.verifyIncludeFrames,
       headless: input.headless,
       captionFile: input.captionFile,
+      background: (await desktop.hasCapability('export-background')) || undefined,
     })
-    const mb = r.fileSizeBytes != null ? (r.fileSizeBytes / (1024 * 1024)).toFixed(1) : '?'
-    const speech = describeSpeech(await speechOf(desktop, input))
-    const images = (r.verification?.frames ?? [])
-      .filter((f): f is { sec: number; data: string; mimeType: string } => typeof f.data === 'string' && typeof f.mimeType === 'string')
-      .map((f) => ({ data: f.data, mimeType: f.mimeType }))
-    const summary = `Exported ${r.durationSec ?? '?'}s ${/\.mov$/i.test(input.outputPath) ? 'MOV' : 'MP4'} (${mb} MB) to ${r.outputPath ?? input.outputPath}.${r.tenBit ? ' It kept 10 bits of colour.' : ''}${r.captionPath ? ` Captions: ${r.captionPath}.${r.captionKept ? ` ${r.captionKept} was already there and not ours, so it was left as it was.` : ''}` : r.captionPath === null ? ' No caption file: the timeline has no captions.' : ''}${verify ? exportVerificationText(r.verification) : ''}${speech ? `\n${speech}` : ''}`
-    if (images.length > 0) {
-      const clean = {
-        ...r,
-        verification: r.verification ? {
-          ...r.verification,
-          frames: r.verification.frames?.map(({ data: _d, ...rest }) => rest),
-        } : r.verification,
-      }
-      return { text: `${summary}\n${JSON.stringify(clean)}`, images, data: clean }
+    if (r.exportId) {
+      return ok(r, `The export has started, exportId ${r.exportId}. It writes ${r.outputPath ?? input.outputPath}, and a long cut takes minutes: ask slates_get_export_batch with projectId ${r.projectId}, that exportId and waitSeconds 45 until it says completed or failed.`)
     }
-    return ok(r, summary)
+    return exportedAnswer(r, input.outputPath, verify === true, describeSpeech(await speechOf(desktop, input)))
   },
 }
 

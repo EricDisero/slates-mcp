@@ -178,6 +178,7 @@ const REQUIRED_CAPABILITIES: Array<[token: string, what: string, fallback?: stri
   ['clip-anchors', 'clips attached to other clips'],
   ['layered-editing', 'atomic layered timeline apply, exact output-space box placement, and geometry probing'],
   ['retiming-and-headless', 'smooth slow motion, and exports that leave the window alone'],
+  ['export-background', 'a video export that answers as it starts, with its progress to ask for'],
   ['frame-repair', 'scanning for and repairing dropped or frozen frames'],
   ['previs-3d', 'built-in 3D previs scenes and their baked blocking clips'],
   ['previs-program', 'programmable 3D scenes and camera animation'],

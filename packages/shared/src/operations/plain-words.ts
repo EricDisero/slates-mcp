@@ -223,7 +223,7 @@ export const PLAIN_WORDS: Readonly<Record<string, string>> = {
   slates_delete_scene: 'remove get rid of chapter whole part take out',
   slates_plan_split_test: 'set up compare which wins a b try three spend nothing',
   slates_evaluate_split_test_winner: 'which won result better',
-  slates_get_export_batch: 'done yet progress finished rendering',
+  slates_get_export_batch: 'export done yet progress finished rendering how long left percent',
   slates_save_timeline: 'copy duplicate this cut timeline video version versions b another name new three make of ad so i can try something different first words',
   slates_set_view: 'open show go to take me switch find lost',
   slates_patch_html_clip: 'change words headline font colour spelling typo says wrong end card animated graphic fix',

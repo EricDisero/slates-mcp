@@ -317,7 +317,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
     // the long-poll is in flight so the host can show something moving.
     const progressToken = request.params._meta?.progressToken
     let ticker: NodeJS.Timeout | undefined
-    if (progressToken !== undefined && op.id === 'slates_get_generation_status') {
+    if (progressToken !== undefined && (op.id === 'slates_get_generation_status' || op.id === 'slates_get_export_batch')) {
       const started = Date.now()
       ticker = setInterval(() => {
         void server
