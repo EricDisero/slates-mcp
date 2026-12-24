@@ -371,8 +371,9 @@ const joinsOf = (text) => (/Speech joins[^\n]*\n([\s\S]*?)(?=\n\n)/.exec(text)?.
   assert.ok(quiet.startSec >= 1.5719 + 0.12 && quiet.endSec <= 2.2029 - 0.12 && quiet.endSec > quiet.startSec, `a cut pause leaves too little air: ${JSON.stringify(quiet)}`)
   // A soft ending 20 dB under the voice runs 130 ms past where its word seems to stop: the cut waits for real silence.
   assert.ok((await kept({ loud: [[1.5719, 1.7, -40]] })).startSec >= 1.7 + 0.12, 'a quiet word ending is cut off')
-  const missed = await pause([6], { loud: [[1.8, 2.0, -24]] })
-  assert.match(missed.error, /Nothing was cut: something can be heard in the pause after “slates\.”/, 'a word the transcript missed is cut out'); assert.equal(missed.sent.length, 0)
+  const waits = (r, why, label) => { assert.equal(r.error, undefined, label); assert.equal(r.sent.length, 0, `${label}: it was cut`); assert.equal(r.data.requires_clarification, true, label); assert.match(r.text, /^Nothing was cut yet\. One pause waits for the person: the pause after “slates\.”, 1\.72 s to 2\.05 s in the file: [\s\S]*confirmPauses: true/, label); assert.match(r.text, why, label) }
+  const HEARD = /something can be heard in it/
+  waits(await pause([6], { loud: [[1.8, 2.0, -24]] }), HEARD, 'a word the transcript missed')
   assert.match((await pause([4])).error, /too short/, 'a pause with no room is cut')
   assert.match((await run('cut_by_transcript', { projectId, clipId: c.id, ranges: [{ startSec: 1.6, endSec: 2.5 }] }, t)).text, /2\.5 s is inside “recording”/, 'a range that lands in a word is not named')
   const cleanUp = async (extra) => (await run('clean_up_dialogue', { projectId, clipId: c.id, action: 'apply', ...extra }, t)).sent.at(-1).body.options
@@ -381,11 +382,30 @@ const joinsOf = (text) => (/Speech joins[^\n]*\n([\s\S]*?)(?=\n\n)/.exec(text)?.
   // The room under this voice, not a fixed level: an ordinary room is cut, a soft word in it is not, and a room too loud to tell says so.
   for (const room of [-60, -48, -46]) {
     const range = await kept({ room }); assert.ok(range.startSec >= 1.5719 + 0.12 && range.endSec <= 2.2029 - 0.12, `a pause in a room at ${room} dB is cut too close`)
-    assert.match((await pause([6], { room, loud: [[1.8, 2.0, room + 12]] })).error, /something can be heard/, `a soft word 12 dB over a room at ${room} dB is cut out`)
+    waits(await pause([6], { room, loud: [[1.8, 2.0, room + 12]] }), HEARD, `a soft word 12 dB over a room at ${room} dB`)
   }
-  const loudRoom = await pause([6], { room: -38 })
-  assert.match(loudRoom.error, /Nothing was cut: the pause after “slates\.” cannot be told from a soft word: the room is only 1\d dB under the voice[\s\S]*cut it with ranges, 1\.72 s to 2\.05 s/, `a loud room is called a word nobody said: ${loudRoom.error}`); assert.equal(loudRoom.sent.length, 0)
-  assert.ok(roomUnder([...Array(80).fill(-20), ...Array(20).fill(-90)], [...Array(80).fill(true), ...Array(20).fill(false)]).quiet > -70, 'the hiss of a clean voice counts as speech')
+  // An ordinary room, 15 to 24 dB under the voice (review 11, Y-1): a pause as flat as the room is cut, a soft word 5 dB over it waits.
+  for (const room of [-43, -40, -38]) {
+    const range = await kept({ room }); assert.ok(range.startSec >= 1.5719 + 0.12 && range.endSec <= 2.2029 - 0.12, `a pause in a room at ${room} dB is cut too close`)
+    waits(await pause([6], { room, loud: [[1.8, 2.0, room + 6]] }), HEARD, `a soft word 5 dB over a room at ${room} dB`)
+  }
+  // One doubtful pause never stops the clear ones, and the person's yes is enough for the rest, between the words.
+  const soft = { room: -40, loud: [[1.8, 2.0, -33]] }, mixed = await pause([6, 12], soft)
+  passes(mixed, 'one doubtful pause of two'); assert.equal(mixed.sent.at(-1).body.ranges.length, 1); assert.ok(mixed.sent.at(-1).body.ranges[0].startSec > 3.6734, 'the clear pause is not the one cut')
+  assert.match(mixed.text, /^Cut 1 stretch[\s\S]*One pause waits for the person: the pause after “slates\.”, 1\.72 s to 2\.05 s in the file/)
+  const yes = async (pauses, options) => { const r = await run('cut_by_transcript', { projectId, clipId: c.id, pauses, confirmPauses: true }, t, options); passes(r, 'the person said yes'); assert.doesNotMatch(r.text, /waits? for the person/); const { body } = r.sent.at(-1); assert.ok(!('confirmPauses' in body) && !('pauses' in body), 'the yes is sent to the app'); return body.ranges }
+  const tooLoud = { room: -32 }
+  waits(await pause([6], tooLoud), /the room is only 1[0-4] dB under the voice/, 'a room too loud to tell')
+  for (const options of [soft, tooLoud]) for (const range of await yes([6, 12], options)) {
+    assert.ok(!VO.some(([, from, to]) => range.startSec < to && range.endSec > from), `the yes cuts through a word: ${JSON.stringify(range)}`)
+  }
+  assert.equal((await yes([6, 12], soft)).length, 2)
+  assert.match((await run('cut_by_transcript', { projectId, clipId: c.id, pauses: [4], confirmPauses: true }, t)).error, /too short/, 'a yes cuts a pause with no room')
+  // Two voices at once: a word that is still going, or that starts first, is not in the pause.
+  ASSETS.two = { ...ASSETS.recorded, words: words([['Well', 0, 2], ['yes', 0.5, 0.9], ['no', 3, 3.4], ['but', 2.8, 3.6]]) }; ids.two = uuid(190); rows.push({ ...rows[1], id: ids.two, code: 'AUD-S90' })
+  const both = clip('two', 0, 0, 4), [between] = (await run('cut_by_transcript', { projectId, clipId: both.id, pauses: [1], confirmPauses: true }, [cut([lane('audio', [both])])], tooLoud)).sent.at(-1).body.ranges
+  assert.ok(between.startSec >= 2.12 && between.endSec <= 2.68, `a pause between two voices goes through one: ${JSON.stringify(between)}`)
+  assert.equal(roomUnder([...Array(80).fill(-20), ...Array(19).fill(-90), -72], [...Array(80).fill(true), ...Array(20).fill(false)]).silent.at(-1), true, 'the hiss of a clean voice counts as speech')
   // Fifty pauses of an hour: the sound around each, never the hour, and each stretch read once.
   const h = clip('hour', 0, 0, 3500), many = await run('cut_by_transcript', { projectId, clipId: h.id, pauses: Array.from({ length: 50 }, (_, i) => i * 13) }, [cut([lane('audio', [h])])])
   passes(many, 'fifty pauses'); assert.equal(many.sent.at(-1).body.ranges.length, 50)

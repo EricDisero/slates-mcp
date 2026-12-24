@@ -309,19 +309,29 @@ export function rangesInsideWords(words: readonly Word[], ranges: ReadonlyArray<
 }
 /** How far over the room a sound has to be to be somebody, and how far the voice has to be over the room to tell. */
 const OVER_ROOM_DB = 6, VOICE_OVER_ROOM_DB = 24
+/** Nearer the voice than that, a pause is silent only where it stays as flat as the room: every 100 ms this near the quietest. Under the least, nobody can tell. */
+const FLAT_DB = 2, LEAST_OVER_ROOM_DB = 15
 /**
- * The level under which this take is silent, from the room under this voice: `quiet` is null where the room is so loud
- * that a soft word could hide in it. Measured on 74 s of our own speech with a room put under it (2026-12-24): a word
- * the transcript missed was never cut with the room 26 dB or more under the voice; at 20 dB, 5 of 138 were.
+ * Which readings of this take are silent, by the room under this voice; null where the room is too near the voice to
+ * tell. Measured on 74 s of our own speech with a room put under it (2026-12-24). The room 24 dB or more under: no word
+ * the transcript missed was cut. 15 to 24 dB under, by loudness alone: 5 of 138 words were; by flatness: none of 3,060
+ * soft words 5 dB or more over the room, 3 of 1,020 at 3 dB over it, and 16 of 17 real pauses are still cut.
  */
-export function roomUnder(levels: readonly number[], spoken: readonly boolean[]): { voice: number; room: number; quiet: number | null } {
+export function roomUnder(levels: readonly number[], spoken: readonly boolean[]): { voice: number; room: number; silent: boolean[] | null } {
   const share = (list: readonly number[], p: number): number => { const sorted = [...list].sort((a, b) => a - b); return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))] ?? -120 }
-  const voice = share(levels.filter((_, i) => spoken[i]), 0.75), room = share(levels, 0.1)
-  return { voice, room, quiet: voice - room < VOICE_OVER_ROOM_DB ? null : Math.max(room + OVER_ROOM_DB, voice - 42) }
+  const voice = share(levels.filter((_, i) => spoken[i]), 0.75), room = share(levels, 0.1), over = voice - room
+  if (over >= VOICE_OVER_ROOM_DB) return { voice, room, silent: levels.map((db) => db <= Math.max(room + OVER_ROOM_DB, voice - 42)) }
+  if (over < LEAST_OVER_ROOM_DB) return { voice, room, silent: null }
+  const around = levels.map((_, i) => { const near = levels.slice(Math.max(0, i - 2), i + 3); return 10 * Math.log10(near.reduce((sum, db) => sum + 10 ** (db / 10), 0) / near.length) })
+  const flat = share(around, 0.1) + FLAT_DB
+  return { voice, room, silent: levels.map((db, i) => around[i] <= flat && db <= room + OVER_ROOM_DB) }
 }
 
 /** Seconds read around a pause: the voice and the room beside it, at the finest step the app answers (1200 readings). */
 const WINDOW_SEC = 24, STEP_SEC = 12, FINE = 50
+
+type Stretch = { startSec: number; endSec: number }
+type Pause = { cut: Stretch; doubt?: string } | { nothing: string }
 
 /** What the pauses of one file may lose. Pauses near each other share one reading of the sound. */
 export class Pauses {
@@ -345,34 +355,41 @@ export class Pauses {
   /**
    * What may be cut from the pause after a word: the middle of its longest stretch that is quiet all through, with
    * `CUT_AIR_SEC` of that quiet left either side. Word times alone are not proof: a recognizer misses words, and a soft
-   * ending outlasts its word (Eric's tutorial, 2026-12-24). A string says why nothing may go.
+   * ending outlasts its word (Eric's tutorial, 2026-12-24). A `doubt` is for the person to settle: their yes cuts
+   * between the two words, and nothing else is known to be said there.
    */
-  async middle(after: number): Promise<{ startSec: number; endSec: number } | string> {
+  private async pause(after: number): Promise<Pause> {
     const a = this.words[after], b = this.words[after + 1]
-    if (!a || !b) return `there is no pause after word ${after}`
+    if (!a || !b) return { nothing: `there is no pause after word ${after}` }
     const name = `the pause after “${a.text}”`
-    let from = a.end, to = b.start
-    if (to - from <= 2 * CUT_AIR_SEC) return `${name} is too short to lose anything and keep ${CUT_AIR_SEC * 1000} ms either side`
-    if (await this.desktop.hasCapability('editor-superpowers')) {
-      const read = await this.levels(from, to), at = (i: number): number => read.from + (i + 0.5) / read.rate
-      const { voice, room, quiet } = roomUnder(read.levels, read.levels.map((_, i) => this.words.some((w) => at(i) >= w.start && at(i) < w.end)))
-      if (quiet === null) {
-        return `${name} cannot be told from a soft word: the room is only ${Math.round(voice - room)} dB under the voice in this recording. Listen to it, and if nobody speaks there, cut it with ranges, ${sec(from + CUT_AIR_SEC)} to ${sec(to - CUT_AIR_SEC)}`
-      }
-      let best = { at: 0, length: 0 }, run = 0
-      read.levels.forEach((db, i) => { run = at(i) > from && at(i) < to && db <= quiet ? run + 1 : 0; if (run > best.length) best = { at: i + 1 - run, length: run } })
-      const start = Math.max(from, read.from + best.at / read.rate)
-      to = Math.min(to, read.from + (best.at + best.length) / read.rate)
-      from = start
-      if (to - from <= 2 * CUT_AIR_SEC) return `something can be heard in ${name}, a soft word ending, a breath or a word the transcript missed: listen to it`
-    }
-    return { startSec: from + CUT_AIR_SEC, endSec: to - CUT_AIR_SEC }
+    // Two voices can overlap: no word that starts earlier may still be going, and none after may have begun.
+    const from = this.words.slice(0, after + 1).reduce((t, w) => Math.max(t, w.end), 0), to = this.words.slice(after + 1).reduce((t, w) => Math.min(t, w.start), b.start)
+    if (to - from <= 2 * CUT_AIR_SEC) return { nothing: `${name} is too short to lose anything and keep ${CUT_AIR_SEC * 1000} ms either side` }
+    const between = { startSec: from + CUT_AIR_SEC, endSec: to - CUT_AIR_SEC }
+    if (!(await this.desktop.hasCapability('editor-superpowers'))) return { cut: between }
+    const read = await this.levels(from, to), at = (i: number): number => read.from + (i + 0.5) / read.rate
+    const { voice, room, silent } = roomUnder(read.levels, read.levels.map((_, i) => this.words.some((w) => at(i) >= w.start && at(i) < w.end)))
+    const doubt = (why: string): Pause => ({ cut: between, doubt: `${name}, ${sec(between.startSec)} to ${sec(between.endSec)} in the file: ${why}` })
+    if (!silent) return doubt(`the room is only ${Math.round(voice - room)} dB under the voice, too near to tell a soft word from silence`)
+    let best = { at: 0, length: 0 }, run = 0
+    silent.forEach((quiet, i) => { run = quiet && at(i) > from && at(i) < to ? run + 1 : 0; if (run > best.length) best = { at: i + 1 - run, length: run } })
+    const start = Math.max(from, read.from + best.at / read.rate), end = Math.min(to, read.from + (best.at + best.length) / read.rate)
+    if (end - start <= 2 * CUT_AIR_SEC) return doubt('something can be heard in it, a soft word ending, a breath, a noise or a word the transcript missed')
+    return { cut: { startSec: start + CUT_AIR_SEC, endSec: end - CUT_AIR_SEC } }
   }
 
-  /** Every pause asked for, a few readings at a time. */
-  async middles(after: readonly number[]): Promise<Array<{ startSec: number; endSec: number } | string>> {
-    const out: Array<{ startSec: number; endSec: number } | string> = []
-    for (let i = 0; i < after.length; i += 4) out.push(...(await Promise.all(after.slice(i, i + 4).map((n) => this.middle(n)))))
-    return out
+  /** Every pause asked for, a few readings at a time: what to cut, what waits for the person's yes (`agreed`), and what has nothing to lose. */
+  async sort(after: readonly number[], agreed: boolean): Promise<{ cut: Stretch[]; doubts: string[]; nothing: string[] }> {
+    const out: Pause[] = []
+    for (let i = 0; i < after.length; i += 4) out.push(...(await Promise.all(after.slice(i, i + 4).map((n) => this.pause(n)))))
+    return {
+      cut: out.flatMap((p) => ('cut' in p && (agreed || !p.doubt) ? [p.cut] : [])),
+      doubts: agreed ? [] : out.flatMap((p) => ('cut' in p && p.doubt ? [p.doubt] : [])),
+      nothing: out.flatMap((p) => ('nothing' in p ? [p.nothing] : [])),
+    }
   }
 }
+
+/** What to do about the pauses left for the person. */
+export const doubtfulPauses = (doubts: readonly string[]): string =>
+  `${doubts.length === 1 ? 'One pause waits' : `${doubts.length} pauses wait`} for the person: ${doubts.join('; ')}. Tell them these times and ask whether to cut ${doubts.length === 1 ? 'it' : 'them'}. When they say yes, send ${doubts.length === 1 ? 'that pause' : 'those pauses'} again with confirmPauses: true.`
