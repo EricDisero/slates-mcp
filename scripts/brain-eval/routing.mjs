@@ -35,7 +35,7 @@ import { brainHash, unbuiltSkills } from './brain-hash.mjs'
 import { brainLayers } from './tokens.mjs'
 import { brainDir } from '../brain-source.mjs'
 import { refuseFullRun } from './release-guard.mjs'
-import { releaseManifest } from './release-manifest.mjs'
+import { casesHash, releaseManifest } from './release-manifest.mjs'
 
 const here = import.meta.dirname
 const { model: releaseModel, floor, cases: all } = releaseManifest.routing
@@ -102,7 +102,7 @@ const prompt = ({ card, routerBody }, ask) => [
   'Which playbook do you open first? Answer with one line and nothing else: `playbook: <name>`, where <name> is a playbook id from the Playbooks table (a rule is not a playbook), `motion-overview` if the router sends this job to that topic, or `none` if no playbook fits and you would ask first.',
 ].join('\n')
 
-const ARGS = ['-p', '--model', model, '--restricted', '--tools', '', '--strict-mcp-config', '--output-format', 'json']
+const ARGS = ['-p', '--model', model, '--restricted', '--tools', '', '--strict-mcp-config', '--no-session-persistence', '--output-format', 'json']
 
 async function ask(arm, c) {
   const cwd = mkdtempSync(join(tmpdir(), 'slates-brain-route-'))
@@ -146,7 +146,7 @@ const summary = Object.fromEntries(Object.entries(arms).map(([name, arm]) => {
 const out = join(here, 'results')
 const file = arg('out') ? resolve(arg('out')) : join(out, `${new Date().toISOString().slice(0, 10)}-routing-${model}.json`)
 mkdirSync(dirname(file), { recursive: true })
-writeFileSync(file, scrubHome(JSON.stringify({ model, runs, arms: summary }, null, 2)))
+writeFileSync(file, scrubHome(JSON.stringify({ model, runs, casesHash: casesHash(cases), arms: summary }, null, 2)))
 for (const [name, x] of Object.entries(summary)) console.log(`routing on ${model}, ${name}: ${x.noRouter ? 'no router in this build' : `${x.hits}/${x.answered} (${Math.round((x.accuracy ?? 0) * 100)}%), ${x.errors} errors`}`)
 console.log(`→ ${scrubHome(file)}`)
 if (!(summary.candidate.accuracy >= min)) process.exit(1)

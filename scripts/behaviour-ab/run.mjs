@@ -6,7 +6,8 @@
 //     [--model claude-opus-5-6] [--concurrency 3] [--desktop <slate dir>] [--candidate-brain <dir>] [--baseline-brain <dir>]
 //     [--brain-tiers license] [--resume]
 //
-// `--resume` runs only the sessions the folder has no finished trace of. On Gemini it also asks Google first and stops
+// `--resume` runs only the sessions the folder has no finished trace of: one that ended in an error or answered another
+// wording of its brief, project or price list runs again, and its trace's `restarts` says why. On Gemini it also asks Google first and stops
 // at the plan floors (scripts/brain-eval/release-manifest.mjs `google`), finishing what is running; it then exits
 // with PAUSED, and the same command later runs the rest.
 //
@@ -44,7 +45,7 @@ import { fetchPriceList, startFixture, SHOT_COST_KEY } from './fixture.mjs'
 import { brainDir } from '../brain-source.mjs'
 import { AGY_BIN, agyArgs, agyHealth, agyHome, agyPlanPause, agyPrompt, agyReady, agyTrace, isGemini, relayed } from './agy.mjs'
 import { armHome, realCloudToken } from './home.mjs'
-import { arg, countArg, runClaude, scrubHome, wasHeard } from './lib.mjs'
+import { arg, countArg, runClaude, scrubHome, wasHeard, whyAgain } from './lib.mjs'
 import { balancesIn, pricedIn } from './score.mjs'
 
 const here = import.meta.dirname
@@ -105,6 +106,8 @@ function claudeArgs(mcpConfig, tools) {
     '--disallowedTools', tools.removed.map(prefix).join(','),
     '--output-format', 'stream-json',
     '--verbose',
+    // The session quotes the private guides: no copy of it is kept.
+    '--no-session-persistence',
   ]
 }
 
@@ -215,10 +218,15 @@ async function oneTry(job, tools, priceList) {
 
 const traceFile = (job) => join(out, 'traces', `${job.case.id}.${job.arm}.${job.run}.json`)
 
+/** What a session is asked: its brief, the stand-in project and app it reads, and the prices it quotes. */
+const STAND_IN = ['fixture.mjs', 'fixture-routes.mjs'].map((f) => readFileSync(join(here, f), 'utf8')).join('\n')
+const askedHash = (c) => createHash('sha256').update(JSON.stringify([c.prompt, c.fixture ?? null, STAND_IN, priceRows])).digest('hex').slice(0, 16)
+
 async function oneRun(job, tools, priceList) {
-  const restarts = []
+  const restarts = job.earlier ?? []
   let trace
-  while (((trace = await oneTry(job, tools, priceList)).stalled || trace.leaked) && restarts.length < RETRIES) restarts.push(trace.stalled ? 'stalled' : `leaked ${trace.leaked.join(', ')}`)
+  for (let tries = 0; ((trace = await oneTry(job, tools, priceList)).stalled || trace.leaked) && tries < RETRIES; tries++) restarts.push(whyAgain(trace))
+  trace.asked = askedHash(job.case)
   if (restarts.length) trace.restarts = restarts
   writeFileSync(traceFile(job), scrubHome(JSON.stringify(trace, null, 2)))
   return trace
@@ -279,7 +287,11 @@ const allJobs = []
 for (let run = fromRun; run <= runs; run++) for (const c of cases) for (const arm of arms) allJobs.push({ case: c, arm, run })
 const jobs = allJobs.filter((job) => {
   const file = traceFile(job)
-  return !(resume && existsSync(file) && wasHeard(JSON.parse(readFileSync(file, 'utf8'))))
+  if (!resume || !existsSync(file)) return true
+  const trace = JSON.parse(readFileSync(file, 'utf8')), why = whyAgain(trace, askedHash(job.case))
+  if (why) console.log(`${job.case.id} ${job.arm} #${job.run} runs again: ${why}`)
+  if (why) job.earlier = [...(trace.restarts ?? []), why]
+  return !!why
 })
 if (jobs.length < allJobs.length) console.log(`${allJobs.length - jobs.length} of ${allJobs.length} sessions are already here; running ${jobs.length}`)
 let paused = null

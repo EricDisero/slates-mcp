@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { agyHome, agyLeft, agyPause, agyReady, agyTrace } from './agy.mjs'
-import { runClaude, wasHeard } from './lib.mjs'
+import { runClaude, wasHeard, whyAgain } from './lib.mjs'
 
 const base = mkdtempSync(join(tmpdir(), 'slates-agy-check-'))
 try {
@@ -76,7 +76,9 @@ createInterface({ input: process.stdin }).on('line', (l) => { const m = JSON.par
   assert.match(agyPause(plan(0.25, 0.5), floors), /week/)
   assert.match(agyPause(plan(0.5, 0.05), floors), /five-hour/)
   assert.match(agyPause(agyLeft('Sign in first'), floors), /could not be read/)
-  assert.deepEqual([{ exitCode: 0 }, { exitCode: 1 }, { exitCode: null, timedOut: true }, { exitCode: 1, stalled: true }, { exitCode: 0, leaked: ['x'] }, { exitCode: null }].map(wasHeard), [true, true, true, false, false, false], 'only a session the model never had runs again')
+  assert.deepEqual([{ exitCode: 0 }, { exitCode: 1 }, { exitCode: null, timedOut: true }, { exitCode: 1, stalled: true }, { exitCode: 0, leaked: ['x'] }, { exitCode: null }].map(wasHeard), [true, true, true, false, false, false], 'a session the model never had')
+  const again = [{ exitCode: 0, asked: 'a' }, { exitCode: 0 }, { exitCode: 0, asked: 'b' }, { exitCode: 1, asked: 'a' }, { exitCode: 0, isError: true, asked: 'a' }, { exitCode: null, timedOut: true }, { exitCode: 1, stalled: true }, { exitCode: null }].map((t) => whyAgain(t, 'a'))
+  assert.deepEqual(again, [null, null, 'asked something else', 'ended in an error (exit 1)', 'ended in an error (exit 0)', 'timed out', 'stalled', 'never started'], '--resume keeps a finished answer to this question, and nothing else')
   console.log(`agy-check: the gate refused ${refused.length} calls it should; the relay and the trace hold.`)
 } finally {
   rmSync(base, { recursive: true, force: true, maxRetries: 3 })

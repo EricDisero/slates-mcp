@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { DIRECTOR_GEMINI } from '../behaviour-ab/agy.mjs'
 
@@ -46,6 +47,9 @@ export const releaseManifest = {
   // 2026-11-29 batch, 2026-12-23).
   google: { healthAsks: 8, weekFloor: 0.1, fiveHourFloor: 0.08 },
 }
+
+/** Marks the asks a result answered, so a result is reused only for the same ones. */
+export const casesHash = (list) => createHash('sha256').update(JSON.stringify(list)).digest('hex').slice(0, 16)
 
 export const mean = (values) => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null
 

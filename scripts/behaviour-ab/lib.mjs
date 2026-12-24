@@ -94,9 +94,23 @@ export function runClaude(args, { prompt, cwd, timeoutMs, idleMs, ready, bin = p
 
 /**
  * Whether a trace is a session the model really had. One the service never answered, that a leaked tool spoiled or that
- * never started is not, and runs again; one that ran and failed is a result, and stands.
+ * never started is not.
  */
 export const wasHeard = (trace) => !trace.stalled && !trace.leaked && !(trace.exitCode == null && !trace.timedOut)
+
+/**
+ * Why --resume runs a session again, or null when its trace stands. The gate needs every session finished, so one that
+ * ended in an error (a plan limit, a service fault) or ran out of time is picked up too; a bad answer is a finished
+ * session, and stands. `asked` is what this run would ask (run.mjs askedHash): an answer to another question is no answer.
+ */
+export function whyAgain(trace, asked) {
+  if (trace.stalled) return 'stalled'
+  if (trace.leaked) return `leaked ${trace.leaked.join(', ')}`
+  if (trace.timedOut) return 'timed out'
+  if (trace.exitCode == null) return 'never started'
+  if (trace.exitCode !== 0 || trace.isError) return `ended in an error (exit ${trace.exitCode})`
+  return trace.asked && trace.asked !== asked ? 'asked something else' : null
+}
 
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 

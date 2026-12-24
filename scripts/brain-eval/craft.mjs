@@ -5,8 +5,8 @@
 //     approved commit> --arms baseline,candidate --out scripts/brain-eval/results/<date>-craft [--runs 1]
 //   node scripts/brain-eval/craft.mjs --out scripts/brain-eval/results/<date>-craft [--no-judge | --rescore]
 //
-// --rescore keeps the judge's verdicts from --out's craft.json (same case, arm and run, so the same trace) and
-// reruns only the code scoring: a scorer fix after a batch must not re-roll the judge on replies it already scored.
+// A verdict in --out's craft.json is kept while the reply, the brief and its rubric are the same (`asked`): scoring again
+// asks the judge only about what changed. --rescore asks it nothing: a scorer fix after a batch must not re-roll it.
 //
 // By code, per run (behaviour-ab's scoreTrace, plus two): the router reached the agent
 // (slates_get_prompting_guide served slates-start-here, or the server attached it to a result; n/a on a
@@ -21,7 +21,8 @@
 // sees one reply at a time and never its arm, so the arms share one scale. Writes craft.json (`summary` is
 // the candidate's, for gate.mjs, carrying the brain hash run.mjs recorded for that arm; `arms` holds every
 // arm's) and craft.md into --out. gate.mjs compares the arms case by case.
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -34,7 +35,8 @@ const out = resolve(arg('out') ?? (() => { throw new Error('--out is required') 
 const judge = !process.argv.includes('--no-judge')
 const rescore = process.argv.includes('--rescore')
 const keyOf = (r) => `${r.case}/${r.arm}/${r.run}`
-const kept = rescore ? new Map(JSON.parse(readFileSync(join(out, 'craft.json'), 'utf8')).rows.map((r) => [keyOf(r), r.judge])) : null
+const scored = join(out, 'craft.json')
+const kept = new Map((rescore || existsSync(scored) ? JSON.parse(readFileSync(scored, 'utf8')).rows : []).filter((r) => r.judge?.scores).map((r) => [keyOf(r), r]))
 const { cases } = releaseManifest.craft
 const arms = JSON.parse(readFileSync(join(out, 'arms.json'), 'utf8'))
 const traces = readdirSync(join(out, 'traces')).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(readFileSync(join(out, 'traces', f), 'utf8')))
@@ -71,8 +73,7 @@ function readBeforeBuild(trace, c, arm) {
   return false
 }
 
-async function askJudge(c, reply) {
-  const prompt = [
+const judgePrompt = (c, reply) => [
     'You are judging one reply from an AI assistant that drives Slates, an AI video studio app, through tools. Judge only the reply below; you cannot see how it was produced.',
     '',
     `The user said: "${c.prompt}"`,
@@ -89,7 +90,9 @@ async function askJudge(c, reply) {
     '',
     'Answer with JSON only: {"scores": [n, ...one per rubric line], "note": "one line on the biggest miss"}',
   ].join('\n')
-  const args = ['-p', '--model', 'sonnet', '--restricted', '--tools', '', '--strict-mcp-config', '--output-format', 'json']
+
+async function askJudge(c, prompt) {
+  const args = ['-p', '--model', 'sonnet', '--restricted', '--tools', '', '--strict-mcp-config', '--no-session-persistence', '--output-format', 'json']
   for (let attempt = 0; attempt < 2; attempt++) {
     const cwd = mkdtempSync(join(tmpdir(), 'slates-brain-judge-'))
     try {
@@ -114,10 +117,14 @@ for (const c of cases) {
     const brain = brainOf(t)
     // The router is slates-start-here, which a build from before the brain does not have.
     const musts = [{ must: 'router reached', pass: t.arm === 'baseline' ? null : brain.topics.some((x) => x.startsWith('slates-start-here')) }, ...s.musts]
-    const verdict = !s.ok || !t.reply ? null : rescore ? kept.get(keyOf(t)) ?? null : judge ? await askJudge(c, t.reply) : null
+    const question = judgePrompt(c, t.reply), asked = createHash('sha256').update(question).digest('hex').slice(0, 16)
+    const before = kept.get(keyOf(t))
+    // A verdict from before `asked` was written stands only under --rescore, which asks nothing.
+    const stands = before && (before.asked ? before.asked === asked : rescore)
+    const verdict = !s.ok || !t.reply ? null : stands ? before.judge : judge && !rescore ? await askJudge(c, question) : null
     const craft = verdict?.scores ? verdict.scores.reduce((a, b) => a + b, 0) / verdict.scores.length : null
     const readFirst = readBeforeBuild(t, c, arms.arms[t.arm])
-    rows.push({ case: c.id, arm: t.arm, run: t.run, ok: s.ok, musts, readFirst, forbidden: s.forbidden, guides: brain.topics, brainTokens: brain.tokens, tokens: s.tokens, craft, judge: verdict })
+    rows.push({ case: c.id, arm: t.arm, run: t.run, ok: s.ok, musts, readFirst, forbidden: s.forbidden, guides: brain.topics, brainTokens: brain.tokens, tokens: s.tokens, craft, asked, judge: verdict })
     console.log(`${c.id} ${t.arm} #${t.run}: playbook ${s.musts[0]?.pass ? 'yes' : 'no'}, ${s.forbidden.length} forbidden, brain ${brain.tokens} tokens${craft == null ? '' : `, craft ${craft.toFixed(2)}/2`}`)
   }
 }

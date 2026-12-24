@@ -8,14 +8,15 @@
 //     [--craft <craft.json from a batch on this brain hash>]   (repeat it to reuse both craft results)
 //     [--gemini-only]   (only the Gemini sessions, no routing, sample, scores or judge)
 //
-// The Gemini sessions stop at the manifest's plan floors; the same command picks them up, on the same brain hash.
+// The Gemini sessions stop at the manifest's plan floors; the same command picks them up, on the same brain hash, and
+// pays for nothing it already has: a routing result for the same asks and brains, a finished session, a judge's verdict.
 //
 // Both builds must be current and check:brain must pass at the API commit to pin.
 // Craft runs twice: every brief on Gemini (the signed-in Google plan, through Antigravity) and the manifest's sample
 // on Opus. --craft reuses a passing result of either for the same hashes.
 // Routing, the sample and the judge run on the signed-in Claude plan. Writes results keyed by date and candidate hash, and prints --approve on a pass.
 import { spawnSync } from 'node:child_process'
-import { readdirSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { isGemini } from '../behaviour-ab/agy.mjs'
 import { arg } from '../behaviour-ab/lib.mjs'
@@ -24,7 +25,7 @@ import { readSkills } from '../brain-lint.mjs'
 import { servedGuideProblems } from '../served-guide-lint.mjs'
 import { compareRelease, readResults } from './gate.mjs'
 import { PAUSED, RELEASE_BATCH_ENV } from './release-guard.mjs'
-import { craftKind, releaseManifest } from './release-manifest.mjs'
+import { casesHash, craftKind, releaseManifest } from './release-manifest.mjs'
 
 const here = import.meta.dirname
 const repo = resolve(here, '..', '..')
@@ -61,6 +62,12 @@ if (apiRefusal) {
   refuse.push(apiRefusal)
   stop()
 }
+// The stand-in app must answer every read either build makes, or a session meets an error no real app gives.
+for (const [arm, root] of [['baseline', baseline], ['candidate', repo]]) {
+  const { status, stdout } = spawnSync(process.execPath, [join(here, '..', 'behaviour-ab', 'fixture-check.mjs'), '--shared', join(root, 'packages', 'shared')], { cwd: repo, encoding: 'utf8' })
+  if (status !== 0) refuse.push(`the stand-in app does not answer the ${arm} build (scripts/behaviour-ab/fixture-check.mjs): ${stdout?.split('\n').filter((line) => line.includes('!!')).join('; ')}`)
+}
+if (refuse.length) stop()
 console.log(`release batch on brain ${current.brainHash}: routing on ${routingSpec.model} (${routingSpec.runs} runs), ${CRAFT.map((kind) => `${releaseManifest[kind].cases.length} craft briefs on ${releaseManifest[kind].model} (${releaseManifest[kind].runs} runs)`).join(', ')}`)
 
 const date = new Date().toISOString().slice(0, 10)
@@ -69,7 +76,12 @@ const batch = `${date}-${current.brainHash}`
 // A batch picked up on another day goes on in the folder it started in.
 const folder = (kind) => join(results, readdirSync(results).findLast((name) => name.endsWith(`-${current.brainHash}-craft-${kind}`)) ?? `${batch}-craft-${kind}`)
 const craftOut = { craft: folder('gemini'), craftSample: folder('opus') }
-const routing = join(results, `${batch}-routing-${routingSpec.model}.json`)
+/** A whole routing result on these two brains and these asks, from this batch or an earlier part of it. */
+const routed = readdirSync(results).filter((name) => name.endsWith(`-${current.brainHash}-routing-${routingSpec.model}.json`)).map((name) => join(results, name)).findLast((file) => {
+  const r = JSON.parse(readFileSync(file, 'utf8')), arms = [r.arms?.baseline, r.arms?.candidate]
+  return r.runs === routingSpec.runs && r.casesHash === casesHash(routingSpec.cases) && arms[0]?.brainHash === baselineHash && arms[1]?.brainHash === current.brainHash && arms.every((arm) => arm.noRouter || arm.errors === 0)
+})
+const routing = routed ?? join(results, `${batch}-routing-${routingSpec.model}.json`)
 const env = { ...process.env, [RELEASE_BATCH_ENV]: '1' }
 const failed = []
 function step(label, script, args) {
@@ -79,7 +91,8 @@ function step(label, script, args) {
   return status === 0
 }
 
-if (!geminiOnly) step(`routing on ${routingSpec.model}`, 'routing.mjs', ['--root', baseline, '--baseline-brain', baselineBrain, '--model', routingSpec.model, '--runs', String(routingSpec.runs), '--out', routing])
+if (routed && !geminiOnly) console.log(`\n→ routing: reusing ${routed}`)
+else if (!geminiOnly) step(`routing on ${routingSpec.model}`, 'routing.mjs', ['--root', baseline, '--baseline-brain', baselineBrain, '--model', routingSpec.model, '--runs', String(routingSpec.runs), '--out', routing])
 for (const kind of geminiOnly ? ['craft'] : CRAFT) {
   const { model, runs, cases } = releaseManifest[kind]
   if (reusedFile[kind]) {
