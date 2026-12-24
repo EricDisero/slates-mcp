@@ -202,6 +202,22 @@ const sheetInput = { characterId: uuid(2), projectId, baseAssetId: uuid(3), conf
 
 // ── 3b. The answer never comes: Slates closed after the yes ──
 {
+  // Only a call that writes may have been done (review 11, Y-6).
+  const { createServer } = await import('node:http')
+  const { SlatesDesktopClient } = await import(new URL('../packages/shared/dist/clients/desktop.js', import.meta.url))
+  const server = createServer((req) => req.socket.destroy())
+  await new Promise((up) => server.listen(0, '127.0.0.1', up))
+  const real = new SlatesDesktopClient({ token: 'x', port: server.address().port }), lost = (call) => call.then(() => assert.fail('it was answered'), (error) => error)
+  for (const [what, call] of Object.entries({
+    'reading a timeline': () => real.get('/agent/timeline'), 'measuring sound': () => real.post('/agent/timeline/audio-analysis', {}), 'a quote': () => real.post('/agent/generation/video-quote', {}), 'the v2v quote': () => real.post('/agent/timeline/v2v/quote', {}),
+  })) {
+    const error = await lost(call())
+    assert.match(error.message, /^Slates closed while it was being read, and reading changes nothing\. Open the Slates app and ask again/, what); assert.doesNotMatch(error.message, /may have been done/, what); assert.equal(error.cutOff, false, what)
+  }
+  for (const path of ['/agent/timeline/cut-transcript', '/agent/generation/video', '/agent/assets/delete']) { const error = await lost(real.post(path, {})); assert.match(error.message, /may have been done/, path); assert.equal(error.cutOff, true, path) }
+  await new Promise((down) => { server.close(down); server.closeAllConnections() })
+}
+{
   const { createServer } = await import('node:http')
   const { SlatesDesktopClient } = await import(new URL('../packages/shared/dist/clients/desktop.js', import.meta.url))
   const tools = { generate_character_identity: sheetInput, generate_environment_plate: { environmentId: uuid(2), projectId, baseAssetId: uuid(3), confirm: true, approvedCredits: 8 } }

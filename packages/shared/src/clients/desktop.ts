@@ -46,11 +46,19 @@ const DESKTOP_UNREACHABLE_MESSAGE =
   'Slates desktop app is not reachable — open the Slates app and retry. ' +
   'Not installed? https://slates.video/download'
 
-// The app took the call and went away before it answered: it was closed, or it crashed. What was asked may be done or
-// paid for, so this never says to send it again.
+// The app took the call and went away before it answered: it was closed, or it crashed. A change that was asked for may
+// be done or paid for, so this never says to send it again.
 const DESKTOP_CUT_OFF_MESSAGE =
   'Slates closed before it answered, so what you asked for may have been done. ' +
   'Open the Slates app and look for it before you ask again: something it had already paid for is collected when it opens.'
+
+/** The same, for a call that only reads. The tool it was part of may have asked for a change before it. */
+const DESKTOP_CUT_OFF_READING_MESSAGE =
+  'Slates closed while it was being read, and reading changes nothing. Open the Slates app and ask again. ' +
+  'If a change was asked for just before, look whether it is there first.'
+
+/** Routes that read, and POST because what they ask is long. */
+const READS_BY_POST = /\/(?:(?:[a-z0-9-]+-)?quote|audio-analysis|probe|render-frames|inspect-html-clip|join-pictures|search-spoken|look-check|compositions\/check)$/
 
 // Timeout-class failures are NOT "app not running": undici's default 300s
 // headers timeout fires on long blocking calls (export_video encoding can
@@ -267,7 +275,10 @@ export class SlatesDesktopClient {
       if (codes.some((c) => CONNECTION_ERROR_CODES.has(c))) {
         throw new DesktopUnreachableError(DESKTOP_UNREACHABLE_MESSAGE)
       }
-      if (codes.some((c) => CUT_OFF_ERROR_CODES.has(c))) throw new DesktopUnreachableError(DESKTOP_CUT_OFF_MESSAGE, true)
+      if (codes.some((c) => CUT_OFF_ERROR_CODES.has(c))) {
+        const reads = init?.method !== 'POST' || READS_BY_POST.test(new URL(url).pathname)
+        throw reads ? new DesktopUnreachableError(DESKTOP_CUT_OFF_READING_MESSAGE) : new DesktopUnreachableError(DESKTOP_CUT_OFF_MESSAGE, true)
+      }
       const name = (err as { name?: unknown })?.name
       if (name === 'AbortError' || name === 'TimeoutError' || codes.some((c) => TIMEOUT_ERROR_CODES.has(c))) {
         throw new DesktopTimeoutError(DESKTOP_TIMEOUT_MESSAGE)
