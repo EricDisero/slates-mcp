@@ -140,13 +140,13 @@ export class SlatesDesktopClient {
       throw new Error(
         `Your Slates desktop app doesn't support ${friendlyFeature} yet ` +
           `(agent API v${health.agentApiVersion ?? 1}, need v2 with '${cap}'). ` +
-          `Update Slates (Settings → Check for Updates) and retry.`
+          `Update Slates (Settings → About → Check for updates) and retry.`
       )
     }
     if (minimumVersion && (!health.version || compareVersions(health.version, minimumVersion) < 0)) {
       throw new Error(
         `${friendlyFeature} requires Slates ${minimumVersion} or later. ` +
-        `Update Slates (Settings → Check for Updates) and retry.`
+        `Update Slates (Settings → About → Check for updates) and retry.`
       )
     }
   }
@@ -186,7 +186,7 @@ export class SlatesDesktopClient {
     if (href.length > MAX_GET_URL_LENGTH) {
       throw new Error(
         `This request is too long to send to this version of Slates (${href.length} characters, limit ${MAX_GET_URL_LENGTH}). ` +
-          'Update Slates (Settings → Check for Updates), or send fewer items at once.'
+          'Update Slates (Settings → About → Check for updates), or send fewer items at once.'
       )
     }
     const res = await this.fetchOrFriendly(href, {

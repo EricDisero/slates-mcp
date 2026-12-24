@@ -16,30 +16,30 @@ The MCP/CLI lets an AI agent control your Slates workspace end to end: create pr
 
 Both surfaces share one operations layer (`@slatesvideo/shared`) and one config file (`~/.slates/agent-connection.json`). The CLI keeps its `slates use` default project in `~/.slates/cli.json`.
 
-> **Desktop version note:** the timeline, export, background-generation, edit-image, and image-reference tools need a Slates desktop on agent API v2. If a tool reports a version error, update Slates (Settings → Check for Updates) and retry. Everything else works on older desktops.
+> **Desktop version note:** the timeline, export, background-generation, edit-image, and image-reference tools need a Slates desktop on agent API v2. If a tool reports a version error, update Slates (Settings → About → Check for updates) and retry. Everything else works on older desktops.
 
 ## Setup
 
 1. Install or update Slates desktop. Open it.
-2. **Settings → AI tools → enter your email → Send link.** This one click starts the local HTTP server on `127.0.0.1:27272` (or the next free port) AND emails you a sign-in link.
+2. **Settings → AI tools → enter your email → Email authorization link.** This one click starts the local HTTP server on `127.0.0.1:27272` (or the next free port) AND emails you a sign-in link.
 3. Click the link in your email to authorize this machine.
 4. The connection file is now written with both:
    - `desktop` — port + token for the local server
    - `cloud` — `slates_sk_` token for [slates-api](https://slates-api.fly.dev)
 
-That's it. Both the CLI and the MCP auto-discover the connection file. No env vars, no copy-paste. (Need the local server without the cloud token? There's a raw server toggle under **Advanced** — most people don't need it.)
+That's it. Both the CLI and the MCP auto-discover the connection file. No env vars, no copy-paste. (Need the local server without the cloud token? Open **Manual CLI & other MCP tools** and turn on **Enable local bridge for API-key tools**. Most people don't need it.)
 
 ## Using it
 
 ### MCP server (ChatGPT via Codex / Claude / Cursor)
 
-For **ChatGPT users**, sign in to the local Codex app or CLI with your ChatGPT account. With Slates open on the same computer, run:
+For **ChatGPT users**, use Codex in the ChatGPT desktop app, or the Codex CLI. With Slates open on the same computer, press **Connect** beside **Codex** in **Settings → AI tools**, or run:
 
 ```bash
 codex mcp add slates -- npx -y @slatesvideo/mcp-server
 ```
 
-Restart Codex. This connects local Codex; a regular ChatGPT web chat does not connect to this stdio server. [Connection guide](https://slates.video/docs/connect-claude).
+Restart the ChatGPT app (or Codex), choose **Codex** in its sidebar and ask there. ChatGPT in a web browser or on a phone can't reach Slates. [Connection guide](https://slates.video/docs/connect-claude).
 
 For **Claude Desktop or Cursor**, add to your MCP config:
 
@@ -60,7 +60,7 @@ Restart your client. Slates tools appear in the tool palette.
 
 ### CLI (Codex, Claude Code, terminal scripts)
 
-**Fastest path — one command** wires the MCP config into supported detected clients, installs the skills, and points you at the account-connect step:
+**Fastest path: one command** sets up Claude Desktop and Cursor, prints the line to paste for Claude Code and Codex, installs the skills, and points you at the account-connect step. For Antigravity, use **Connect** in Slates (**Settings → AI tools**).
 
 ```bash
 npx -y @slatesvideo/cli setup

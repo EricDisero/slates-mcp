@@ -68,7 +68,7 @@ function mergeIntoConfig(file: string, label: string): boolean {
 function printClaudeCodeSection(): void {
   console.log('\n── Claude Code ──')
   console.log('  Run this in your terminal:')
-  console.log('\n    claude mcp add slates -- npx -y @slatesvideo/mcp-server\n')
+  console.log('\n    claude mcp add slates -s user -- npx -y @slatesvideo/mcp-server\n')
 }
 
 function printClaudeDesktopSection(file: string, detected: boolean): void {
@@ -143,7 +143,7 @@ export function runMcp(opts: McpOptions): void {
   }
 
   console.log('\n── Next steps ──')
-  console.log('  1. Connect your account: open Slates → Settings → AI tools → Send link')
+  console.log('  1. Connect your account: open Slates → Settings → AI tools → Email authorization link')
   console.log('     (or run `slates login`)')
   console.log('  2. Install the agent skills: `slates install-skills`')
 }

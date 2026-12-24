@@ -9,13 +9,13 @@ MCP server for the [Slates](https://slates.video) desktop app. Your AI agent (Ch
 
 ## ChatGPT via Codex
 
-Sign in to the local Codex app or CLI with your ChatGPT account, keep Slates open on the same computer, and run:
+Use Codex in the ChatGPT desktop app, or the Codex CLI. Keep Slates open on the same computer. In Slates, press **Connect** beside **Codex** in **Settings → AI tools**, or run:
 
 ```bash
 codex mcp add slates -- npx -y @slatesvideo/mcp-server
 ```
 
-Restart Codex to load the tools. A regular ChatGPT web chat does not connect to this local stdio server. [Full connection guide](https://slates.video/docs/connect-claude).
+Restart the ChatGPT app (or Codex) to load the tools, choose **Codex** in its sidebar and ask there. ChatGPT in a web browser or on a phone can't reach Slates. [Full connection guide](https://slates.video/docs/connect-claude).
 
 ## Claude Desktop
 
@@ -44,7 +44,7 @@ Restart Claude Desktop. The Slates tools appear in the tool palette.
 One command:
 
 ```bash
-claude mcp add slates -- npx -y @slatesvideo/mcp-server
+claude mcp add slates -s user -- npx -y @slatesvideo/mcp-server
 ```
 
 Tip: with Codex or Claude Code you can skip the MCP server entirely and use the CLI instead (`npm i -g @slatesvideo/cli`), which keeps the tool schemas out of your context window. See [@slatesvideo/cli](https://www.npmjs.com/package/@slatesvideo/cli).
@@ -68,7 +68,7 @@ Add the same entry to `~/.cursor/mcp.json`:
 
 The server reads its credentials from `~/.slates/agent-connection.json`. Two ways to create it:
 
-1. In the Slates app: **Settings → AI tools → enter your email → Send link**. Click the link in your email. Done.
+1. In the Slates app: **Settings → AI tools → enter your email → Email authorization link**. Click the link in your email. Done.
 2. From a terminal: `npx @slatesvideo/cli login`.
 
 No environment variables, no API keys to paste into config files.
@@ -79,7 +79,7 @@ No environment variables, no API keys to paste into config files.
 
 Generation tools estimate cost first and ask for confirmation on anything over <!-- gen:confirm-credits -->17<!-- /gen:confirm-credits --> credits, so the agent cannot silently burn credits. Every tool also carries MCP annotations, so a host can auto-approve a read and warn on a delete; the <!-- gen:skill-count -->63<!-- /gen:skill-count --> skills your Slates account opens are exposed as MCP **prompts**, and the manual, the model capability table and the live price list as **resources**.
 
-The timeline, export, background-generation, edit-image, and image-reference tools require a Slates desktop on agent API v2 — if a tool reports a version error, update Slates (Settings → Check for Updates) and retry.
+The timeline, export, background-generation, edit-image, and image-reference tools require a Slates desktop on agent API v2 — if a tool reports a version error, update Slates (Settings → About → Check for updates) and retry.
 
 ## Links
 

@@ -23,11 +23,11 @@ Detect the operating system. Check whether Slates is installed and running.
 
 Open the installed app. Keep it open on the same computer as the MCP host.
 If it shows the sign-in screen, do section 4 first.
-In Slates, open **Settings → AI tools → Use Slates from Claude, Cursor or Codex**.
-Check that the connection says **Connected**. If it says **Not connected yet**,
-have the user press **Send link** and complete the email authorization.
+In Slates, open **Settings → AI tools → Control Slates from another app**.
+Check that the first line says **Computer authorized**. If it says **Not authorized yet**,
+have the user press **Email authorization link** and complete the email authorization.
 If it says **Check your email**, the link is waiting; do not resend it.
-**Connect without the email link** only starts the local server, for a Slates key
+**Enable local bridge for API-key tools**, under **Manual CLI & other MCP tools**, only starts the local server, for a Slates key
 made on the website; it does not sign the account in.
 An installed app alone does not prove its agent connection is on.
 
@@ -80,7 +80,7 @@ or run:
 claude mcp add slates -s user -- npx -y @slatesvideo/mcp-server
 ```
 
-For Claude Desktop or Cursor, use **Connect** beside it in **Settings → AI tools**,
+For Claude Desktop, Cursor or Antigravity, use **Connect** beside it in **Settings → AI tools**,
 then restart that app.
 
 Never edit a host's config file by hand.
@@ -88,8 +88,8 @@ If two Slates servers are registered, keep the plugin-provided server and remove
 the older user-level registration through the host's MCP command or controls.
 If the host cannot register a local stdio server, stop and explain that this
 connection requires a local MCP host, such as Codex or Claude Code.
-A regular ChatGPT web chat cannot reach this local stdio server; for a paste-in
-answer there, have the user copy **Help → Copy the manual for your AI** into the chat.
+ChatGPT in a web browser or on a phone cannot reach this local stdio server (in the
+ChatGPT desktop app, choose Codex in the sidebar); for a paste-in answer there, have the user copy **Help → Copy the manual for your AI** into the chat.
 
 ## 6. Load and prove the connection
 
@@ -109,7 +109,7 @@ If the tools are still unavailable, report that verification is pending.
   connection may be stale: have the user press **Disconnect** in **Settings → AI tools**,
   then connect again.
 - If tools load but some are refused as unsupported, the desktop app is older than
-  the server: have the user install the waiting update (**Restart** on the update toast).
+  the server: have the user install the waiting update (**Update** in the titlebar, then **Restart to update**).
 - If the Slates CLI is installed, `slates doctor` checks the connection file, account,
   desktop server and capabilities, and prints a fix for each failure.
 - If tools are missing from an old server, read the version and any update notice

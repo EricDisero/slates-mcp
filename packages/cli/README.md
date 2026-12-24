@@ -1,6 +1,6 @@
 # @slatesvideo/cli
 
-The `slates` command for the [Slates](https://slates.video) AI video studio. Drive Slates from your terminal, or let Codex (with your ChatGPT account) or Claude Code shell out to it instead of loading <!-- gen:tool-count -->313<!-- /gen:tool-count --> tool schemas into context.
+The `slates` command for the [Slates](https://slates.video) AI video studio. Drive Slates from your terminal, or let Codex or Claude Code shell out to it instead of loading <!-- gen:tool-count -->313<!-- /gen:tool-count --> tool schemas into context.
 
 ## Install
 
@@ -58,7 +58,7 @@ slates run slates_export_video --projectId <uuid> --outputPath "C:\\Videos\\ad.m
 slates run slates_get_credit_balance --json
 ```
 
-> The timeline, export, background-generation, edit-image, and image-reference ops need a Slates desktop on agent API v2 — if an op reports a version error, update Slates (Settings → Check for Updates) and retry.
+> The timeline, export, background-generation, edit-image, and image-reference ops need a Slates desktop on agent API v2 — if an op reports a version error, update Slates (Settings → About → Check for updates) and retry.
 
 Notes for agent use:
 
@@ -69,7 +69,7 @@ Notes for agent use:
 ## First-time setup
 
 1. Install and open the Slates desktop app.
-2. **Settings → AI tools → enter your email → Send link.** Click the emailed link.
+2. **Settings → AI tools → enter your email → Email authorization link.** Click the emailed link.
 3. `slates status` should now show your account. (Alternative: `slates login`.)
 
 Credentials live in `~/.slates/agent-connection.json`. No env vars.
