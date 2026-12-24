@@ -203,6 +203,12 @@ assert.doesNotMatch((await setSpeed(...Object.values(onLane('tts')), { speed: 0.
   refused(await setSpeed(picture, [cut([lane('video', [picture]), lane('audio', [sound])])], { speed: 0.5 }), 'a picture whose linked sound talks')
   refused(await setSpeed(picture, [cut([lane('video', [picture]), lane('audio', [sound])])], { speed: 0.5, volume: 0 }), 'a silenced picture whose linked sound still talks')
   passes(await setSpeed(picture, [cut([lane('video', [picture]), lane('audio', [{ ...sound, muted: true }])])], { speed: 0.5 }), 'a picture whose linked sound is muted')
+  // A picture linked to a separate recording (review 11, Y-7): muting that one is no way through, unlinking is, and it says so.
+  const shot = clip('river', 0, 0, 6, { linkId: uuid(78) }), read = clip('recorded', 0, 0, 6, { linkId: uuid(78), muted: true }), pair = [cut([lane('video', [shot]), lane('audio', [read])])]
+  const held = await setSpeed(shot, pair, { speed: 0.5 })
+  refused(held, 'a picture linked to a voice recording'); assert.match(held.error, /linked to the clip you named[\s\S]*slates_link_clips with link: false/)
+  assert.doesNotMatch((await setSpeed(read, pair, { speed: 0.5 })).error, /unlink/, 'the voice itself is told to unlink')
+  passes(await setSpeed(shot, [cut([lane('video', [{ ...shot, linkId: null }]), lane('audio', [{ ...read, linkId: null }])])], { speed: 0.5 }), 'the same picture, unlinked')
 }
 {
   // Wherever the clip is: a named cut, inside a compound clip, a slot's alternative. A compound clip is what plays in it.

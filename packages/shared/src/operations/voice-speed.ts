@@ -83,14 +83,16 @@ async function voiceIn(speech: Speech, { clip, track, timeline }: PlacedClip, pr
 }
 
 const MUTE_FIRST = 'If its sound is not needed, mute the clip first (slates_mute_clips) and slow it then.'
+const UNLINK_FIRST = 'It is linked to the clip you named, so it would change speed with it, muted or not. To change the picture alone, unlink the two first (slates_link_clips with link: false and the clip you named).'
 /** How an agent passes on what the person said. It never decides it. */
 const SAY_SONG = 'Ask the person, and never decide it yourself. If they say it is a song or a music video, give the file a name that starts “Song:” (slates_update_asset, label) and try again.'
 
-function refuseVoiced(voice: Voiced, doing: string, mute = MUTE_FIRST): never {
+function refuseVoiced(voice: Voiced, doing: string, mute = MUTE_FIRST, linked = false): never {
+  const way = linked ? UNLINK_FIRST : voice.video && mute
   if (voice.unsure) {
-    throw new Error(`Nothing was changed: ${voice.name} has words over a steady beat. That is a song, or a voice with music under it, and Slates cannot tell which; ${doing}. ${SAY_SONG} If it is a voice: ${VOICE_SPEED_RULE}${voice.video ? ` ${mute}` : ''}`)
+    throw new Error(`Nothing was changed: ${voice.name} has words over a steady beat. That is a song, or a voice with music under it, and Slates cannot tell which; ${doing}. ${SAY_SONG} If it is a voice: ${VOICE_SPEED_RULE}${way ? ` ${way}` : ''}`)
   }
-  throw refusal(`${voice.what}, and ${doing}`, [voice.video && mute, !voice.made && `Is it singing, not talking? ${SAY_SONG}`].filter(Boolean).join(' '))
+  throw refusal(`${voice.what}, and ${doing}`, [way, !voice.made && `Is it singing, not talking? ${SAY_SONG}`].filter(Boolean).join(' '))
 }
 
 async function refuseVoices(desktop: Desktop, projectId: string | undefined, places: readonly PlacedClip[], doing: string): Promise<void> {
@@ -136,7 +138,8 @@ export async function refuseHeardSpeed(desktop: Desktop, input: { projectId?: st
     // Already heard like this before the call: the person's own doing, and not this call's.
     if (!sets && !soundIsOff(place.clip, place.track) && (await voiceIn(speech, place, input.projectId))) continue
     refuseVoiced(voice, !sets ? 'turning its sound on would play it at a changed speed: set its speed to 1 first'
-      : rate === 'ramp' ? 'a speed ramp would change how fast it speaks' : `speed ${Math.round(rate * 1000) / 1000} would change how fast it speaks`)
+      : rate === 'ramp' ? 'a speed ramp would change how fast it speaks' : `speed ${Math.round(rate * 1000) / 1000} would change how fast it speaks`,
+    undefined, !named.has(place.clip.id))
   }
 }
 
