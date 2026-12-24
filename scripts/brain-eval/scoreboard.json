@@ -1,17 +1,17 @@
 {
   "about": "The approved brain's slates-mcp commit, slates-api commit and brain hash. brain-review.mjs --approve moves both repos' pins once the free checks pass, --back returns them to `previous`.",
-  "approvedCommit": "f9029eb",
-  "approvedBrainHash": "737305a40a7574af",
-  "approvedApiCommit": "af2cd8866d4755abf6d424a6892b594ad925f9b8",
+  "approvedCommit": "c9bbff3",
+  "approvedBrainHash": "340d5f523829668b",
+  "approvedApiCommit": "117d7b12572352c24b78f8e0b34e6cc89e27c71a",
   "approvedOn": "2026-12-24",
   "lastApproval": {
-    "from": "680d12f",
-    "why": "The Matte & Whip Pan Cuts pack opens two guides of its own: the whip chain layer, played from the guide in the app's own runner at 16:9 and 9:16, and three cut recipes. Repeated lines merged in four craft guides to stay under the cap. Free checks pass."
+    "from": "f9029eb",
+    "why": "Eric, December 24: a gate is never how a voice is isolated, so every noisy voice goes to voice isolation"
   },
   "previous": {
-    "approvedCommit": "680d12f",
-    "approvedBrainHash": "7be56c9f2c464097",
-    "approvedApiCommit": "1eccd5744001ce1b1e42a2fed95eab54384a18dd",
+    "approvedCommit": "f9029eb",
+    "approvedBrainHash": "737305a40a7574af",
+    "approvedApiCommit": "af2cd8866d4755abf6d424a6892b594ad925f9b8",
     "approvedOn": "2026-12-24"
   }
 }
