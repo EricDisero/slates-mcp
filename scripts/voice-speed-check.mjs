@@ -436,6 +436,12 @@ const joinsOf = (text) => (/Speech joins[^\n]*\n([\s\S]*?)(?=\n\n)/.exec(text)?.
   assert.match(none.error, /^Nothing was cut: nobody has transcribed[\s\S]*slates_transcribe_asset/); assert.equal(none.sent.length, 0)
   const gone = await run('cut_by_transcript', { projectId, clipId: uuid(5), pauses: [6] }, t)
   assert.match(gone.error, /^Nothing was cut: this clip is not on any timeline/); assert.equal(gone.sent.length, 0)
+  // A pause a hair over its air has nothing to lose (review 11, Y-13): it is never asked about, and never spoils the rest.
+  ASSETS.close = { ...ASSETS.recorded, words: words([['One', 0, 1.2], ['two', 1.504, 2], ['three', 3, 3.6]]) }; ids.close = uuid(191); rows.push({ ...rows[1], id: ids.close, code: 'AUD-S91' })
+  const near = clip('close', 0, 0, 5), closeBy = (pauses, options) => run('cut_by_transcript', { projectId, clipId: near.id, pauses }, [cut([lane('audio', [near])])], options)
+  assert.match((await closeBy([0], tooLoud)).error, /too short to lose anything/); assert.match((await closeBy([0])).error, /too short to lose anything/)
+  const beside = await closeBy([0, 1], tooLoud); assert.equal(beside.data.waitingPauses.length, 1); assert.match(beside.text, /Left alone: the pause after “One” is too short/)
+  ASSETS.close.words = words([['One', 0, 1.21], ['two', 1.551, 2], ['three', 3, 3.6]]); assert.match((await closeBy([0])).error, /too short to lose anything/, 'a short quiet pause is asked about')
   // Rough word times (review 11, Y-9): said in the question, with 0.4 s left either side, and never cut where that leaves nothing.
   const rough = { ...tooLoud, timing: 'recognizer' }, w = clip('hour', 0, 0, 60), film = [cut([lane('audio', [w])])]
   const asked = await run('cut_by_transcript', { projectId, clipId: w.id, pauses: [1] }, film, rough)

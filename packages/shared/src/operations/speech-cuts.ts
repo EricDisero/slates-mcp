@@ -334,6 +334,8 @@ type Stretch = { startSec: number; endSec: number }
 /** A pause for the person to settle, as `data.waitingPauses` hands it on: `confirm` is what they are asked about, what their yes repeats and what is then cut, in the file's seconds, to the hundredth. */
 export interface Doubt { index: number; confirm: Stretch; after: string; before: string; why: string }
 type Pause = { cut: Stretch } | { doubt: Doubt } | { nothing: string }
+/** Less than about a frame is nothing to cut, and the app refuses a stretch with no length. */
+const LEAST_CUT_SEC = 0.04
 const hundredth = (n: number): number => Math.round(n * 100) / 100
 /** What stays either side when only word times say where to cut and they are a recognizer's own, up to a quarter second off. */
 const ROUGH_AIR_SEC = 0.4
@@ -369,18 +371,20 @@ export class Pauses {
     const name = `the pause after “${a.text}”`
     // Two voices can overlap: no word that starts earlier may still be going, and none after may have begun.
     const from = this.words.slice(0, after + 1).reduce((t, w) => Math.max(t, w.end), 0), to = this.words.slice(after + 1).reduce((t, w) => Math.min(t, w.start), b.start)
-    if (to - from <= 2 * CUT_AIR_SEC) return { nothing: `${name} is too short to lose anything and keep ${CUT_AIR_SEC * 1000} ms either side` }
-    const air = this.rough ? ROUGH_AIR_SEC : CUT_AIR_SEC, between = { startSec: from + air, endSec: to - air }
+    const tooShort: Pause = { nothing: `${name} is too short to lose anything and keep ${CUT_AIR_SEC * 1000} ms either side` }
+    if (to - from < 2 * CUT_AIR_SEC + LEAST_CUT_SEC) return tooShort
+    const air = this.rough ? ROUGH_AIR_SEC : CUT_AIR_SEC, between = { startSec: from + air, endSec: to - air }, enough = between.endSec - between.startSec >= LEAST_CUT_SEC
     const tooRough = (why: string): Pause => ({ nothing: `${name}: ${why}, and its word times are too rough to cut it by: transcribe the file again first (slates_transcribe_asset with force: true, free)` })
-    if (!(await this.desktop.hasCapability('editor-superpowers'))) return between.endSec > between.startSec ? { cut: between } : tooRough('Slates cannot listen to it')
+    if (!(await this.desktop.hasCapability('editor-superpowers'))) return enough ? { cut: between } : tooRough('Slates cannot listen to it')
     const read = await this.levels(from, to), at = (i: number): number => read.from + (i + 0.5) / read.rate
     const { voice, room, silent } = roomUnder(read.levels, read.levels.map((_, i) => this.words.some((w) => at(i) >= w.start && at(i) < w.end)))
-    const doubt = (why: string): Pause => (between.endSec > between.startSec ? { doubt: { index: after, confirm: { startSec: hundredth(between.startSec), endSec: hundredth(between.endSec) }, after: a.text, before: b.text, why } } : tooRough(why))
+    const doubt = (why: string): Pause => (enough ? { doubt: { index: after, confirm: { startSec: hundredth(between.startSec), endSec: hundredth(between.endSec) }, after: a.text, before: b.text, why } } : tooRough(why))
     if (!silent) return doubt(`the room is only ${Math.round(voice - room)} dB under the voice, too near to tell a soft word from silence`)
     let best = { at: 0, length: 0 }, run = 0
     silent.forEach((quiet, i) => { run = quiet && at(i) > from && at(i) < to ? run + 1 : 0; if (run > best.length) best = { at: i + 1 - run, length: run } })
     const start = Math.max(from, read.from + best.at / read.rate), end = Math.min(to, read.from + (best.at + best.length) / read.rate)
-    if (end - start <= 2 * CUT_AIR_SEC) return doubt('something can be heard in it, a soft word ending, a breath, a noise or a word the transcript missed')
+    // Quiet all through but for the reading at each end: short, and nothing heard in it.
+    if (end - start < 2 * CUT_AIR_SEC + LEAST_CUT_SEC) return to - from - (end - start) <= 2 / read.rate + 0.001 ? tooShort : doubt('something can be heard in it, a soft word ending, a breath, a noise or a word the transcript missed')
     return { cut: { startSec: start + CUT_AIR_SEC, endSec: end - CUT_AIR_SEC } }
   }
 
