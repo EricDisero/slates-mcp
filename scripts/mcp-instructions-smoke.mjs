@@ -293,6 +293,7 @@ else {
     const statusSchema = tools.find((t) => t.name === 'slates_get_generation_status')?.outputSchema
     const payloads = [
       { status: 'processing', cost_credits: null, error: null, model: 'seedance-2.5', completed_at: null, asset: null },
+      { status: 'processing', waiting: 'Waiting in line, 3 ahead. It is paid for.', cost_credits: 12, error: null, model: 'seedance-2.5', completed_at: null, asset: null },
       { status: 'completed', cost_credits: 12, error: null, model: 'minimax-h3', completed_at: '2026-09-14 10:31:00', asset: { id: 'a', code: 'A-1', file_path: 'x.mp4' } },
       { status: 'failed', cost_credits: null, error: 'provider refused', model: 'seedance-2.5', completed_at: '2026-09-14 10:31:00', asset: null },
       { found: false, status: 'unknown', note: 'row not inserted yet' },

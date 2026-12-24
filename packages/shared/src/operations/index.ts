@@ -5813,6 +5813,8 @@ export const generateImage: Operation<{
 
 interface ProxyJobStatus {
   status: 'pending' | 'processing' | 'completed' | 'failed'
+  /** The server holds the job until its model has room: how many go before it. */
+  waiting?: { ahead: number }
   data?: { images?: Array<{ url?: string }> }
   error?: string
 }
@@ -5853,6 +5855,7 @@ export async function pollProxyJob(
     'Do not call slates_generate_image again for this picture: that starts a second paid job.'
   const start = Date.now()
   let failures = 0
+  let ahead: number | undefined
   while (Date.now() - start < timeoutMs) {
     await new Promise((r) => setTimeout(r, intervalMs))
     if (options.signal?.aborted) throw new OperationCancelledError(held('Stopped waiting.'))
@@ -5860,6 +5863,7 @@ export async function pollProxyJob(
     try {
       status = await cloud.get<ProxyJobStatus>(`/proxy/jobs/${jobId}`)
       failures = 0
+      ahead = status.waiting?.ahead
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
       const code = (err as { status?: unknown }).status
@@ -5872,7 +5876,8 @@ export async function pollProxyJob(
       throw new Error(status.error ?? 'Generation failed')
     }
   }
-  throw new Error(held(`Still running after ${Math.round(timeoutMs / 1000)}s.`))
+  const seconds = Math.round(timeoutMs / 1000)
+  throw new Error(held(ahead === undefined ? `Still running after ${seconds}s.` : `Still waiting in line after ${seconds}s, ${ahead} ahead: it has not started yet.`))
 }
 
 // ── Edit image ──────────────────────────────────────────────────
@@ -8763,6 +8768,8 @@ export const getGenerationStatus: Operation<{ generationId: string; waitSeconds?
         // agent acts on, with the EXACT billed cost front and center.
         const answer = {
           status,
+          // The app's own words, "Waiting in line, 3 ahead". What to do about it is said here, not in the description every turn pays for.
+          ...(g.waiting ? { waiting: `${g.waiting}. It is paid for and starts by itself: tell the user its place and do not send it again.` } : {}),
           cost_credits: typeof g.draftFinishCredits === 'number'
             ? g.draftFinishCredits
             : g.cost != null ? creditsFromDollars(g.cost as number) : null,

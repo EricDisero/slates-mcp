@@ -999,6 +999,10 @@ try {
       assert.match(said.text, /3 pictures: /)
       const { data } = await getGenerationStatus.run({ generationId: id(82) }, ctxFor(d))
       assert.deepEqual([data.status, data.error, data.order], ['cancelled', 'Slates closed before this order was finished.', { requestId: 'order-0001', shotIds }], 'an order Slates closed on says what finishes it')
+      const inLine = await desktop({ 'GET /agent/generation/status': ({ id: take }) => ({ found: true, generation: { id: take, status: 'processing', waiting: 'Waiting in line, 3 ahead' }, asset: null }) })
+      const held = (await getGenerationStatus.run({ generationId: id(82) }, ctxFor(inLine))).data
+      assert.equal(held.status, 'processing')
+      assert.match(held.waiting, /^Waiting in line, 3 ahead\. .*do not send it again/, 'a take in line says its place, and that a second send is not needed')
     }
     console.log('quote-ops: a board batch asked for again under its requestId is paid once; in the background it answers while a take is still being made')
   }

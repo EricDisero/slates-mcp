@@ -200,6 +200,7 @@ const OUTPUT_SCHEMAS: Record<string, Record<string, unknown>> = {
     type: 'object',
     properties: {
       status: { type: 'string', enum: ['pending', 'processing', 'completed', 'failed', 'rejected', 'cancelled', 'unknown'] },
+      waiting: { type: 'string' },
       error: { type: ['string', 'null'] },
       asset: { type: ['object', 'null'] },
       cost_credits: { type: ['number', 'null'] },

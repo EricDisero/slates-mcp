@@ -164,6 +164,8 @@ let polls = 0
 await assert.rejects(pollProxyJob({ get: async () => { polls++; throw gone } }, 'job-9', { intervalMs: 1, timeoutMs: 60_000 }), /job-9.*Do not call/s)
 assert.equal(polls, 1, 'a 404 is final: one poll, not five minutes of them')
 await assert.rejects(pollProxyJob({ get: async () => ({ status: 'processing' }) }, 'job-7', { intervalMs: 1, timeoutMs: 20 }), /Job job-7 was submitted/)
+await assert.rejects(pollProxyJob({ get: async () => ({ status: 'processing', waiting: { ahead: 3 } }) }, 'job-8', { intervalMs: 1, timeoutMs: 20 }),
+  /Still waiting in line after .*, 3 ahead: it has not started yet\. Job job-8 .*Do not call/s)
 
 // ── 4: a result URL answering with an error page keeps its link, and inlines nothing ──
 const realFetch = globalThis.fetch
