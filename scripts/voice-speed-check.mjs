@@ -442,7 +442,7 @@ const joinsOf = (text) => (/Speech joins[^\n]*\n([\s\S]*?)(?=\n\n)/.exec(text)?.
   // Nobody talks: nothing is drawn unasked. An older app and a failed drawing say so, and the call goes through.
   assert.equal((await run('visual_qa_sample', { projectId }, [cut([lane('audio', [unread])])])).drawn.length, 0, 'clips with no known speech are drawn unasked')
   const old = await run('export_video', { projectId, outputPath: 'C:/a.mp4' }, film, { older: 'join-pictures' })
-  passes(old, 'an export on an older app'); assert.equal(old.drawn.length, 0); assert.match(old.text, /This version of Slates cannot draw the sound at the joins/)
+  passes(old, 'an export on an older app'); assert.equal(old.drawn.length, 0); assert.match(old.text, /This version of Slates cannot draw the sound at the joins; that comes with a later version/); assert.doesNotMatch(old.text, /Check for updates/)
   const broken = await run('export_video', { projectId, outputPath: 'C:/a.mp4' }, film, { draws: () => { throw new Error('ffmpeg is gone') } })
   passes(broken, 'an export whose pictures fail'); assert.match(broken.text, /could not be drawn \(ffmpeg is gone\)\. Nobody has looked/)
   const some = await run('export_video', { projectId, outputPath: 'C:/a.mp4' }, film, { draws: () => ({ pictures: [{ join: 1, data: 'x', mimeType: 'image/jpeg' }], notDrawn: [{ join: 0, reason: 'no sound' }] }) })

@@ -42,7 +42,7 @@ export async function joinPictures(
   if (check?.failed) return none('')
   if (!all.length) return none('No speech joins to draw on this timeline.')
   if (!(await desktop.hasCapability('join-pictures'))) {
-    return none('This version of Slates cannot draw the sound at the joins; a newer one can (Settings → About → Check for updates). Go by the words and gaps above, and say that nobody has looked at or heard the joins.')
+    return none('This version of Slates cannot draw the sound at the joins; that comes with a later version. Go by the words and gaps above, and say that nobody has looked at or heard the joins.')
   }
   const now = all.slice(from - 1, from - 1 + most)
   if (!now.length) return none(`There are ${all.length} joins; joinPictures starts at one of them.`)

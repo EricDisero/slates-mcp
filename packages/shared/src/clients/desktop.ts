@@ -191,7 +191,7 @@ export class SlatesDesktopClient {
       throw new Error(
         `Your Slates desktop app doesn't support ${friendlyFeature} yet ` +
           `(agent API v${health.agentApiVersion ?? 1}, need v2 with '${cap}'). ` +
-          `Update Slates (Settings → About → Check for updates) and retry.`
+          `Update Slates (Settings → About → Check for updates) and retry. If it finds no update, this comes with a later version.`
       )
     }
     if (minimumVersion && (!health.version || compareVersions(health.version, minimumVersion) < 0)) {
