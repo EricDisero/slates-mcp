@@ -3007,6 +3007,11 @@ export const estimateGenerationCost: Operation<{
       : videoSeat && qty >= 3 && !input.prompt
         ? '\nShots on a list: when three in a row are the same size (all wides, all close-ups), say so in one sentence and offer to change one of them, by number, at the same price ("shot 3 as a close-up of the hands"). Leave the rest of their list as they wrote it.'
         : ''
+    // Beside the price, where it is read: a rule in the instructions still let one reply in six give a second size's
+    // total with none of its lines.
+    const sumLine = videoSeat
+      ? `\nEvery total you give that includes this, a second size or option too, shows its parts: "${fmtCredits(totalCredits)} for the video + the rest = the total".`
+      : ''
     const isBatchedImage = ownImage != null || isBatchedImageCostKey(key)
     // Image calls accept `count` in one call, so their ceiling is the batch list total; every other surface
     // (video, audio, edit, studio/upsample, tools) runs one generation per call, so passing a multi-unit sum
@@ -3038,6 +3043,7 @@ export const estimateGenerationCost: Operation<{
       ...(banned ? { banned_tokens: banned } : {}),
     }, `${input.model}${qty > 1 ? ` ×${qty}` : ''}: ${fmtCredits(totalCredits)} (${key}${listNote}).` +
       cheaperLine +
+      sumLine +
       lookLine +
       (card ? `\n\n--- HOW TO PROMPT ${input.model} ---\n${card}` : repeated ? `\nYou already have how to prompt ${input.model}; includeGuide: true sends it again.` : '') +
       (banned ? `\n\n${banned}` : ''))
