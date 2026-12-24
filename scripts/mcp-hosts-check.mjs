@@ -239,7 +239,7 @@ try {
   assert.deepEqual([rose.data?.quote_exceeded, rose.data?.estimated_credits, videoSent.length], [true, 72, 0], 'a quote that rose while the form was open runs nothing and names the new price')
   // A failed upscale names the id its retry must reuse.
   const upscaleCtx = { desktop: () => ({
-    requireCapability: async () => {},
+    hasCapability: async () => false, requireCapability: async () => {},
     get: async (path) => path === '/agent/generation/upscale-quote'
       ? { credits: 1, factor: 2, width: 10, height: 10, outWidth: 20, outHeight: 20, code: 'IMG-A1' }
       : { assets: [{ id: PROJECT, projectId: PROJECT, code: 'IMG-A1', type: 'image', label: 'Still' }] },

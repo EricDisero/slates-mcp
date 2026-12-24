@@ -19,6 +19,8 @@
 //   8  slates_list_assets shows a clip's length
 //   9  a board batch whose call timed out is asked for again under one requestId: paid once, and the first run answers;
 //      a desktop without 'shot-orders' is never sent a second batch
+//  10  an order the desktop says is placed is fetched with no second price form, through the MCP server's consent gate;
+//      the same id under another tool, or on a desktop without 'order-lookup', is asked about as before
 //
 // Runs against the built packages (npm run build -w packages/shared -w packages/mcp first).
 import assert from 'node:assert/strict'
@@ -515,6 +517,12 @@ try {
         { model: 'nano-banana-3-layers-2k-3l', cost_credits: 18, list_credits: 24 },
       ],
     }) })
+    // What the price has to say beside itself, so a reply says it too: its parts in any total, and one look at a shot list.
+    const shots = (quantity) => estimateGenerationCost.run(estimateGenerationCost.input.parse({ model: 'seedance-2.5', duration: 5, quantity }), ctxFor(d, cloud({}, 75)))
+    const fiveShots = await shots(5)
+    assert.match(fiveShots.text, /shows its parts: "\d+ credits for the video \+ the rest/, 'a video price asks for its parts in every total')
+    assert.match(fiveShots.text, /three in a row are the same size/, 'and several unwritten shots ask for a look at their sizes')
+    assert.doesNotMatch((await shots(2)).text, /three in a row/, 'two shots do not')
     const multiImageEst = await estimateGenerationCost.run({ model: 'nano-banana-3', resolution: '2k', quantity: 4 }, discountedImage)
     assert.deepEqual(
       [multiImageEst.data.total_credits, multiImageEst.data.list_credits, multiImageEst.data.approvedCredits, multiImageEst.data.approved_credits_per_generation],
@@ -885,6 +893,52 @@ try {
       assert.equal(d.sent(batch).length, 1)
     }
     console.log('quote-ops: a board batch asked for again under its requestId is paid once')
+  }
+
+  // ── 10. an order already placed is fetched, and its price is not asked about twice ──
+  {
+    const lookup = (requestId) => `GET /agent/orders/${requestId}`
+    const item = { shotId: id(1), code: 'SHOT-A1', name: 'Shot', model: 'seedance-2.5', prompt: 'Rain.', credits: 60, blocked: null }
+    const made = { asset: { id: id(50), code: 'IMG-C1' }, credits: 24 }
+    for (const [op, tool, send, args] of [
+      [generateFromShots, 'shots', 'POST /agent/shots/batch-generate', { projectId, shotIds: [id(1)], fingerprint: 'fp-then' }],
+      [upscaleImage, 'upscale', 'POST /agent/generation/upscale-image', { projectId, assetId: 'IMG-A1', engine: 'nano-banana-3', resolution: '8k', approvedCredits: 24 }],
+      [imageStudio, 'studio', 'POST /agent/generation/image-studio', { projectId, action: 'svg_layering', prompt: 'Blue circles.', approvedCredits: 24 }],
+    ]) {
+      const requestId = id(60)
+      const routes = {
+        ...assetRoutes,
+        'GET /agent/shots/get': (q) => ({ shot: { id: q.id, projectId, model: 'seedance-2.5', name: 'Shot', rawPrompt: 'Rain.', params: {}, referenceCount: 1, references: [{ kind: 'image' }], cuts: 1 } }),
+        'POST /agent/shots/quote': () => ({ fingerprint: 'fp-now', items: [item] }),
+        // Any doubt is a no in the app, and an unknown tool is an error there.
+        [lookup(requestId)]: (q) => ({ ordered: q.for === tool }),
+        [send]: () => (tool === 'shots' ? { results: [{ shotId: id(1), status: 'completed' }] } : { success: true, ...made }),
+      }
+      /** One call as the MCP server makes it, at a host that can show a form: how often a person was asked. */
+      const call = async (d, patch = {}) => {
+        const input = op.input.parse({ ...args, requestId, confirm: true, ...patch })
+        let asked = 0
+        const answer = await runWithConsent({
+          opId: op.id, gate: confirmGate(toolDefinition(op).inputSchema), args: input, hostCanAsk: true,
+          run: (over) => op.run({ ...input, ...over }, ctxFor(d, cloud({}, 24))),
+          ask: async () => { asked++; return false },
+        })
+        return { asked, declined: 'declined' in answer, sent: d.sent(send).length }
+      }
+      const now = { withCaps: ['shot-orders', 'order-lookup', 'nb3-studio-v1'] }
+      const d = await desktop(routes, now)
+      assert.deepEqual(await call(d), { asked: 0, declined: false, sent: 1 }, `${tool}: a placed order is fetched with no form`)
+      assert.deepEqual(d.sent(lookup(requestId)), [{ for: tool }])
+      assert.deepEqual([d.sent(send)[0].requestId ?? d.sent(send)[0].generationId], [requestId], `${tool}: under the id it was ordered with`)
+      const elsewhere = await desktop({ ...routes, [lookup(requestId)]: () => ({ ordered: false }) }, now)
+      assert.deepEqual(await call(elsewhere), { asked: 1, declined: true, sent: 0 }, `${tool}: an id this tool never ordered is asked about, and a no sends nothing`)
+      const older = await desktop(routes, { withCaps: ['shot-orders', 'nb3-studio-v1'], without: ['order-lookup'] })
+      assert.deepEqual(await call(older), { asked: 1, declined: true, sent: 0 }, `${tool}: a desktop that cannot say is asked about as before`)
+      assert.deepEqual(older.sent(lookup(requestId)), [])
+      const failed = await desktop({ ...routes, [send]: () => { throw new Error('The provider refused this picture.') } }, now)
+      await assert.rejects(call(failed), /The provider refused/, `${tool}: a take that failed answers with its error`)
+    }
+    console.log('quote-ops: an order already placed is fetched with no second price form; another tool, or an older desktop, is asked as before')
   }
 } finally {
   for (const server of servers) server.close()

@@ -959,10 +959,14 @@ function zodDescriptions(op) {
     blocks.forEach((b, k) => { b.body = lines.slice(b.start, blocks[k + 1]?.start ?? lines.length).join('\n') })
     const callRe = /desktop(?:\(\))?\s*\.\s*(?:get|post|put|delete|request|quote)\s*(?:<[^(]*?>)?\s*\(\s*['"`]([^'"`]+)['"`]/gs
     const byName = new Map(blocks.map((b) => [b.name, b]))
+    // `hasCapability` gates too: the op asks for the token and takes an older route, or none, without it.
+    const tokensIn = (b) => [...b.body.matchAll(/(?:requireCapability|hasCapability)\(\s*'([^']+)'/g)].map((x) => x[1])
+    const gatedByNew = (b) => tokensIn(b).some((t) => nowCaps.has(t) && !oldCaps.has(t))
     const routesOf = (b, seen = new Set()) => {
       if (seen.has(b.name)) return new Set()
       seen.add(b.name)
-      const out = new Set([...b.body.matchAll(callRe)].map((x) => x[1]))
+      // A helper that checks a new token itself (orderPlaced) covers its own calls, for every op that uses it.
+      const out = new Set(seen.size > 1 && gatedByNew(b) ? [] : [...b.body.matchAll(callRe)].map((x) => x[1]))
       for (const [, callee] of b.body.matchAll(/\b(\w+)\(/g)) {
         const h = byName.get(callee)
         if (h && h !== b && !/id:\s*'slates_/.test(h.body)) for (const p of routesOf(h, seen)) out.add(p)
@@ -976,10 +980,9 @@ function zodDescriptions(op) {
     for (const b of blocks) {
       const id = /\bid:\s*'(slates_[a-z0-9_]+)'/.exec(b.body)?.[1]
       if (!id) continue
-      // `hasCapability` gates too: the op asks for the token and takes an older route, or none, without it.
-      const tokens = [...b.body.matchAll(/(?:requireCapability|hasCapability)\(\s*'([^']+)'/g)].map((x) => x[1])
+      const tokens = tokensIn(b)
       const fresh = [...routesOf(b)].filter((p) => !oldRoutes.has(p))
-      if (fresh.length && !tokens.some((t) => nowCaps.has(t) && !oldCaps.has(t))) {
+      if (fresh.length && !gatedByNew(b)) {
         ungated.push(`${id} calls ${fresh.join(', ')}${tokens.length ? ` but checks only ${tokens.join(', ')}, which ${released} already advertises` : ' and checks no capability'}`)
       }
     }

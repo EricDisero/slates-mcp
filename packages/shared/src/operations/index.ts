@@ -375,6 +375,15 @@ function asksFirst(ctx: OperationContext, input: { confirm?: boolean; approvedCr
   return gate
 }
 
+/**
+ * Whether asking under this requestId only fetches what it already ordered, so nobody is asked to approve that price
+ * again. The desktop answers no whenever asking could send anything new. An older desktop cannot say, and asks as before.
+ */
+async function orderPlaced(desktop: SlatesDesktopClient, tool: 'shots' | 'upscale' | 'studio', requestId: string | undefined): Promise<boolean> {
+  if (!requestId || !(await desktop.hasCapability('order-lookup'))) return false
+  return (await desktop.get<{ ordered: boolean }>('/agent/orders/:requestId', { for: tool }, { requestId })).ordered
+}
+
 /** The fields a held send carries: the ceiling, and the quote it was approved for when there is one. */
 const heldBody = (maxCredits: number, quoteFingerprint: string | undefined) => ({ maxCredits, ...(quoteFingerprint ? { quoteFingerprint } : {}) })
 
@@ -9417,14 +9426,15 @@ export const imageStudio: Operation<z.infer<typeof studioImageInput>> = {
     const echo = describeResolvedRefs(refInputs, refs)
     const price = await studioImagePrice(ctx, costKey)
     const requestId = input.requestId ?? randomUUID()
-    if (asksFirst(ctx, input, price.credits > CONFIRM_CREDITS)) {
+    const placed = await orderPlaced(desktop, 'studio', input.requestId)
+    if (!placed && asksFirst(ctx, input, price.credits > CONFIRM_CREDITS)) {
       return ok({
         requires_confirm: true, variant: costKey, estimated_credits: price.credits, approvedCredits: price.list, requestId,
         message: `Cost: ${fmtCredits(price.credits)}. ${echo ? echo + ' ' : ''}After approval, re-call with confirm=true, approvedCredits=${price.list} and requestId=${requestId}. Reuse this ID on retry.`,
       })
     }
     const approved = approvedSpend(ctx, input)
-    if (approved.approvedCredits != null && price.list > approved.approvedCredits) {
+    if (!placed && approved.approvedCredits != null && price.list > approved.approvedCredits) {
       return toolPriceChanged('Nano Banana 3 Studio', approved.approvedCredits, { credits: price.list, costKey }, requestId)
     }
     const result = await desktop.post<Record<string, unknown>>('/agent/generation/image-studio', {
@@ -9488,7 +9498,8 @@ export const upscaleImage: Operation<{
     // confirmed call and any retry of it then carry one id, so a retry after a
     // dropped connection waits on the same run instead of paying again.
     const requestId = input.requestId ?? randomUUID()
-    if (asksFirst(ctx, input, credits > CONFIRM_CREDITS)) {
+    const placed = await orderPlaced(desktop, 'upscale', input.requestId)
+    if (!placed && asksFirst(ctx, input, credits > CONFIRM_CREDITS)) {
       return ok({
         requires_confirm: true, estimated_credits: credits, estimated_cents: credits, approvedCredits: list, requestId,
         ...(quote ? { factor: quote.factor, width: quote.width, height: quote.height, outWidth: quote.outWidth, outHeight: quote.outHeight } : { resolution, variant: costKey }),
@@ -9496,7 +9507,7 @@ export const upscaleImage: Operation<{
       })
     }
     const approved = approvedSpend(ctx, input)
-    if (approved.approvedCredits != null && list > approved.approvedCredits) {
+    if (!placed && approved.approvedCredits != null && list > approved.approvedCredits) {
       return toolPriceChanged(price ? 'Nano Banana 3 upsample' : 'upscale', approved.approvedCredits, { credits: list, costKey }, requestId)
     }
     const r = await desktop.post<{ status?: string; generationId?: string; asset?: { id: string; code: string | null; filePath: string; width: number; height: number }; credits?: number; cost_credits?: number }>(
@@ -15711,7 +15722,8 @@ export const generateFromShots: Operation<{
     // changed recipe and never reaches generation. An order sent before is the exception: its own Shots have
     // moved the quote since, and the desktop answers it with the first run, or refuses a price that changed.
     const requestId = input.requestId ?? ((await desktop.hasCapability('shot-orders')) ? randomUUID() : undefined)
-    if (!input.confirm || !input.fingerprint || (input.fingerprint !== quote.fingerprint && !input.requestId)) {
+    const placed = await orderPlaced(desktop, 'shots', input.requestId)
+    if (!placed && (!input.confirm || !input.fingerprint || (input.fingerprint !== quote.fingerprint && !input.requestId))) {
       return ok(
         {
           ...quote,
@@ -15735,7 +15747,7 @@ export const generateFromShots: Operation<{
           (seatNote ? `\n${seatNote}` : '')
       )
     }
-    if (shotsAdvisory) {
+    if (shotsAdvisory && !placed) {
       return ok({
         requires_clarification: true,
         requires_advisory_confirm: true,
