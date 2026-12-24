@@ -182,6 +182,9 @@ async function fastCheck() {
     // An app from before it answers when the file is done, as it always has.
     const old = { ...desktop, post: async (_path, body) => { assert.equal(body.background, undefined); return { outputPath, durationSec: 4 } }, get: async () => ({}) }
     assert.match((await ask('slates_export_video', { timelineId, outputPath }, old)).text, /Exported 4s MP4/)
+    // A taken name keeps its file: the answer names where the export went and the file it left.
+    const beside = { ...old, post: async () => ({ outputPath: '/fixture/long 2.mp4', outputKept: outputPath, durationSec: 4 }) }
+    assert.match((await ask('slates_export_video', { timelineId, outputPath }, beside)).text, /to \/fixture\/long 2\.mp4\. \/fixture\/long\.mp4 was left as it was\./)
     // One that outlasts the wait on such an app (review 11, Y-3): where the file will be, and never to export again.
     const stalled = { ...old, post: async () => { throw new DesktopTimeoutError('no answer in time') } }
     await assert.rejects(() => ask('slates_export_video', { timelineId, outputPath }, stalled), /still running, not failed[\s\S]*appears at \/fixture\/long\.mp4 when it is finished[\s\S]*Do not export again/)
