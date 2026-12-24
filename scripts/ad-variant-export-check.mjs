@@ -283,7 +283,9 @@ async function fastCheck() {
         const csvPosts = requests.filter(([, path]) => path === '/agent/google-ads-editor/export')
         assert.deepEqual(csvPosts, capable ? [['POST', '/agent/google-ads-editor/export']] : [])
         if (capable) {
-          assert.deepEqual(exported.structuredContent, csvReceipt)
+          const { tool_note: said, ...receiptSent } = exported.structuredContent
+          assert.deepEqual(receiptSent, csvReceipt)
+          assert.match(said, /^Exported a paused Google Ads Editor CSV/, 'the line only the text has rides the structured content')
           assert.match(textOf(exported), /Review imported changes[\s\S]+Keep proposed changes[\s\S]+Post/)
         } else {
           assert.equal(exported.isError, true)
