@@ -1,14 +1,17 @@
 {
-  "about": "The approved brain's slates-mcp commit, slates-api commit and brain hash. brain-review.mjs --approve moves both repos' pins after the routing and craft evals and the candidate API's check:brain pass. lastApproval records the previous slates-mcp pin and the gate's report.",
-  "approvedCommit": "13a8e68",
-  "approvedBrainHash": "801daccdf03e3c73",
-  "approvedApiCommit": "b9ccc04226d593ca2f39b2c8bdd15d74d3e81576",
-  "approvedOn": "2026-12-21",
+  "about": "The approved brain's slates-mcp commit, slates-api commit and brain hash. brain-review.mjs --approve moves both repos' pins once the free checks pass, --back returns them to `previous`.",
+  "approvedCommit": "680d12f",
+  "approvedBrainHash": "7be56c9f2c464097",
+  "approvedApiCommit": "1eccd5744001ce1b1e42a2fed95eab54384a18dd",
+  "approvedOn": "2026-12-24",
   "lastApproval": {
-    "from": "8b5ba2a",
-    "gate": [
-      "eric-override: Eric authorized 2026-12-21 to ship Kling 4.5 Preview and v1.6.25 release without running Opus/Sonnet batch"
-    ]
+    "from": "13a8e68",
+    "why": "Real misses and Eric's word: a clear ask gets a priced first draft instead of a quiz, every option is priced or has no number, filmed light in the video guides, 400 guide lines corrected, four layer guides and Seedance 2.6 added"
   },
-  "approvedHashIncludesCatalog": true
+  "previous": {
+    "approvedCommit": "13a8e68",
+    "approvedBrainHash": "801daccdf03e3c73",
+    "approvedApiCommit": "b9ccc04226d593ca2f39b2c8bdd15d74d3e81576",
+    "approvedOn": "2026-12-21"
+  }
 }
