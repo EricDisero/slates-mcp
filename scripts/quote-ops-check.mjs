@@ -108,7 +108,8 @@ async function desktop(routes, { without = [], withCaps = [] } = {}) {
       const key = `${req.method} ${url.pathname}`
       const payload = req.method === 'GET' ? Object.fromEntries(url.searchParams) : (raw ? JSON.parse(raw) : null)
       requests.push({ key, payload })
-      const route = routes[key]
+      // A stand-in that holds no orders says so, as the app does for an id it never saw.
+      const route = routes[key] ?? (key.startsWith('GET /agent/orders/') ? () => ({ ordered: false }) : undefined)
       if (!route) return send(404, { error: `no route ${key}` })
       try { send(200, route(payload)) } catch (error) { send(400, { error: error.message }) }
     })
