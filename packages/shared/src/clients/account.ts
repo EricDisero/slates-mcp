@@ -54,12 +54,18 @@ export class SlatesAccount {
     return !(await this.clients.desktop().hasCapability('account-read', this.thereWithin))
   }
 
-  /** Which account is signed in to the app, as the mark a quote carries (operations/approved-account.ts). Undefined when the app cannot say. */
-  async signedIn(): Promise<string | undefined> {
+  /** Which account is signed in to the app, as the mark a quote carries (operations/approved-account.ts). Undefined for an app
+   *  too old to be asked, null when it could not find out. Throws when it is closed or signed out. */
+  async signedIn(): Promise<string | null | undefined> {
     const desktop = this.clients.desktop()
-    if (!(await desktop.hasCapability('approved-account', this.thereWithin))) return undefined
-    const { account } = await desktop.get<{ account?: string | null }>('/agent/account/read', undefined, undefined, READ_WITHIN_MS)
-    return account ?? undefined
+    try {
+      if (!(await desktop.hasCapability('approved-account', this.thereWithin))) return undefined
+      const { signedIn, account } = await desktop.get<{ signedIn: boolean; account?: string | null }>('/agent/account/read', undefined, undefined, READ_WITHIN_MS)
+      if (!signedIn) throw new NoSlatesAccountError(SIGN_IN)
+      return account ?? null
+    } catch (error) {
+      throw error instanceof DesktopTimeoutError ? new DesktopTimeoutError(NOT_ANSWERING) : error
+    }
   }
 
   /** GET one of the server's account reads, by its slates-api path. */

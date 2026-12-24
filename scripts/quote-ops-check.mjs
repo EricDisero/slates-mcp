@@ -26,12 +26,14 @@
 //      another account's, always at the app's account's price; signed out nothing is sent and the key never stands in;
 //      a call with no project is the key's; an app before 'account-read' (1.6.26) quotes what it can and says to update.
 //      An answer the key gave says it is the key's account; an app that is open and does not answer is not waited for
-//  12  a quote names its account and a yes given under another is quoted again, nothing sent, for every paid tool and for
+//  12  a quote names its account and a yes given under another is quoted again under a new requestId, nothing sent, for every paid tool and for
 //      Shots alike, named or remembered by the connection; the paid call names the account to the app; an app before
-//      'approved-account' and a yes that names nobody carry on as before
+//      'approved-account' and a yes that names nobody carry on as before. One account has one mark, from the app and from the
+//      key; a yes that names one is not sent while the app or the server cannot say who pays
 //
 // Runs against the built packages (npm run build -w packages/shared -w packages/mcp first).
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
 import { existsSync, readFileSync } from 'node:fs'
 import { accountRead, noKey } from './desktop-double.mjs'
@@ -1259,10 +1261,62 @@ try {
       Object.assign(world, { account: 'mark-a', credits: 60 })
       const outcome = await runWithConsent({ opId: generateImage.id, gate: 'price-asks', args: ready.input, hostCanAsk: true, run: (patch) => ready.run(ctx, patch), ask: async () => { world.account = 'mark-b'; return true } })
       assert.deepEqual([outcome.data.account_changed, d12.spent()], [true, spent + 1], "the form's yes is A's as well")
-      // With no project the key pays, so its own mark goes with the price.
+      // With no project the key pays, so the mark of the key's account goes with the price: the one the app gives it.
+      const markOf = (user) => createHash('sha256').update(`approved-account:${user}`).digest('hex').slice(0, 12)
+      const appsMark = desktopSource('src/main/agent/approvedAccount.ts')
+      if (existsSync(appsMark)) assert.ok(readFileSync(appsMark, 'utf8').includes("createHash('sha256').update(`approved-account:${account}`).digest('hex').slice(0, 12)"), 'the app makes its mark the same way')
       const headed = { ...ctx, cloud: () => ({ credentialKey: 'k1', ...account('key', 45) }) }
-      assert.equal((await through(generateImage, headless, headed)).data.approvedAccount, 'key-k1')
-      assert.equal((await through(generateImage, { ...headless, confirm: true, approvedCredits: 9999, approvedAccount: 'key-k0' }, headed)).data.account_changed, true)
+      assert.equal((await through(generateImage, headless, headed)).data.approvedAccount, markOf('key'))
+      const yes = { ...headless, confirm: true, approvedCredits: 9999 }
+      assert.equal((await through(generateImage, { ...yes, approvedAccount: markOf('somebody') }, headed)).data.account_changed, true)
+      // The person's app and key are one account: the price they approved from an estimate is not asked for again.
+      const bought = []
+      const same = { ...headed, cloud: () => ({ ...headed.cloud(), post: async (path) => { bought.push(path); throw new Error('sent') } }) }
+      Object.assign(world, { account: markOf('key'), credits: 45 })
+      const estimated = await through(estimateGenerationCost, { kind: 'image', model: 'nano-banana-3' }, same)
+      assert.equal(estimated.data.approvedAccount, markOf('key'))
+      await through(generateImage, { ...yes, approvedAccount: estimated.data.approvedAccount }, same).then((said) => assert.equal(said.data.account_changed, undefined, 'one person, asked once'), () => {})
+      assert.ok(bought.length, 'one person, asked once: the yes is sent')
+      // A key the server will not name: a yes that names an account is not sent on it.
+      bought.length = 0
+      const unnamed = { ...same, cloud: () => ({ ...same.cloud(), credentialKey: 'k2', get: async (path) => { if (path === '/api/agent/me') throw new Error('slates-api /api/agent/me timed out'); return account('key', 45).get(path) } }) }
+      await assert.rejects(through(generateImage, { ...yes, approvedAccount: markOf('key') }, unnamed), /timed out/)
+      assert.deepEqual(bought, [])
+    }
+    {
+      // The app is there and cannot say who is signed in: a yes given to somebody's price is not sent, by name or by memory.
+      const unsaid = await signedIn()
+      const ctx = { ...ctxFor(unsaid, server), guidesRead: connection() }
+      for (const [name, call] of everyTool) {
+        const op = operations[name.split(',')[0]]
+        Object.assign(world, { account: 'mark-a', credits: 60 })
+        const quote = await through(op, { ...call, ...(op === generateFromShots ? {} : { confirm: true }) }, ctx)
+        const yes = { ...call, confirm: true, ...(quote.data.requestId ? { requestId: quote.data.requestId } : {}), ...(op === generateFromShots ? { fingerprint: quote.data.fingerprint } : { approvedCredits: 9999 }) }
+        world.account = null
+        for (const [how, sent, on] of [['named', { ...yes, approvedAccount: 'mark-a' }, { ...ctx, guidesRead: undefined }], ['remembered', yes, ctx]]) {
+          await assert.rejects(through(op, sent, on), /could not check which account pays.*Nothing was sent or charged/, `${name}, ${how}`)
+        }
+        assert.equal(unsaid.spent(), 0, `${name}: nothing sent`)
+      }
+      await assert.rejects(through(operations.finishDraft, { projectId, assetId: 'VID-V1', resolution: '1080p', confirm: true, maxCredits: 60, approvedAccount: 'mark-a' }, ctx), /could not check which account pays/)
+      // A call small enough to need no yes is priced and asked about, not sent.
+      world.credits = 3
+      assert.equal((await through(generateImage, { ...pricedByServer.generateImage, approvedAccount: 'mark-a' }, { ...ctx, guidesRead: undefined })).data.requires_confirm, true)
+      world.credits = 60
+      assert.equal(unsaid.spent(), 0)
+      await through(generateImage, { ...pricedByServer.generateImage, confirm: true, approvedCredits: 60 }, { ...ctx, guidesRead: undefined })
+      assert.equal(unsaid.spent(), 1, 'a yes that names nobody runs as before')
+      // Another account's order is not B's: B's price comes with an id of its own, and B's yes to it runs.
+      for (const [name, op, call] of [['Shots', generateFromShots, { projectId, shotIds: [id(1)] }], ['an upscale', upscaleImage, quotedByApp.upscaleImage], ['Image Studio', imageStudio, Object.entries({ ...quotedByApp, ...pricedByServer }).find(([key]) => key.startsWith('imageStudio'))[1]]]) {
+        Object.assign(world, { account: 'mark-a', credits: 60 })
+        const first = await through(op, { ...call, ...(op === generateFromShots ? {} : { confirm: true }) }, ctx)
+        assert.ok(first.data.requestId, name)
+        world.account = 'mark-b'
+        const again = await through(op, { ...call, confirm: true, requestId: first.data.requestId, approvedAccount: 'mark-a', ...(op === generateFromShots ? { fingerprint: first.data.fingerprint } : { approvedCredits: 9999 }) }, ctx)
+        assert.equal(again.data.account_changed, true)
+        assert.ok(again.data.requestId && again.data.requestId !== first.data.requestId, `${name}: a new account, a new requestId`)
+        assert.ok(!again.text.includes(first.data.requestId), `${name}: and no word of the old one`)
+      }
     }
     {
       // An app that cannot say who is signed in: nothing is named, and a yes runs as it did.

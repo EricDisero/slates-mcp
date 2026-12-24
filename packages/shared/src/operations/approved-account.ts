@@ -1,5 +1,7 @@
+import { createHash } from 'node:crypto'
 import { z } from 'zod/v3'
 import { SlatesAccount } from '../clients/account.js'
+import type { SlatesUserInfo } from '../clients/cloud.js'
 import type { Operation, OperationContext, OperationResult } from './index.js'
 
 /**
@@ -9,7 +11,8 @@ import type { Operation, OperationContext, OperationResult } from './index.js'
  * names the account to the app (`X-Slates-Approved-Account`), which refuses it when another one has signed in since.
  *
  * The one check, for every op: `prepareOperation` runs each call through `onItsAccount`. An app before 'approved-account'
- * cannot say who is signed in, so there nothing is named and nothing is checked. A host with its own spending decision
+ * cannot be asked, so there nothing is named and nothing is checked; one that can, and could not find out, is sent no yes
+ * that was given to a price. A host with its own spending decision
  * (`ctx.spend`, Slates Director) is held to its account by Slates.
  */
 
@@ -23,6 +26,7 @@ const QUOTED_BY: Record<string, string> = {
   slates_finish_cut_drafts: 'slates_quote_cut_drafts',
   slates_run_v2v_passes: 'slates_quote_v2v_passes',
 }
+const UNSAID = 'Slates could not check which account pays for this, so it may not be the one this price was approved on. Nothing was sent or charged. Try again in a moment.'
 const CHANGED = 'The Slates account that pays is not the one this price was approved on, so nothing was sent or charged.'
 
 const approvedAccountField = z.string().max(64).optional().describe('With confirm=true: the approvedAccount the quote named.')
@@ -39,16 +43,23 @@ const quotedOn = new WeakMap<object, Map<string, string>>()
 
 type Input = { approvedAccount?: string; projectId?: string; confirm?: boolean; approvedCredits?: number }
 
-/** The account a call is paid by: the app's for work in a project, the cloud key's for a picture without one. Undefined when it cannot be told. */
-async function paidBy(ctx: OperationContext, headless: boolean): Promise<string | undefined> {
-  try {
-    if (!headless) return await new SlatesAccount(ctx).signedIn()
-    const { credentialKey } = ctx.cloud()
-    return credentialKey ? `key-${credentialKey}` : undefined
-  } catch {
-    // Closed, signed out or unreachable: the op says so itself.
-    return undefined
-  }
+/** The mark of each cloud key's account: a key is one account's for good, so the server is asked once. */
+const keysMark = new Map<string, string>()
+
+/**
+ * The mark of the account a call is paid by: the app's for work in a project, the cloud key's for a picture without one.
+ * One account has one mark whichever of the two names it, made as slate's `agent/approvedAccount.ts` makes it.
+ */
+async function paidBy(ctx: OperationContext, headless: boolean): Promise<string | null | undefined> {
+  if (!headless) return new SlatesAccount(ctx).signedIn()
+  const cloud = ctx.cloud()
+  const known = cloud.credentialKey && keysMark.get(cloud.credentialKey)
+  if (known) return known
+  const { user } = await cloud.get<SlatesUserInfo>('/api/agent/me')
+  if (!user?.id) return null
+  const mark = createHash('sha256').update(`approved-account:${user.id}`).digest('hex').slice(0, 12)
+  if (cloud.credentialKey) keysMark.set(cloud.credentialKey, mark)
+  return mark
 }
 
 /** The input that makes an op answer with its price and send nothing: a confirm with no price (`asksFirst`), or no confirm. */
@@ -82,16 +93,22 @@ export async function onItsAccount<I>(
   const { approvedAccount, ...rest } = input as Input
   if (ctx.spend) return run(rest as I, ctx)
   const headless = op.id === 'slates_generate_image' && !rest.projectId
-  const account = await paidBy(ctx, headless)
-  if (!account) return run(rest as I, ctx)
-
   const payer = headless ? 'key' : 'app'
   const quoted = approvedAccount ?? (ctx.guidesRead && quotedOn.get(ctx.guidesRead)?.get(payer))
+  let account: string | null | undefined, why: unknown
+  try { account = await paidBy(ctx, headless) } catch (error) { account = null; why = error }
+  if (!account) {
+    if (account === undefined || quoted === undefined || !op.billable) return run(rest as I, ctx)
+    if (rest.confirm || QUOTED_BY[op.id]) throw why ?? new Error(UNSAID)
+    return run(asAQuestion(op.input, rest) as I, ctx)
+  }
+
+  // An order belongs to the account that placed it, so a new one gets a new requestId.
   const changed = !!op.billable && quoted !== undefined && quoted !== account
   if (changed && QUOTED_BY[op.id]) {
     throw new Error(`${CHANGED} Get the price on the account signed in now with ${QUOTED_BY[op.id]}, show it to the user and ask again.`)
   }
-  const result = await run((changed ? asAQuestion(op.input, rest) : rest) as I, headless ? ctx : { ...ctx, desktop: () => ctx.desktop().payingAs(account) })
+  const result = await run((changed ? { ...asAQuestion(op.input, rest), requestId: undefined } : rest) as I, headless ? ctx : { ...ctx, desktop: () => ctx.desktop().payingAs(account) })
   const data = result.data as Record<string, unknown> | undefined
   const isQuote = !!data && typeof data === 'object' && !Array.isArray(data) &&
     (QUOTE_OPS.has(op.id) || data.requires_confirm === true || data.requires_advisory_confirm === true || data.confirm_sends_as_written === true)
