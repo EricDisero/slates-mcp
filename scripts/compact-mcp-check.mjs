@@ -128,11 +128,11 @@ const shortTimeout = join(fixtureDir, 'short-timeout.mjs')
 writeFileSync(shortTimeout, `import { Server } from ${JSON.stringify(import.meta.resolve('@modelcontextprotocol/sdk/server/index.js'))};
 const elicitInput = Server.prototype.elicitInput;
 Server.prototype.elicitInput = function (params, options) { return elicitInput.call(this, params, {...options, timeout: 300}) };`)
-async function approvalSession(capabilities, run, preloads = []) {
+async function approvalSession(capabilities, run, preloads = [], name = 'claimed-confirm-check') {
   const isolated = await mcpFixture()
   const imports = [fixture, ...preloads].flatMap(file => ['--import', pathToFileURL(file).href])
   const transport = new StdioClientTransport({command: process.execPath, args: ['--import', isolated.args[1], ...imports, serverPath], env: isolated.env, stderr: 'pipe'})
-  const client = new Client({name: 'claimed-confirm-check', version: '1.0.0'}, {capabilities})
+  const client = new Client({name, version: '1.0.0'}, {capabilities})
   try {
     await client.connect(transport)
     await run(client)
@@ -205,8 +205,7 @@ try {
       assert.equal(asked, attempt)
     }
   })
-  // D2: Codex with approval policy "never" declines every form before a person could read it. That call does nothing, and
-  // from then on the connection is one that cannot ask: the model is told to ask in chat, and its confirm is what runs.
+  // D2: a no, fast or slow, never changes what the host counts as: the same call again asks again, and only a yes runs it.
   const NOTHING_DONE = /^Nothing was done: nothing was sent, spent or deleted\..*Ask the user in chat first/
   const tool = (client, name, args) => client.callTool({name, arguments: args})
   const project = '8652884a-16ac-4531-b1f0-3d5ec5ea2b52'
@@ -217,18 +216,35 @@ try {
     slates_finish_draft: [{projectId: project, assetId: 'VID-A1', resolution: '1080p', confirm: true, maxCredits: 500}, 'Completed fixture finish'],
     slates_finish_cut_drafts: [{projectId: project, timelineId: project, quoteId: 'quote', confirm: true, maxCredits: 500}, 'Completed fixture cut'],
   }
-  await Promise.all(Object.entries(calls).flatMap(([name, [args, ran]]) => ['decline', 'cancel'].map((action) => approvalSession({elicitation: {}}, async (client) => {
+  await Promise.all(['decline', 'cancel'].flatMap((action) => [0, 700].map((ms) => approvalSession({elicitation: {}}, async (client) => {
     let asked = 0
-    client.setRequestHandler(ElicitRequestSchema, () => { asked++; return new Promise(done => setTimeout(() => done({action}), 200)) })
-    const first = await tool(client, name, args)
-    assert.match(first.content[0].text, NOTHING_DONE, `${name}: a ${action} after 200 ms does nothing on that call`)
-    assert.ok(!first.structuredContent || NOTHING_DONE.test(first.structuredContent.nothing_ran), `${name}: the structured part says so too`)
-    assert.equal(asked, 1)
-    assert.equal(await textOf(tool(client, name, args)), ran, `${name}: the next call runs on the model's word, as on a host that cannot ask`)
-    assert.equal(await textOf(tool(client, 'slates_delete_project', {id: project})), 'Approve fixture delete', 'and one with no confirm still only quotes')
-    assert.equal(asked, 1, 'nobody is asked that way again')
+    let answer = {action}
+    client.setRequestHandler(ElicitRequestSchema, () => { asked++; return new Promise(done => setTimeout(() => done(answer), ms)) })
+    for (const [name, [args, ran]] of Object.entries(calls)) {
+      const cell = `${name}, ${action} after ${ms} ms`
+      asked = 0
+      answer = {action}
+      for (const nth of [1, 2]) {
+        assert.match(await textOf(tool(client, name, args)), REFUSED, `${cell}: call ${nth} does nothing`)
+        assert.equal(asked, nth, `${cell}: call ${nth} asks`)
+      }
+      answer = {action: 'accept', content: {confirm: true}}
+      assert.equal(await textOf(tool(client, name, args)), ran, `${cell}: a yes to the third runs it`)
+      assert.equal(asked, 3)
+    }
   }))))
-  // A host that advertised elicitation and has no such method: the same.
+  // Codex says it can ask and, with approval policy "never", answers no by itself (receipt in confirm-gate.ts). By its name
+  // it is a host that cannot ask, from its first call.
+  await approvalSession({elicitation: {form: {}, url: {}}}, async (client) => {
+    let asked = 0
+    client.setRequestHandler(ElicitRequestSchema, async () => { asked++; return {action: 'decline'} })
+    for (const [name, [args, ran]] of Object.entries(calls)) assert.equal(await textOf(tool(client, name, args)), ran, `${name}: Codex takes the text path`)
+    assert.equal(await textOf(generate(client, 'fixture')), QUOTED)
+    assert.equal(await textOf(generate(client, 'fixture', 'bare')), QUOTED)
+    assert.equal(await textOf(tool(client, 'slates_delete_project', {id: project})), 'Approve fixture delete')
+    assert.equal(asked, 0)
+  }, [], 'codex-mcp-client')
+  // A host that advertised elicitation and has no such method: that call does nothing, and the rest is the text path.
   await approvalSession({elicitation: {}}, async (client) => {
     assert.match(await textOf(generate(client, 'fixture', true)), NOTHING_DONE)
     assert.equal(await textOf(generate(client, 'fixture', true)), SPENT, 'a host with no handler keeps the text path')
@@ -246,5 +262,5 @@ try {
     assert.equal(await textOf(generate(client, 'fixture', true)), SPENT, 'the same as no elicitation')
     assert.equal(asked, 0, 'no form question ever goes to it')
   })
-  console.log("MCP approval: where a person can be asked only their yes spends, and silence, a no or a host error spend nothing; a host that declines at once does nothing on that call; there and on one with no form elicitation the model asks in chat, and its confirm is what runs")
+  console.log("MCP approval: where a person can be asked only their yes spends, and silence, a no or a host error spend nothing; a no is asked again on the next call; on Codex and on a host with no form elicitation the model asks in chat, and its confirm is what runs")
 } finally { rmSync(fixtureDir, { recursive: true, force: true }) }

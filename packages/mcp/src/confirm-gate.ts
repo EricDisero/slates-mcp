@@ -1,3 +1,4 @@
+import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js'
 import type { OperationResult, ToolDefinition } from '@slatesvideo/shared'
 
 /**
@@ -31,9 +32,9 @@ export function confirmGate(inputSchema: ToolDefinition['inputSchema']): Confirm
 export const DECLINED_TEXT =
   'The user declined or did not answer, so nothing ran. Do not re-call without new instructions.'
 
-/** What the model reads when the app, not a person, answered the question. */
+/** What the model reads when the app turned out to have no way to ask. */
 export const ASK_IN_CHAT_TEXT =
-  'Nothing was done: nothing was sent, spent or deleted. This app answered the question itself, so the user has not seen it. ' +
+  'Nothing was done: nothing was sent, spent or deleted. This app could not show the user the question. ' +
   'Ask the user in chat first, and call again with confirm=true only after they say yes.'
 
 /** The question for an op that cannot quote itself: its id and the ceiling the model sent. */
@@ -51,8 +52,46 @@ export interface ConsentCall {
   hostCanAsk: boolean
   /** Run the op; `patch` overrides fields of the parsed arguments for that run. */
   run(patch?: Record<string, unknown>): Promise<OperationResult>
-  /** The person's answer, or null when the host answered or could not ask: no yes either, so nothing runs on this call. */
+  /** The person's answer, or null when the host could not ask: no yes either, so nothing runs on this call. */
   ask(message: string): Promise<boolean | null>
+}
+
+/**
+ * Hosts that say they can ask and then answer "no" themselves, by the name they connect with. They count as hosts that
+ * cannot ask, or their users could never spend or delete. Codex: measured 2026-12-23 on codex-cli 0.179.0 through its
+ * app-server. With approval policy "never" it declined a form in 21 ms and its app was shown nothing; with "on-request" it
+ * passed the form on. Both send the same name and capabilities, so the name is all there is to tell it by.
+ */
+const ANSWERS_FOR_ITS_USER = new Set(['codex-mcp-client'])
+
+export interface AskingHost {
+  /** The name the host connected with. */
+  name(): string | undefined
+  /** Whether it said it can show a form. */
+  showsForms(): boolean
+  /** Put the question to the person through the host's own form. */
+  elicit(message: string): Promise<{ action: string; content?: Record<string, unknown> }>
+}
+
+/**
+ * Asks the person at one host. Only a missing ability makes a host one that cannot ask: it never said it can, it answered
+ * that it has no such method, or it is named above. A no never does, however fast it came, so the same call asks again.
+ */
+export function personAt(host: AskingHost): { canAsk(): boolean; ask(message: string): Promise<boolean | null> } {
+  let noSuchMethod = false
+  return {
+    canAsk: () => host.showsForms() && !noSuchMethod && !ANSWERS_FOR_ITS_USER.has(host.name() ?? ''),
+    async ask(message) {
+      try {
+        const answer = await host.elicit(message)
+        return answer.action === 'accept' && answer.content?.confirm === true
+      } catch (err) {
+        noSuchMethod ||= err instanceof McpError && err.code === ErrorCode.MethodNotFound
+        // Anything else that goes wrong is a no: a prompt nobody answered must never leave a model's `confirm` to spend alone.
+        return noSuchMethod ? null : false
+      }
+    },
+  }
 }
 
 /** Nothing ran and no person was asked: the quote, where there is one, for the model to put to the user in chat. */
