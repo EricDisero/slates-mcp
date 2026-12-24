@@ -122,7 +122,9 @@ for (const [name, input, why] of [
   ['update_clip', { projectId, clipId, effects: [{ type: 'eq', bands: [{ gain: 3 }] }] }, /new band needs its type/],
   ['update_clip', { projectId, clipId, effects: [{ type: 'eq', changeBands: [{ id: 'b1', gain: 3 }] }] }, /need the eq's own id/],
   ['update_clip', { projectId, clipId, effects: [{ id: 'fx-1', type: 'eq', bands: [], removeBands: ['b1'] }] }, /no bands beside them/],
-  ['update_clip', { projectId, clipId, effects: [{ type: 'gate', bands: [] }] }, /only an eq/],
+  ['update_clip', { projectId, clipId, effects: [{ type: 'gate', gateFor: 'hits', bands: [] }] }, /only an eq/],
+  ['update_clip', { projectId, clipId, effects: [{ type: 'gate', params: { threshold: -45 } }] }, /use slates_isolate_voice/],
+  ['update_timeline_track', { projectId, trackId, effects: [{ type: 'gate' }] }, /use slates_isolate_voice/],
   ['fit_music', { projectId, clipId, seconds: 1 }, /seconds/],
   ['remove_range', { projectId, startSec: 1 }, /exactly one of endFrame or endSec/],
   ['put_back_words', { projectId, clipId, from: 4, to: 3 }, /before from/],
@@ -132,6 +134,11 @@ for (const [name, input, why] of [
 ]) {
   const parsed = parseOperationInput(opOf(name), input)
   assert.ok(!parsed.ok && why.test(parsed.message), `${name} refuses ${JSON.stringify(input)}: ${parsed.message}`)
+}
+// A gate says why it is right, the app never sees the reason, and a saved gate goes back as it was read.
+{
+  const { sent } = await call('update_clip', { projectId, clipId, effects: [{ type: 'gate', gateFor: 'mic_bleed', params: { threshold: -45 } }, { id: 'fx-9', type: 'gate' }] })
+  assert.deepEqual(sent[0].body.effects, [{ type: 'gate', params: { threshold: -45 } }, { id: 'fx-9', type: 'gate' }], 'gateFor stays here')
 }
 assert.match((await call('manage_look', { action: 'apply', projectId })).error.message, /apply needs lookId and clipIds/)
 assert.match((await call('save_voice', { action: 'update', projectId, clipId })).error.message, /update needs voice/)

@@ -150,7 +150,7 @@ export const PLAIN_WORDS: Readonly<Record<string, string>> = {
   slates_get_timeline_loudness: 'whole too quiet loud volume how lufs true peak integrated meter',
   slates_update_timeline_track: 'music quieter louder volume down up turn all mute',
   slates_mute_clips: 'turn off sound silence silent no audio',
-  slates_isolate_voice: 'background noise remove get rid of fan wind traffic hum hiss echo noisy clean',
+  slates_isolate_voice: 'background noise remove get rid of fan wind traffic hum hiss echo noisy clean gate room tone between words',
   slates_level_dialogue: 'some words parts loud quiet uneven barely hear even out volume voice jumps',
   slates_apply_audio_preset: 'clean up better professional podcast studio voice sound muffled',
   slates_auto_calibrate_effect: 'buzz buzzing humming electrical noise in my recording take out remove',
