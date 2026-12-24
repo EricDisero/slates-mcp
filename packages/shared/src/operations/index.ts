@@ -8859,7 +8859,7 @@ const adCopyInput = z.object({ destinationUrl: z.string().optional(), primaryTex
 const batchExportCutsInput = z.object({
   version: z.literal(2).describe('Use version 2 with batchId and items for delivery-format batches. Omit version for legacy directory/manifestId requests.'),
   projectId: z.string().uuid(), batchId: z.string().min(1).describe('Required for version 2. Reuse this id and the same items to reattach or retry.'),
-  exportRoot: z.string().optional().describe('Optional export root; the desktop remembers it and creates a fresh batch folder.'),
+  exportRoot: z.string().optional().describe("Optional export root; the desktop remembers it and creates a fresh batch folder. A folder inside Slates' projects folder, slates_get_project_directory's included, is refused: omit this for the last one used, or Videos/Slates Exports."),
   items: z.array(z.object({ timelineId: z.string().uuid(), aspects: z.array(deliveryAspectInput).min(1).optional(),
     formats: z.array(z.enum(['mp4', 'xml'])).min(1).optional(), taxonomy: taxonomyInput.optional() }).strict()),
   variants: z.object({ timelineId: z.string().uuid().describe('The cut with the slots, or any timeline of its family.'), picks: variantGridPicks.optional(), aspects: variantGridAspects.optional() }).strict()
