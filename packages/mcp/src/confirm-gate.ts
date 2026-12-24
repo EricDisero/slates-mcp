@@ -9,6 +9,8 @@ import type { OperationResult, ToolDefinition } from '@slatesvideo/shared'
  *
  * - `op-asks`: `confirm` is optional. The op run without it spends nothing and
  *   returns `requires_confirm` with its quote; the user answers that quote.
+ * - `price-asks`: an `op-asks` that also takes `approvedCredits`. A `confirm` with no price beside it is quoted by the
+ *   op whatever the price (`asksFirst`), so it reaches the op as sent: taken off, a cheap call would just run.
  * - `server-asks`: `confirm` is required, so the op has no call that only
  *   quotes. The user is asked before it runs at all. Until 2026-11-24 these ran
  *   with the model's confirm stripped, expecting a quote the op never returns,
@@ -16,13 +18,14 @@ import type { OperationResult, ToolDefinition } from '@slatesvideo/shared'
  * - `none`: no `confirm` input, nothing to ask (a quote op's `requires_confirm`
  *   is information about a later call).
  */
-export type ConfirmGate = 'none' | 'op-asks' | 'server-asks'
+export type ConfirmGate = 'none' | 'op-asks' | 'price-asks' | 'server-asks'
 
 export function confirmGate(inputSchema: ToolDefinition['inputSchema']): ConfirmGate {
   const properties = (inputSchema.properties ?? {}) as Record<string, unknown>
   if (!Object.hasOwn(properties, 'confirm')) return 'none'
   const required = Array.isArray(inputSchema.required) ? (inputSchema.required as unknown[]) : []
-  return required.includes('confirm') ? 'server-asks' : 'op-asks'
+  if (required.includes('confirm')) return 'server-asks'
+  return Object.hasOwn(properties, 'approvedCredits') ? 'price-asks' : 'op-asks'
 }
 
 export const DECLINED_TEXT =
@@ -57,14 +60,16 @@ export async function runWithConsent(call: ConsentCall): Promise<OperationResult
     return run()
   }
 
-  // The op runs without the model's confirm, so its own gate quotes and the user answers the quote.
+  // The op runs without the model's confirm, so its own gate quotes and the user answers the quote. A bare confirm of a
+  // `price-asks` op stays on: that is what makes the op quote a cheap call too.
   // `confirmAdvisory` is the same kind of claim: only the user's yes to the advisory sets it.
   const claimed = args.confirm === true
   const claimedAdvisory = args.confirmAdvisory === true
+  const dropConfirm = claimed && !(gate === 'price-asks' && args.approvedCredits == null)
   const first = await run(
-    claimed || claimedAdvisory
+    dropConfirm || claimedAdvisory
       ? {
-          ...(claimed ? { confirm: undefined } : {}),
+          ...(dropConfirm ? { confirm: undefined } : {}),
           ...(claimedAdvisory ? { confirmAdvisory: undefined } : {}),
         }
       : undefined

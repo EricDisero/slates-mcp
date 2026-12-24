@@ -73,11 +73,11 @@ const fixtureDir = mkdtempSync(join(tmpdir(), 'slates-elicit-'))
 const fixture = join(fixtureDir, 'fixture.mjs')
 writeFileSync(fixture, `import { ALL_OPERATIONS } from ${JSON.stringify(new URL('../packages/shared/dist/index.js', import.meta.url).href)};
 globalThis.fetch = async () => { throw Error('Network forbidden in MCP approval test') };
-ALL_OPERATIONS.find(o => o.id === 'slates_generate_image').run = async input => input.confirm
+ALL_OPERATIONS.find(o => o.id === 'slates_generate_image').run = async input => input.confirm && input.approvedCredits === 10
   ? {text: 'Completed fixture generation', data: {status: 'completed', assetId: 'fixture-only', ...(input.prompt === 'warn' ? {prompt_warning: 'fixture warning'} : {})}}
   : input.prompt === 'clarify'
-    ? {text: 'Clarify fixture prompt', data: {requires_clarification: true, confirm_sends_as_written: true, message: 'Pass confirm=true to send it as written.'}}
-    : {text: 'Approve fixture spend', data: {requires_confirm: true}};
+    ? {text: 'Clarify fixture prompt', data: {requires_clarification: true, confirm_sends_as_written: true, approvedCredits: 10, message: 'Pass confirm=true to send it as written.'}}
+    : {text: 'Approve fixture spend', data: {requires_confirm: true, approvedCredits: 10}};
 // A finish op requires confirm, so it has no call that only quotes: whatever reaches run spends.
 ALL_OPERATIONS.find(o => o.id === 'slates_finish_draft').run = async () => ({text: 'Completed fixture finish', data: {status: 'completed', cost_credits: 500}});
 // The batch refuses a confirm that does not carry the fingerprint of the quote the user approved.
@@ -134,7 +134,8 @@ async function approvalSession(capabilities, run, preloads = []) {
     await run(client)
   } finally { await client.close(); await transport.close(); await isolated.close() }
 }
-const generate = (client, prompt, confirm) => client.callTool({name: 'slates_generate_image', arguments: {prompt, ...(confirm === undefined ? {} : {confirm})}})
+// The fixture quotes 10 credits. `true` is a yes that names them, `'bare'` one that names no price.
+const generate = (client, prompt, confirm) => client.callTool({name: 'slates_generate_image', arguments: {prompt, ...(confirm ? {confirm: true} : {}), ...(confirm === true ? {approvedCredits: 10} : {})}})
 const textOf = async (call) => (await call).content[0].text
 const SPENT = 'Completed fixture generation'
 const QUOTED = 'Approve fixture spend'
@@ -165,11 +166,13 @@ try {
     assert.equal(await textOf(generate(client, 'clarify', true)), SPENT, 'until the model claims confirm, when the user decides')
     assert.equal(asked, 5)
 
+    assert.equal(await textOf(generate(client, 'fixture', 'bare')), SPENT, 'a confirm that names no price is asked about too')
+    assert.equal(asked, 6)
     // An op whose confirm is required cannot quote itself, so the user is asked before it runs at all.
     const finish = () => textOf(client.callTool({name: 'slates_finish_draft', arguments: {projectId: '8652884a-16ac-4531-b1f0-3d5ec5ea2b52', assetId: 'VID-A1', resolution: '1080p', confirm: true, maxCredits: 500}}))
     answer = () => afterReading({action: 'decline'})
     assert.match(await finish(), REFUSED, "a person's no stops an op that requires confirm")
-    assert.equal(asked, 6, 'the user is asked before a required-confirm op runs')
+    assert.equal(asked, 7, 'the user is asked before a required-confirm op runs')
     answer = () => ({action: 'accept', content: {confirm: true}})
     assert.equal(await finish(), 'Completed fixture finish', 'and a yes runs it')
 
@@ -224,6 +227,7 @@ try {
   await approvalSession({}, async (client) => {
     assert.equal(await textOf(generate(client, 'fixture')), QUOTED)
     assert.equal(await textOf(generate(client, 'fixture', true)), SPENT, 'a host with no elicitation keeps the text path')
+    assert.equal(await textOf(generate(client, 'fixture', 'bare')), QUOTED, 'and a confirm that names no price gets the quote')
   })
   // A url-only host is a host without elicitation: the same two answers, and nobody asked.
   await approvalSession({elicitation: {url: {}}}, async (client) => {

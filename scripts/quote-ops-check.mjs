@@ -20,12 +20,14 @@
 //   9  a board batch whose call timed out is asked for again under one requestId: paid once, and the first run answers;
 //      a desktop without 'shot-orders' is never sent a second batch
 //
-// Runs against the built package (npm run build -w packages/shared first).
+// Runs against the built packages (npm run build -w packages/shared -w packages/mcp first).
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { existsSync, readFileSync } from 'node:fs'
 import { desktopSource } from './desktop-source.mjs'
 import { SlatesDesktopClient, MAX_GET_URL_LENGTH } from '../packages/shared/dist/clients/desktop.js'
+import { confirmGate, runWithConsent } from '../packages/mcp/dist/confirm-gate.js'
+import { prepareOperation, toolDefinition } from '../packages/shared/dist/index.js'
 import * as operations from '../packages/shared/dist/operations/index.js'
 import {
   listShots, generateVideo, editVideo, editImage, generateImage, getAsset, editCut, listAssets,
@@ -221,6 +223,7 @@ try {
     const registry = { get: (path) => cloud({}, price).get(path), post: async (_path, body) => { headless.push(body); return { success: false, error: 'fixture' } } }
     const ctx = ctxFor(d, registry)
     const sends = () => headless.length + d.requests.filter((r) => paid.includes(r.key) || r.key === 'POST /agent/generation/upscale-image').length
+    const covered = new Set()
     for (const [name, call] of Object.entries({
       generateImage: { projectId, model: 'nano-banana-3', prompt: 'A lighthouse.', aspectRatio: '16:9', background: true },
       'generateImage, no project': { model: 'nano-banana-3', prompt: 'A lighthouse.', aspectRatio: '16:9' },
@@ -261,7 +264,35 @@ try {
       assert.deepEqual([over.quote_exceeded, over.approvedCredits, sends()], [true, 13, cheap + ran], `${name}: 13 is not the 10 that was approved`)
       await run({ confirm: true, approvedCredits: 13 })
       assert.equal(sends(), cheap + ran + 1, `${name}: the approved cheap price runs once`)
+
+      // The same yes through the MCP server, which takes a model's confirm off where it can ask the person. Quoted at 10
+      // or 70, 13 or 83 by the time it is sent: a bare confirm is put to the person, or goes back to the model as the quote.
+      const gate = confirmGate(toolDefinition(op).inputSchema)
+      covered.add(op.id)
+      assert.equal(gate, 'price-asks', name)
+      for (const now of [13, 83]) {
+        for (const [hostCanAsk, answer] of [[false], [true, true], [true, false], [true, null]]) {
+          price = now
+          const start = sends()
+          const asks = []
+          const { call: sent, message: refusal } = prepareOperation(op, { ...call, confirm: true })
+          assert.ok(sent, `${name}: ${refusal}`)
+          const outcome = await runWithConsent({
+            opId: op.id, gate, args: sent.input, hostCanAsk,
+            run: (patch) => sent.run(ctx, patch).catch((error) => { if (!/fixture/.test(error.message)) throw error; return { data: {} } }),
+            ask: async (message) => { asks.push(message); assert.equal(sends(), start, `${name}: nothing is sent before the answer`); return answer },
+          })
+          const at = `${name} at ${now}, ${hostCanAsk ? `asked, answer ${answer}` : 'nobody to ask'}`
+          assert.equal(asks.length, hostCanAsk ? 1 : 0, `${at}: the person is asked once where one can be`)
+          if (hostCanAsk) assert.match(asks[0], new RegExp(`\\b${now}\\b`), `${at}: the question names the price`)
+          assert.equal(sends() - start, answer === true ? 1 : 0, `${at}: only a person's yes runs it`)
+          if (!answer) assert.equal(answer === false ? outcome.declined : outcome.data.approvedCredits, answer === false ? true : now, `${at}: the quote comes back`)
+        }
+      }
     }
+    // The two sheets go through the same gate in security-check.mjs. A new op that takes a price joins one of the two.
+    const priced = gated.filter((op) => confirmGate(toolDefinition(op).inputSchema) === 'price-asks').map((op) => op.id)
+    assert.deepEqual(priced.filter((opId) => !covered.has(opId)).sort(), ['slates_generate_character_identity', 'slates_generate_environment_plate'], 'every op that takes a price is asked through the server here')
     // The host that decides for its user approves the call itself, with or without a ceiling of its own.
     const directed = sends()
     await editImage.run({ projectId, sourceAssetId: id(1), prompt: 'Red jacket.', background: true, confirm: true }, { ...ctx, spend: { approved: () => true } })
