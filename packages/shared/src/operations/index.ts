@@ -365,12 +365,14 @@ function approvedSpend(ctx: OperationContext, input: { approvedCredits?: number 
 }
 
 /**
- * True when a call may spend what its gate just priced. A model's `confirm` relays an OK of a price, so it counts only
- * with that price beside it (`approvedCredits`, which every quote names): alone it is a yes to nobody knows what, and
- * the op quotes again. A host that decides for the user (`ctx.spend`) has its own ceiling.
+ * True when a call is answered with its quote instead of being run. A model's `confirm` relays an OK of a price, so it
+ * runs only with that price beside it (`approvedCredits`, which every quote names), whatever the price: alone it is a
+ * yes to nobody knows what. A call with no `confirm` is asked about when `gate` says so (over CONFIRM_CREDITS, or
+ * references to look at). A host that decides for the user (`ctx.spend`) has its own ceiling.
  */
-function confirmed(ctx: OperationContext, input: { confirm?: boolean; approvedCredits?: number }): boolean {
-  return !!input.confirm && (!!ctx.spend || input.approvedCredits != null)
+function asksFirst(ctx: OperationContext, input: { confirm?: boolean; approvedCredits?: number }, gate: boolean): boolean {
+  if (input.confirm) return !ctx.spend && input.approvedCredits == null
+  return gate
 }
 
 /** The fields a held send carries: the ceiling, and the quote it was approved for when there is one. */
@@ -443,7 +445,7 @@ const STYLE_DESCRIBE = (omitted: string) => `Art style. ${omitted} Canonical sty
 const LIBRARY_TWIN = (op: string, does: string) => ` These are Library items: ${op} ${does}.`
 /** The confirm param, one wording: it relays the user's OK of a quoted spend. */
 const CONFIRM_PARAM = `Set true only to relay the user's explicit OK of this exact spend.`
-/** The approvedCredits param, one wording. `confirmed` asks for it, and every op that quotes takes it. */
+/** The approvedCredits param, one wording. `asksFirst` wants it, and every op that quotes takes it. */
 const approvedCreditsField = z.number().int().positive().optional().describe(
   'With confirm=true: the approvedCredits the quote named, once the user approved it. Without it nothing runs and the quote comes back; a higher price runs nothing and is named.'
 )
@@ -4585,7 +4587,7 @@ async function sheetConfirmGate(
   const list = listCredits(entry)
   const requested = requestedCredits(ctx, input)
   if (requested != null && list > requested) return toolPriceChanged(`${model} sheet`, requested, { credits: list, costKey })
-  if (confirmed(ctx, input) || (credits <= CONFIRM_CREDITS && !input.baseAssetId)) return null
+  if (!asksFirst(ctx, input, credits > CONFIRM_CREDITS || !!input.baseAssetId)) return null
   const previews = input.baseAssetId ? await previewAssets(ctx, [{ id: input.baseAssetId, type: 'image', role: 'base image' }]) : []
   return {
     text:
@@ -5362,7 +5364,7 @@ export const generateImage: Operation<{
     // slates_generate_video) whenever reference assets are involved
     // regardless of cost — the LLM must see what it's referencing before
     // committing spend.
-    if ((totalCents > CONFIRM_CREDITS || referenceAssetIds.length > 0 || videoReferenceAssetId || ceiling.raised) && !confirmed(ctx, input)) {
+    if (asksFirst(ctx, input, totalCents > CONFIRM_CREDITS || referenceAssetIds.length > 0 || !!videoReferenceAssetId || ceiling.raised)) {
       if (referenceAssetIds.length === 0 && !videoReferenceAssetId) {
         return ok({
           requires_confirm: true,
@@ -5860,7 +5862,7 @@ export const editImage: Operation<{
     const requested = requestedCredits(ctx, input)
     if (requested != null && listQuote > requested) return toolPriceChanged(`${editModel} edit`, requested, { credits: listQuote, costKey })
 
-    if (totalCents > CONFIRM_CREDITS && !confirmed(ctx, input)) {
+    if (asksFirst(ctx, input, totalCents > CONFIRM_CREDITS)) {
       const sourceRef = await lookupAssetRef(desktop, input.sourceAssetId)
       return ok({
         requires_confirm: true,
@@ -6040,7 +6042,7 @@ export const extractGridCells: Operation<{
     const gridName = grid.code ?? grid.id
     const requested = requestedCredits(ctx, input)
     if (requested != null && quote.credits > requested) return toolPriceChanged('extraction', requested, { credits: quote.credits })
-    if (quote.credits > CONFIRM_CREDITS && !confirmed(ctx, input)) {
+    if (asksFirst(ctx, input, quote.credits > CONFIRM_CREDITS)) {
       return ok({
         requires_confirm: true,
         estimated_credits: quote.credits,
@@ -7451,7 +7453,7 @@ export const generateVideo: Operation<{
     if (approvedCredits != null && quotedCredits > approvedCredits) {
       return ok(videoPriceChanged(input.model, costKey, quotedCredits, approvedCredits, { debit: totalCents }))
     }
-    if (intentHits.length > 0 && !confirmed(ctx, input)) {
+    if (intentHits.length > 0 && asksFirst(ctx, input, true)) {
       return ok({
         requires_clarification: true,
         confirm_sends_as_written: true,
@@ -7649,7 +7651,7 @@ export const generateVideo: Operation<{
     const hasReferences = referenceRefs.length > 0
     const quoteWarnings = quote?.warnings
 
-    if ((totalCents > CONFIRM_CREDITS || hasReferences || quoteWarnings?.length) && !confirmed(ctx, input)) {
+    if (asksFirst(ctx, input, totalCents > CONFIRM_CREDITS || hasReferences || !!quoteWarnings?.length)) {
       const previews = hasReferences ? await previewAssets(ctx, referenceRefs) : []
       const refLines = previews.map((p) => `  - ${p.role}: ${p.ref}`).join('\n')
       const refSummary = hasReferences
@@ -8144,7 +8146,7 @@ export const generateAudio: Operation<{
     const requested = requestedCredits(ctx, input)
     if (requested != null && listQuote > requested) return toolPriceChanged(`${input.model} audio`, requested, { credits: listQuote, costKey })
 
-    if (totalCents > CONFIRM_CREDITS && !confirmed(ctx, input)) {
+    if (asksFirst(ctx, input, totalCents > CONFIRM_CREDITS)) {
       return ok({
         requires_confirm: true,
         model: input.model,
@@ -8475,7 +8477,7 @@ export const editVideo: Operation<{
 
     // Confirm gate — look-first: preview the source clip + refs so the LLM
     // sees what it's editing before committing spend (mirrors generateVideo).
-    if ((totalCents > CONFIRM_CREDITS || refInputs.length > 1) && !confirmed(ctx, input)) {
+    if (asksFirst(ctx, input, totalCents > CONFIRM_CREDITS || refInputs.length > 1)) {
       const previews = await previewAssets(ctx, [
         { id: sourceId, type: 'video' as const, role: 'source clip' },
         ...characterAssetIds.map((id) => ({ id, type: 'image' as const, role: 'subject element' })),
@@ -9409,7 +9411,7 @@ export const imageStudio: Operation<z.infer<typeof studioImageInput>> = {
     const echo = describeResolvedRefs(refInputs, refs)
     const price = await studioImagePrice(ctx, costKey)
     const requestId = input.requestId ?? randomUUID()
-    if (price.credits > CONFIRM_CREDITS && !confirmed(ctx, input)) {
+    if (asksFirst(ctx, input, price.credits > CONFIRM_CREDITS)) {
       return ok({
         requires_confirm: true, variant: costKey, estimated_credits: price.credits, approvedCredits: price.list, requestId,
         message: `Cost: ${fmtCredits(price.credits)}. ${echo ? echo + ' ' : ''}After approval, re-call with confirm=true, approvedCredits=${price.list} and requestId=${requestId}. Reuse this ID on retry.`,
@@ -9480,7 +9482,7 @@ export const upscaleImage: Operation<{
     // confirmed call and any retry of it then carry one id, so a retry after a
     // dropped connection waits on the same run instead of paying again.
     const requestId = input.requestId ?? randomUUID()
-    if (credits > CONFIRM_CREDITS && !confirmed(ctx, input)) {
+    if (asksFirst(ctx, input, credits > CONFIRM_CREDITS)) {
       return ok({
         requires_confirm: true, estimated_credits: credits, estimated_cents: credits, approvedCredits: list, requestId,
         ...(quote ? { factor: quote.factor, width: quote.width, height: quote.height, outWidth: quote.outWidth, outHeight: quote.outHeight } : { resolution, variant: costKey }),

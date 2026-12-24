@@ -7,7 +7,7 @@
 //      gets the query, and a query too long to send is refused in words, never a bare 431
 //   2  slates_generate_video takes its key and credits from /agent/generation/video-quote on every
 //      model and sends them back as maxCredits; a higher price after confirm runs nothing
-//   2b on every op that quotes, a confirm with no approvedCredits is a yes to no price: it quotes again and sends nothing
+//   2b on every op that quotes, a confirm with no approvedCredits is a yes to no price: it quotes again and sends nothing, however small the price
 //   3  slates_edit_image confirms the key for the ratio the desktop resolved from the picture
 //   4  a lip-sync on uploaded audio is priced on the measured track, never on a one-block floor, and the two
 //      tools send the desktop the credits they are held to (maxCredits): a dearer measure runs nothing; where the
@@ -227,7 +227,7 @@ try {
       editImage: { projectId, sourceAssetId: id(1), prompt: 'Red jacket.', background: true },
       extractGridCells: { projectId, assetId: 'IMG-A1', cells: ['1A'], background: true },
       generateVideo: { projectId, model: 'seedance-2.5', prompt: 'Rain on a dark window.', aspectRatio: '16:9', duration: 5, videoResolution: '720p', background: true },
-      'generateVideo, reads as an edit': { projectId, model: 'seedance-2.5', prompt: 'Remove the tripod from the shot.', aspectRatio: '16:9', duration: 5, videoResolution: '720p', background: true },
+      'generateVideo, reads as an edit': { projectId, model: 'seedance-2.5', prompt: 'Remove the tripod from the shot.', firstFrameAssetId: id(1), aspectRatio: '16:9', duration: 5, videoResolution: '720p', background: true },
       generateAudio: { projectId, model: 'seed-audio-1.5', prompt: 'Rain on a tin roof.', durationSeconds: 60, background: true },
       editVideo: { projectId, model: 'seedance-2.5-edit', prompt: 'Make it a rainy night.', videoResolution: '720p', sourceVideoAssetId: 'VID-V1', background: true },
       imageStudio: { projectId, action: 'svg_layering', prompt: 'Stacked blue circles.' },
@@ -237,13 +237,30 @@ try {
       const run = async (extra) => (await op.run(op.input.parse({ ...call, ...extra }), ctx).catch((error) => { if (error.message !== 'fixture') throw error; return { data: {} } })).data
       price = 70
       const before = sends()
-      assert.equal((await run({})).approvedCredits, 70, `${name}: the quote names the price to approve`)
+      const first = await run({})
+      assert.equal(first.approvedCredits, 70, `${name}: the quote names the price to approve`)
+      const asEdit = name.endsWith('reads as an edit')
+      assert.equal(!!first.confirm_sends_as_written, asEdit, `${name}: the question is the one this case is about`)
       price = 83 // the file grew, or the prompt gained a picture, between the quote and the yes
       assert.deepEqual([(await run({ confirm: true })).approvedCredits, sends()], [83, before], `${name}: a bare confirm is quoted again, and nothing is sent`)
       const dearer = await run({ confirm: true, approvedCredits: 70 })
       assert.deepEqual([dearer.quote_exceeded, dearer.approvedCredits, sends()], [true, 83, before], `${name}: a price above the approved one runs nothing`)
       await run({ confirm: true, approvedCredits: 83 })
       assert.equal(sends(), before + 1, `${name}: the approved price runs once`)
+
+      // Under CONFIRM_CREDITS a call that says nothing still just runs, but a yes names its price like any other.
+      price = 10
+      const cheap = sends()
+      const asked = await run({})
+      const ran = asEdit ? 0 : 1
+      assert.deepEqual([asked.approvedCredits, sends()], [ran ? undefined : 10, cheap + ran], `${name}: a cheap call with no confirm runs as it always did`)
+      price = 13
+      const bare = await run({ confirm: true })
+      assert.deepEqual([bare.approvedCredits, sends()], [13, cheap + ran], `${name}: a bare confirm of a cheap call is quoted again, and nothing is sent`)
+      const over = await run({ confirm: true, approvedCredits: 10 })
+      assert.deepEqual([over.quote_exceeded, over.approvedCredits, sends()], [true, 13, cheap + ran], `${name}: 13 is not the 10 that was approved`)
+      await run({ confirm: true, approvedCredits: 13 })
+      assert.equal(sends(), cheap + ran + 1, `${name}: the approved cheap price runs once`)
     }
     // The host that decides for its user approves the call itself, with or without a ceiling of its own.
     const directed = sends()

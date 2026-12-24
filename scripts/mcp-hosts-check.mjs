@@ -246,7 +246,7 @@ try {
     post: async () => { throw new Error('socket hang up') },
   }) }
   const retryId = '44444444-4444-4444-8444-444444444444'
-  await assert.rejects(op('slates_upscale_image').run({ projectId: PROJECT, assetId: PROJECT, factor: 2, confirm: true, requestId: retryId }, upscaleCtx),
+  await assert.rejects(op('slates_upscale_image').run({ projectId: PROJECT, assetId: PROJECT, factor: 2, confirm: true, approvedCredits: 1, requestId: retryId }, upscaleCtx),
     new RegExp(`socket hang up.*requestId=${retryId}`), 'the error text carries the request id')
   const topaz = op('slates_upscale_image')
   const topazInput = topaz.input.parse({ projectId: PROJECT, assetId: PROJECT, factor: 2, approvedCredits: 20, requestId: retryId })

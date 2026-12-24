@@ -116,7 +116,7 @@ const imageDesktop = {
   post: async (route) => { assert.equal(route, '/agent/generation/image'); return { success: true, asset: { id: 'a1', code: 'IMG-A21' } } },
   get: async (route) => { assert.equal(route, '/agent/assets/image'); return { data: 'AAAA', mimeType: 'image/jpeg', bytes: 3 } },
 }
-const made = await call('generate_image', { prompt: 'A lighthouse at dusk', model: 'nano-banana-3', projectId, aspectRatio: '16:9', confirm: true },
+const made = await call('generate_image', { prompt: 'A lighthouse at dusk', model: 'nano-banana-3', projectId, aspectRatio: '16:9' },
   { desktop: () => imageDesktop, cloud: () => cloud })
 assert.equal(made.images.length, 1)
 assert.match(made.text, /first the frame edges \(is every subject whole, or is one cut off where the brief did not ask for a crop\?\), then each thing the brief named/)
