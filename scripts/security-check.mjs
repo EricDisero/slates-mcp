@@ -323,21 +323,6 @@ for (const [id, input, route] of sheets) {
   const bare = fakeHost(CONFIRM_CREDITS)
   const again = await op(id).run({ ...noBase, confirm: true }, bare.ctx)
   assert.deepEqual([again.data.requires_confirm, again.data.approvedCredits, bare.posted], [true, CONFIRM_CREDITS, []], 'a confirm that names no price is quoted again there too')
-  // And through the MCP server, whose first run must not lose it.
-  const { confirmGate, runWithConsent } = await import('../packages/mcp/dist/confirm-gate.js')
-  const { toolDefinition } = await import('../packages/shared/dist/index.js')
-  for (const [sheet, args] of [[id, noBase], [sheets[0][0], sheets[0][1]]]) {
-    for (const price of [CONFIRM_CREDITS, CONFIRM_CREDITS + 1]) {
-      for (const [hostCanAsk, answer] of [[false], [true, true], [true, false]]) {
-        const host = fakeHost(price)
-        let asks = 0
-        const gate = confirmGate(toolDefinition(op(sheet)).inputSchema)
-        const sent = { ...args, confirm: true }
-        await runWithConsent({ opId: sheet, gate, args: sent, hostCanAsk, run: (patch) => op(sheet).run({ ...sent, ...patch }, host.ctx), ask: async () => { asks++; assert.deepEqual(host.posted, []); return answer } })
-        assert.deepEqual([asks, host.posted.length], [hostCanAsk ? 1 : 0, answer ? 1 : 0], `${sheet} at ${price}: a bare confirm is put to the person, or quoted back`)
-      }
-    }
-  }
   const dear = fakeHost(CONFIRM_CREDITS + 1)
   assert.equal((await op(id).run(noBase, dear.ctx)).data.requires_confirm, true, 'and one above it asks')
   assert.deepEqual(dear.posted, [])

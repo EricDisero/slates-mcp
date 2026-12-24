@@ -265,12 +265,15 @@ function clientSupportsElicitation(): boolean {
   return !!server.getClientCapabilities()?.elicitation?.form
 }
 
-/** The host advertised elicitation and has no such method: its text path is all this connection has. */
-let elicitationFailed = false
+/**
+ * The host showed that it puts no question to a person: it answered one itself, or has no such method. From then on
+ * this connection is one that cannot ask, and the model asks in chat.
+ */
+let nobodyToAsk = false
 
 /**
- * The user's answer, or null when no person gave one and the text path decides this call. Anything else that
- * goes wrong is a no: a prompt nobody answered must never leave a model's `confirm` to spend alone.
+ * The person's answer, or null when the host gave it or could not ask. Neither a no nor a null runs anything, and
+ * whatever else goes wrong is a no: a prompt nobody answered must never leave a model's `confirm` to spend alone.
  */
 async function elicitConfirm(message: string): Promise<boolean | null> {
   const asked = Date.now()
@@ -293,12 +296,14 @@ async function elicitConfirm(message: string): Promise<boolean | null> {
       { timeout: ELICIT_TIMEOUT_MS }
     )
     if (res.action === 'accept') return (res.content as { confirm?: boolean } | undefined)?.confirm === true
-    // Codex with approval policy "never" declines every form at once. Counting that as the user's no would
-    // leave its users unable to spend or delete at all.
-    return Date.now() - asked < HUMAN_ANSWER_MS ? null : false
+    // Codex with approval policy "never" declines every form at once. This call still runs nothing; asking the same way
+    // again would leave its users unable to spend or delete at all.
+    if (Date.now() - asked >= HUMAN_ANSWER_MS) return false
+    nobodyToAsk = true
+    return null
   } catch (err) {
     if (err instanceof McpError && err.code === ErrorCode.MethodNotFound) {
-      elicitationFailed = true
+      nobodyToAsk = true
       return null
     }
     return false
@@ -365,7 +370,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
         opId: op.id,
         gate: CONFIRM_GATES.get(op.id) ?? 'none',
         args: args as Record<string, unknown>,
-        hostCanAsk: clientSupportsElicitation() && !elicitationFailed,
+        hostCanAsk: clientSupportsElicitation() && !nobodyToAsk,
         run: (patch) => call.run({
           ...defaultContext(), signal: extra?.signal, guidesRead, guideEvidence: evidenceAtArrival,
           onGenerationGuide: (topic) => topics.add(topic),

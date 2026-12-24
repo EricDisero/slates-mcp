@@ -79,6 +79,10 @@ ALL_OPERATIONS.find(o => o.id === 'slates_generate_image').run = async input => 
     ? {text: 'Clarify fixture prompt', data: {requires_clarification: true, confirm_sends_as_written: true, approvedCredits: 10, message: 'Pass confirm=true to send it as written.'}}
     : {text: 'Approve fixture spend', data: {requires_confirm: true, approvedCredits: 10}};
 // A finish op requires confirm, so it has no call that only quotes: whatever reaches run spends.
+ALL_OPERATIONS.find(o => o.id === 'slates_finish_cut_drafts').run = async () => ({text: 'Completed fixture cut', data: {status: 'running'}});
+ALL_OPERATIONS.find(o => o.id === 'slates_delete_project').run = async input => input.confirm
+  ? {text: 'Completed fixture delete', data: {deleted: true}}
+  : {text: 'Approve fixture delete', data: {requires_confirm: true, message: 'Approve fixture delete'}};
 ALL_OPERATIONS.find(o => o.id === 'slates_finish_draft').run = async () => ({text: 'Completed fixture finish', data: {status: 'completed', cost_credits: 500}});
 // The batch refuses a confirm that does not carry the fingerprint of the quote the user approved.
 ALL_OPERATIONS.find(o => o.id === 'slates_generate_from_shots').run = async input => input.confirm && input.fingerprint === 'quote-1'
@@ -201,27 +205,32 @@ try {
       assert.equal(asked, attempt)
     }
   })
-  // D2: Codex with approval policy "never" declines every form before a person could read it. Nobody was
-  // asked, so that call runs as on a host without elicitation, and only that call: the next one asks again.
-  await approvalSession({elicitation: {}}, async (client) => {
+  // D2: Codex with approval policy "never" declines every form before a person could read it. That call does nothing, and
+  // from then on the connection is one that cannot ask: the model is told to ask in chat, and its confirm is what runs.
+  const NOTHING_DONE = /^Nothing was done: nothing was sent, spent or deleted\..*Ask the user in chat first/
+  const tool = (client, name, args) => client.callTool({name, arguments: args})
+  const project = '8652884a-16ac-4531-b1f0-3d5ec5ea2b52'
+  const calls = {
+    slates_generate_image: [{prompt: 'fixture', confirm: true, approvedCredits: 10}, SPENT],
+    slates_delete_project: [{id: project, confirm: true}, 'Completed fixture delete'],
+    slates_generate_from_shots: [{shotIds: ['SHOT-A1'], confirm: true, fingerprint: 'quote-1'}, 'Completed fixture batch'],
+    slates_finish_draft: [{projectId: project, assetId: 'VID-A1', resolution: '1080p', confirm: true, maxCredits: 500}, 'Completed fixture finish'],
+    slates_finish_cut_drafts: [{projectId: project, timelineId: project, quoteId: 'quote', confirm: true, maxCredits: 500}, 'Completed fixture cut'],
+  }
+  await Promise.all(Object.entries(calls).flatMap(([name, [args, ran]]) => ['decline', 'cancel'].map((action) => approvalSession({elicitation: {}}, async (client) => {
     let asked = 0
-    let answer = () => ({action: 'decline'})
-    client.setRequestHandler(ElicitRequestSchema, async () => { asked++; return answer() })
-    assert.equal(await textOf(generate(client, 'fixture')), QUOTED, 'without a confirm the quote goes to the model')
-    assert.equal(await textOf(generate(client, 'fixture', true)), SPENT, "with one the model's word stands, as on a host that cannot ask")
-    answer = () => ({action: 'cancel'})
-    assert.equal(await textOf(generate(client, 'fixture', true)), SPENT, 'a cancel that fast is the same')
-    assert.equal(asked, 3, 'every call still asks')
-    answer = () => afterReading({action: 'decline'})
-    assert.match(await textOf(generate(client, 'fixture', true)), REFUSED, 'so a person who does answer on this connection is heard')
-    answer = () => ({action: 'decline'})
-    const batch = (args) => textOf(client.callTool({name: 'slates_generate_from_shots', arguments: {shotIds: ['SHOT-A1'], confirm: true, ...args}}))
-    assert.equal(await batch({}), 'Approve fixture batch', 'no person saw the quote, so the server does not fill in its fingerprint')
-    assert.equal(await batch({fingerprint: 'quote-1'}), 'Completed fixture batch', "the model's own fingerprint is what runs")
-  })
-  // A host that advertised elicitation and has no such method: the rest of the connection is the text path.
+    client.setRequestHandler(ElicitRequestSchema, () => { asked++; return new Promise(done => setTimeout(() => done({action}), 200)) })
+    const first = await tool(client, name, args)
+    assert.match(first.content[0].text, NOTHING_DONE, `${name}: a ${action} after 200 ms does nothing on that call`)
+    assert.ok(!first.structuredContent || NOTHING_DONE.test(first.structuredContent.nothing_ran), `${name}: the structured part says so too`)
+    assert.equal(asked, 1)
+    assert.equal(await textOf(tool(client, name, args)), ran, `${name}: the next call runs on the model's word, as on a host that cannot ask`)
+    assert.equal(await textOf(tool(client, 'slates_delete_project', {id: project})), 'Approve fixture delete', 'and one with no confirm still only quotes')
+    assert.equal(asked, 1, 'nobody is asked that way again')
+  }))))
+  // A host that advertised elicitation and has no such method: the same.
   await approvalSession({elicitation: {}}, async (client) => {
-    assert.equal(await textOf(generate(client, 'fixture')), QUOTED)
+    assert.match(await textOf(generate(client, 'fixture', true)), NOTHING_DONE)
     assert.equal(await textOf(generate(client, 'fixture', true)), SPENT, 'a host with no handler keeps the text path')
   })
   await approvalSession({}, async (client) => {
@@ -237,5 +246,5 @@ try {
     assert.equal(await textOf(generate(client, 'fixture', true)), SPENT, 'the same as no elicitation')
     assert.equal(asked, 0, 'no form question ever goes to it')
   })
-  console.log("MCP approval: where a person can be asked only their yes spends, and silence, a no or a host error spend nothing; on a host that declines at once or has no form elicitation, nobody is asked and the model's confirm spends unapproved")
+  console.log("MCP approval: where a person can be asked only their yes spends, and silence, a no or a host error spend nothing; a host that declines at once does nothing on that call; there and on one with no form elicitation the model asks in chat, and its confirm is what runs")
 } finally { rmSync(fixtureDir, { recursive: true, force: true }) }
