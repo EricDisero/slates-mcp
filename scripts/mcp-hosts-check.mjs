@@ -8,11 +8,13 @@
 //   3. The CLI's exit code follows the error's type: a revoked token is 6, a closed app is 5.
 //   4. `slates use` survives the desktop app rewriting the connection file.
 //   5. An op whose `confirm` is required runs on an asking host only after the user's yes.
-//   6. `slates doctor` finds a Slates server entry, not the word "slates".
+//   6. `slates doctor` finds a Slates server entry, not the word "slates", and tells the owner of an app too old to be
+//      asked for its account to update it, not to sign in to it.
 //
 // Why: each was a live bug on 2026-11-24. Needs `npm run build` (the three dists).
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { createServer as httpServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -308,7 +310,27 @@ try {
   writeFileSync(cursor, JSON.stringify({ mcpServers: { studio: { command: 'npx', args: ['-y', '@slatesvideo/mcp-server'] } } }))
   assert.deepEqual(inspectJsonMcpConfigs([claudeCode, cursor]).configured, [claudeCode, cursor], 'an entry is found by name, under a project, or by the package it launches')
 
-  console.log(`mcp-hosts: no Zod internals in a host; ${projectScoped.length} project-scoped ops take the default project; flags are typed by the shared parse; exit codes follow the error type; the default project outlives a desktop rewrite; ${serverAsks.length} required-confirm op(s) ask the user first; doctor reads server entries`)
+  const { runDoctor } = await import(new URL('../packages/cli/dist/commands/doctor.js', import.meta.url))
+  const doctorSays = async (capabilities, answer) => {
+    const app = httpServer((req, res) => res.end(JSON.stringify(req.url === '/agent/healthz' ? { ok: true, app: 'slates', capabilities } : answer)))
+    await new Promise((up) => app.listen(0, '127.0.0.1', up))
+    const { fetch } = globalThis, { log } = console, { exit } = process, said = []
+    globalThis.fetch = (url, init) => String(url).startsWith('http://127.0.0.1') ? fetch(url, init) : Promise.reject(new TypeError('no network in a check'))
+    console.log = (...words) => said.push(words.join(' '))
+    process.exit = () => { throw new Error('exit') }
+    try {
+      shared.writeConnection({ cloud: { token: null }, desktop: { enabled: true, port: app.address().port, token: 'check' } })
+      await runDoctor().catch((error) => assert.equal(error.message, 'exit'))
+    } finally { globalThis.fetch = fetch; console.log = log; process.exit = exit; process.exitCode = undefined; app.closeAllConnections(); app.close() }
+    const lines = said.join('\n').split('\n'), at = lines.findIndex((line) => line.includes('Slates account'))
+    return lines.slice(at, at + 3).join('\n')
+  }
+  const old = await doctorSays(['shots'], {})
+  assert.match(old, /Check for updates/)
+  assert.doesNotMatch(old, /sign in\. To work without/, 'the person is signed in already')
+  assert.match(await doctorSays(['shots', 'account-read'], { signedIn: false }), /Open the Slates app and sign in\./)
+
+  console.log(`mcp-hosts: no Zod internals in a host; ${projectScoped.length} project-scoped ops take the default project; flags are typed by the shared parse; exit codes follow the error type; the default project outlives a desktop rewrite; ${serverAsks.length} required-confirm op(s) ask the user first; doctor reads server entries and tells an old app from a signed-out one`)
 } finally {
   rmSync(home, { recursive: true, force: true })
 }

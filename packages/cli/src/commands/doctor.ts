@@ -3,6 +3,7 @@ import { join, dirname } from 'node:path'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import {
+  NoSlatesAccountError,
   readConnection,
   CONNECTION_FILE,
   SlatesDesktopClient,
@@ -234,7 +235,10 @@ export async function runDoctor(): Promise<void> {
       name: 'Slates account',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
-      fix: 'Open the Slates app and sign in. To work without the app, run `slates login`.',
+      // An app too old to be asked is signed in already: its own message names the update.
+      fix: err instanceof NoSlatesAccountError && err.appTooOld
+        ? 'In Slates: Settings → About → Check for updates. Or authorize this computer in Settings → AI tools with Email authorization link.'
+        : 'Open the Slates app and sign in. To work without the app, run `slates login`.',
     })
   }
 

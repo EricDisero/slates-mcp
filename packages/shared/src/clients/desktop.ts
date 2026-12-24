@@ -94,6 +94,9 @@ export const MAX_GET_URL_LENGTH = 12_000
 
 const healthCache = new Map<number, { health: DesktopHealth; fetchedAt: number }>()
 
+/** For a question the app answers at once: how long to wait for it. Any other call may take minutes. */
+const within = (ms: number | undefined): RequestInit => (ms === undefined ? {} : { signal: AbortSignal.timeout(ms) })
+
 function routePath(path: string, params?: Record<string, string>): string {
   return path.replace(/\/:([a-zA-Z][\w]*)/g, (_part, name: string) => {
     const value = params?.[name]
@@ -105,6 +108,8 @@ function routePath(path: string, params?: Record<string, string>): string {
 export class SlatesDesktopClient {
   private readonly token: string
   private readonly port: number
+  /** The account whose price this call goes by, named to the app, which refuses it under another (operations/approved-account.ts). */
+  private account: string | null = null
 
   constructor(opts?: { token?: string; port?: number }) {
     if (opts?.token && opts.port) {
@@ -121,8 +126,19 @@ export class SlatesDesktopClient {
     return `http://127.0.0.1:${this.port}`
   }
 
-  async healthz(): Promise<DesktopHealth> {
-    const res = await this.fetchOrFriendly(`${this.baseUrl}/agent/healthz`)
+  /** This client, for a call on a price quoted to `account`. */
+  payingAs(account: string): SlatesDesktopClient {
+    const client = new SlatesDesktopClient({ token: this.token, port: this.port })
+    client.account = account
+    return client
+  }
+
+  private get headers(): Record<string, string> {
+    return { Authorization: `Bearer ${this.token}`, ...sessionHeaders(), ...(this.account ? { 'X-Slates-Approved-Account': this.account } : {}) }
+  }
+
+  async healthz(withinMs?: number): Promise<DesktopHealth> {
+    const res = await this.fetchOrFriendly(`${this.baseUrl}/agent/healthz`, within(withinMs))
     if (!res.ok) {
       throw new Error(`Desktop healthz failed (${res.status})`)
     }
@@ -151,15 +167,21 @@ export class SlatesDesktopClient {
     }
   }
 
-  /** Whether this desktop advertises `cap`: for an op that has an older route to fall back to. */
-  async hasCapability(cap: string): Promise<boolean> {
-    return (await this.cachedHealth()).capabilities?.includes(cap) ?? false
+  /** Whether this desktop advertises `cap`: for an op that has an older route to fall back to. With `withinMs` it is
+   *  asked again, and must answer in that time: an open app that hangs is not there. */
+  async hasCapability(cap: string, withinMs?: number): Promise<boolean> {
+    const health = withinMs === undefined ? await this.cachedHealth() : await this.freshHealth(withinMs)
+    return health.capabilities?.includes(cap) ?? false
   }
 
   private async cachedHealth(): Promise<DesktopHealth> {
     const cached = healthCache.get(this.port)
     if (cached && Date.now() - cached.fetchedAt < HEALTH_CACHE_TTL_MS) return cached.health
-    const health = await this.healthz()
+    return this.freshHealth()
+  }
+
+  private async freshHealth(withinMs?: number): Promise<DesktopHealth> {
+    const health = await this.healthz(withinMs)
     healthCache.set(this.port, { health, fetchedAt: Date.now() })
     return health
   }
@@ -174,7 +196,7 @@ export class SlatesDesktopClient {
     return this.get<T>(path, { [field]: JSON.stringify(request) })
   }
 
-  async get<T>(path: string, params?: Record<string, string | number | boolean | null | undefined>, pathParams?: Record<string, string>): Promise<T> {
+  async get<T>(path: string, params?: Record<string, string | number | boolean | null | undefined>, pathParams?: Record<string, string>, withinMs?: number): Promise<T> {
     const url = new URL(`${this.baseUrl}${routePath(path, pathParams)}`)
     if (params) {
       for (const [k, v] of Object.entries(params)) {
@@ -189,20 +211,14 @@ export class SlatesDesktopClient {
           'Update Slates (Settings → About → Check for updates), or send fewer items at once.'
       )
     }
-    const res = await this.fetchOrFriendly(href, {
-      headers: { Authorization: `Bearer ${this.token}`, ...sessionHeaders() },
-    })
+    const res = await this.fetchOrFriendly(href, { headers: this.headers, ...within(withinMs) })
     return this.handle<T>(path, res)
   }
 
   async post<T>(path: string, body: unknown, pathParams?: Record<string, string>): Promise<T> {
     const res = await this.fetchOrFriendly(`${this.baseUrl}${routePath(path, pathParams)}`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${this.token}`,
-        ...sessionHeaders(),
-      },
+      headers: { 'Content-Type': 'application/json', ...this.headers },
       body: JSON.stringify(body),
     })
     return this.handle<T>(path, res)
@@ -224,7 +240,7 @@ export class SlatesDesktopClient {
         throw new DesktopUnreachableError(DESKTOP_UNREACHABLE_MESSAGE)
       }
       const name = (err as { name?: unknown })?.name
-      if (name === 'AbortError' || codes.some((c) => TIMEOUT_ERROR_CODES.has(c))) {
+      if (name === 'AbortError' || name === 'TimeoutError' || codes.some((c) => TIMEOUT_ERROR_CODES.has(c))) {
         throw new DesktopTimeoutError(DESKTOP_TIMEOUT_MESSAGE)
       }
       let path = url
