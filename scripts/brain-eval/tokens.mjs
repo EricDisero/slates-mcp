@@ -25,8 +25,7 @@ export const TARGET_TOKENS = 15_000
 
 /**
  * The built package's guide retrieval: `served` is what the guide op returns for a bundled guide asked for by
- * name, with no depth or query. Loaded only when this runs as a script, so routing.mjs can import brainLayers
- * without a build.
+ * name, with no depth or query. Loaded only when this runs as a script.
  */
 async function loadRetrieval() {
   const dist = join(import.meta.dirname, '..', '..', 'packages', 'shared', 'dist')

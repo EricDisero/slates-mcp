@@ -12,13 +12,13 @@ repo keeps only the Director card and the router (`packages/shared/skills/slates
 TypeScript reads (`PARTIALS`). Every playbook, rule and model guide, and the partials only they inject, live in the
 private **`slates-api/brain/`**, and slates-api serves them by the account's tier (`brain/tiers.json`; who opens
 which: `slates-api/src/lib/brain.ts`): a Slates license opens everything but the bump list, the Agentic Skills Pack
-or the membership opens the bump list too. Only the brain approved by the eval gate is served (`slates-api/brain-approved.json`
-pins its commit and the approved brain hash; `brain-review.mjs --approve` moves both with the scoreboard's
+or the membership opens the bump list too. Only the approved brain is served (`slates-api/brain-approved.json`
+pins its commit and the approved brain hash; `brain-review.mjs --approve` and `--back` move both with the scoreboard's
 `approvedCommit`, `approvedApiCommit` and `approvedBrainHash`, and slates-api's build stops when they disagree). **Never put a brain file back in this
 repo or a plugin** (`build-plugins.mjs` refuses one).
 - **Runtime:** `src/skills/served.ts`. `brainFiles()` is the card and router plus the served brain; the guide op,
   My brain, craft cards, banned tokens, the doctrine's guide index, the MCP prompts and `install-skills` all read it.
-  Sources: `SLATES_BRAIN_DIR` (builds, checks, evals; read only with `SLATES_DEV=1`, never on a user's machine) is the only one when set. Otherwise
+  Sources: `SLATES_BRAIN_DIR` (builds and checks; read only with `SLATES_DEV=1`, never on a user's machine) is the only one when set. Otherwise
   the process starts from `~/.slates/brain-cache.json` (written by this login, or by the desktop app when there is no
   login here; a cache another login received waits until the server names the same account), then `GET /brain` and
   `/brain/bundle` through the connected account replace it (at server start and before a guide answer, at most every
@@ -28,12 +28,12 @@ repo or a plugin** (`build-plugins.mjs` refuses one).
   answers with the server's notice (a model guide's carries its craft card) and counts as read, so the job runs on
   the general rules; a guide not on the machine at all (nothing connected yet) does not count, and the gate's
   refusal says how to connect.
-- **Builds, checks and evals** find the folder through `scripts/brain-source.mjs` (`SLATES_BRAIN_DIR`, which a
-  worktree must set, else `../slates-api/brain`); single-repo CI has none and skips what reads it. The behaviour A/B
-  fixture answers `/brain` and `/brain/bundle` from it with every tier open, so a candidate build fetches its brain
-  the way a member's does; a served baseline needs `--baseline-brain`.
+- **Builds and checks** find the folder through `scripts/brain-source.mjs` (`SLATES_BRAIN_DIR`, which a
+  worktree must set, else `../slates-api/brain`); single-repo CI has none and skips what reads it. `brain:try`'s
+  stand-in app answers `/brain` and `/brain/bundle` from it with every tier open, so its session fetches the brain
+  the way a member's does.
 - **A brain edit is a slates-api commit.** `brain-lint.mjs` checks sources there since `brainSourcesSince`, and
-  `brain-review.mjs --check` lists commits awaiting eval approval in both repos.
+  `brain-review.mjs --check` lists commits awaiting approval in both repos.
 
 **⚠️ What follows predates the move:** read "packages/shared/skills/" as the brain's two homes (this folder for
 the card and router, `slates-api/brain/` for the rest).
@@ -88,9 +88,9 @@ the MCP working method only points at it. `npm run check:brain` (in the build) h
 - **A source on every new block:** `<!-- src: what taught it, YYYY-MM-DD -->` on each line or block added
   since `sourcesSince`.
 - **Brain approval:** shared's npm publish checks the pins (`scripts/brain-review.mjs --check`), and the plugins
-  carry only the approved commit's skills (`build-plugins.mjs`). To move the pins, `--approve` requires passing
-  evals on the candidate and approved hashes and a passing `check:brain` at the candidate API commit.
-  How to run the evals: `scripts/brain-eval/README.md`.
+  carry only the approved commit's skills (`build-plugins.mjs`). A brain change ships like a code change: edit for a stated
+  reason, `npm run check:brain`, read it once, `--approve --why "<reason>"`; `--back` undoes. **No batch of model
+  sessions, ever** (Eric, 2026-12-23). The steps: `scripts/brain-eval/README.md`.
 - **My brain**, the user's own files in `~/.slates/my-brain`, lays over the bundled skills on their
   machine: a file named like a shared guide adds to it in the guide op, prompts and resources (their file
   first, as the rules that win where they differ, then the shared guide, so a later shared fix still reaches
