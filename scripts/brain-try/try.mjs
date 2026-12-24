@@ -38,13 +38,12 @@ const brain = brainDir()
 const stale = await unbuiltSkills(root, { brain })
 if (stale.length) stop(`the build is older than ${stale.join(', ')}; npm run build -w packages/shared`)
 
-// Counted per brain, in the git folder every worktree shares, before the session starts.
+// Counted per brain, in the git folder every worktree shares.
 const hash = await brainHash(root, { brain })
 const tally = resolve(root, execFileSync('git', ['rev-parse', '--git-common-dir'], { cwd: root, encoding: 'utf8' }).trim(), 'brain-try.json')
 const used = existsSync(tally) ? JSON.parse(readFileSync(tally, 'utf8')) : {}
 const before = used.brain === hash ? used.asks : 0
 if (before >= MAX_ASKS) stop(`brain ${hash} has had its ${MAX_ASKS} asks. Read the guide, change it for a reason, or approve it.`)
-writeFileSync(tally, JSON.stringify({ brain: hash, asks: before + 1 }))
 
 const { toolDefinitions, ALL_OPERATIONS } = await import(pathToFileURL(join(root, 'packages', 'shared', 'dist', 'index.js')).href)
 const tools = toolDefinitions(ALL_OPERATIONS, { surface: 'mcp' })
@@ -62,6 +61,7 @@ try {
   mkdirSync(cwd)
   const config = join(base, 'mcp.json')
   writeFileSync(config, JSON.stringify({ mcpServers: { slates: { command: process.execPath, args: [serverPath], env: armHome(join(base, 'home'), fixture.port) } } }))
+  writeFileSync(tally, JSON.stringify({ brain: hash, asks: before + 1 }))
   console.log(`brain ${hash}, ask ${before + 1} of ${MAX_ASKS}: ${ask}\n`)
   ran = await runClaude([
     '-p', '--model', 'sonnet', '--restricted', '--tools', 'ToolSearch', '--strict-mcp-config', '--mcp-config', config,
