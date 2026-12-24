@@ -15,16 +15,21 @@ const asks = (speed: number | null | undefined): boolean => typeof speed === 'nu
 
 // ── Making a voice ─────────────────────────────────────────────────
 
-const NO_VOICE = /\b(?:no|without(?: any)?|free of)\s+(?:[\w-]+\s+){0,2}?(?:voices?|speech|dialogue|talking|narration|words|vocals|people(?:\s+(?:talking|speaking))?)\b(?:(?:,|\s+(?:or|and))\s*(?:no\s+)?(?:voices?|speech|dialogue|talking|narration|words|vocals|music)\b)*/gi
-const VOICE = /["“”]|\b(?:voices?|voice-?over|speech|speak(?:s|ing|er)?|spoken|says?|saying|said|talk(?:s|ing)?|narrat\w*|dialogue|conversation|monologue|announcer|presenter|host|whisper(?:s|ing|ed)?|shout(?:s|ing|ed)?|reads?|reading|reply|replies|asks?|tells?)\b/i
+/** The prompt says that nobody speaks. "No other voices" says that somebody does. */
+const NO_VOICE = /\b(?:no|without(?: any)?|free of)\s+(?!(?:[\w-]+\s+)?(?:other|more|further|extra|additional|background|loud|clear|distinct|male|female)\b)(?:[\w-]+\s+){0,2}?(?:voices?|speech|dialogue|talking|speaking|narration|spoken words|people (?:talking|speaking)|(?:one|body) (?:talks|speaks|is talking|is speaking))\b|\bnobody (?:talks|speaks|is talking|is speaking)\b/i
 
-/** Refuses to make speech at any speed but its own. Seed Audio also makes places and effects, which may be sped up. */
+/**
+ * Refuses to make speech at any speed but its own. Seed Audio makes voices, places and effects from one description,
+ * and no list of words tells which, in every language: it is asked instead, and the answer goes in the prompt, where
+ * it also keeps a voice out of the sound.
+ */
 export function refuseVoiceSpeed(input: { model: string; prompt: string; speed?: number; audioReferenceAssetIds?: string[] }): void {
   if (!asks(input.speed)) return
   if (isVoiceModel(input.model)) throw refusal(`speed ${input.speed} was asked of a voice`)
   if (input.model === 'eleven-sfx') return
-  if (input.audioReferenceAssetIds?.length || VOICE.test(input.prompt.replace(NO_VOICE, ''))) {
-    throw refusal(`speed ${input.speed} was asked of a sound with somebody talking in it`, 'Only a sound bed or an effect with no voice takes a speed here.')
+  if (input.audioReferenceAssetIds?.length) throw refusal(`speed ${input.speed} was asked of a sound made from a recorded voice`, 'Only a sound bed or an effect with no voice takes a speed here.')
+  if (!NO_VOICE.test(input.prompt)) {
+    throw new Error(`Nothing was made and nothing was charged: does anybody speak in this sound? Slates cannot tell from the description, and a voice is never made at speed ${input.speed}. If somebody speaks, leave speed out. If nobody does, write “No voices.” in the prompt and call again: that also keeps one from being added.`)
   }
 }
 
@@ -44,13 +49,15 @@ function withLinked(places: readonly PlacedClip[]): PlacedClip[] {
 /** The longest video a speed change waits to hear: past this it asks for the transcript first. */
 const LISTEN_SEC = 600
 
-/** Why this clip's speed may not change, or null. `off`: the call also silences the clips it names. */
-async function voiceIn(speech: Speech, { clip, track, timeline }: PlacedClip, projectId: string | undefined, off = false, depth = 0): Promise<{ what: string; video: boolean } | null> {
+interface Voiced { what: string; name: string; video: boolean; unsure: boolean; made: boolean }
+
+/** Why this clip's speed may not change, or null. */
+async function voiceIn(speech: Speech, { clip, track, timeline }: PlacedClip, projectId: string | undefined, depth = 0): Promise<Voiced | null> {
   if (clip.kind === 'compound' && clip.compoundTimelineId) {
-    if (off || soundIsOff(clip, track) || depth > 8) return null
+    if (soundIsOff(clip, track) || depth > 8) return null
     const inner = (await speech.desktop.get<{ timeline?: CutTimeline }>('/agent/timeline', { projectId: projectId ?? timeline.projectId, timelineId: clip.compoundTimelineId })).timeline
     for (const t of inner?.tracks ?? []) for (const c of t.clips) {
-      const voice = soundIsOff(c, t) ? null : await voiceIn(speech, { clip: c, track: t, timeline: inner! }, projectId, false, depth + 1)
+      const voice = soundIsOff(c, t) ? null : await voiceIn(speech, { clip: c, track: t, timeline: inner! }, projectId, depth + 1)
       if (voice) return { ...voice, what: `${voice.what}, inside this compound clip,` }
     }
     return null
@@ -58,63 +65,109 @@ async function voiceIn(speech: Speech, { clip, track, timeline }: PlacedClip, pr
   if (clip.kind || !clip.assetId) return null
   const asset = await speech.asset(clip.assetId)
   const video = asset?.type ? asset.type === 'video' : track.type === 'video'
-  if (video && (off || soundIsOff(clip, track))) return null
+  if (video && soundIsOff(clip, track)) return null
   const name = nameOf(asset, clip.assetId)
   if (!isVoiceModel(asset?.model) && (asset?.duration ?? 0) > LISTEN_SEC && !(await speech.words(clip.assetId).catch(() => null))) {
     throw new Error(`Nothing was changed: ${name} is long and nobody has transcribed it, so Slates cannot tell whether somebody talks in it, and a voice never changes speed. Run slates_transcribe_asset on it first (free)${video ? ', or mute the clip if its sound is not needed' : ''}, then try again.`)
   }
-  const { from, to } = spanSec(clip)
-  const talks = await (video ? speech.talksIn(clip.assetId, from, to) : speech.isVoiceFile(clip.assetId, projectId ?? timeline.projectId)).catch((error: unknown) => {
+  // A split edit plays sound from outside the picture's part of the file.
+  const span = spanSec(clip), lap = video ? (clip.audioOffsetFrames ?? 0) / timeline.frameRate : 0
+  const from = span.from + Math.min(0, lap), to = span.to + Math.max(0, lap)
+  const talks = await (video ? speech.talksIn(clip.assetId, from, to) : speech.hasWords(clip.assetId)).catch((error: unknown) => {
     throw new Error(`Nothing was changed: Slates could not listen to ${name} to tell whether somebody talks in it, and a voice never changes speed. ${video ? 'Mute the clip first if its sound is not needed. ' : ''}(${error instanceof Error ? error.message : String(error)})`)
   })
-  return talks ? { what: video ? `somebody talks in ${name}, and its sound is on` : `${name} is a voice`, video } : null
+  if (!talks) return null
+  const words = await speech.wordsAre(clip.assetId, projectId ?? timeline.projectId)
+  if (words === 'song') return null
+  return { what: video ? `somebody talks in ${name}, and its sound is on` : `${name} is a voice`, name, video, unsure: words === 'unsure', made: isVoiceModel(asset?.model) }
 }
 
 const MUTE_FIRST = 'If its sound is not needed, mute the clip first (slates_mute_clips) and slow it then.'
-const IF_A_SONG = 'If this file is a song with singing, run slates_find_beats on it first: a steady beat tells Slates it is music.'
+/** How an agent passes on what the person said. It never decides it. */
+const SAY_SONG = 'Ask the person, and never decide it yourself. If they say it is a song or a music video, give the file a name that starts “Song:” (slates_update_asset, label) and try again.'
 
-async function refuseVoices(desktop: Desktop, projectId: string | undefined, places: readonly PlacedClip[], doing: string, silenced: readonly string[] = []): Promise<void> {
+function refuseVoiced(voice: Voiced, doing: string, mute = MUTE_FIRST): never {
+  if (voice.unsure) {
+    throw new Error(`Nothing was changed: ${voice.name} has words over a steady beat. That is a song, or a voice with music under it, and Slates cannot tell which; ${doing}. ${SAY_SONG} If it is a voice: ${VOICE_SPEED_RULE}${voice.video ? ` ${mute}` : ''}`)
+  }
+  throw refusal(`${voice.what}, and ${doing}`, [voice.video && mute, !voice.made && `Is it singing, not talking? ${SAY_SONG}`].filter(Boolean).join(' '))
+}
+
+async function refuseVoices(desktop: Desktop, projectId: string | undefined, places: readonly PlacedClip[], doing: string): Promise<void> {
   const speech = new Speech(desktop)
   for (const place of places) {
-    const voice = await voiceIn(speech, place, projectId, silenced.includes(place.clip.id))
-    if (!voice) continue
-    const model = voice.video || !place.clip.assetId ? null : (await speech.asset(place.clip.assetId))?.model
-    throw refusal(`${voice.what}, and ${doing}`, voice.video ? MUTE_FIRST : isVoiceModel(model) ? '' : IF_A_SONG)
+    const voice = await voiceIn(speech, place, projectId)
+    if (voice) refuseVoiced(voice, doing)
   }
 }
 
-/** Refuses a speed or a speed ramp on clips where somebody can be heard speaking. Going back to normal speed is always let through. */
-export async function refuseClipSpeed(desktop: Desktop, input: { projectId?: string; clipIds: readonly string[]; speed?: number | null; speedRamp?: ReadonlyArray<{ value: number }> | null; silenced?: boolean }): Promise<void> {
-  const ramp = input.speedRamp?.some((k) => asks(k.value)) ?? false
-  if (!ramp && !asks(input.speed)) return
+/** What a call sets on a clip that decides whether a voice is heard, and at what speed. A field left out stays as it is. */
+export interface HeardChange { speed?: number | null; speedRamp?: TimelineClip['speedRamp']; volume?: number | null; muted?: boolean; audioOffsetFrames?: number | null }
+
+/** The clip as the call will leave it. Its linked clips get the speed and keep their own sound. */
+const leftAs = (clip: TimelineClip, change: HeardChange, named: boolean): TimelineClip => ({
+  ...clip,
+  ...(change.speed !== undefined ? { speed: change.speed ?? 1, speedRamp: null } : change.speedRamp !== undefined ? { speedRamp: change.speedRamp } : {}),
+  ...(named && change.volume !== undefined ? { volume: change.volume ?? 1 } : {}),
+  ...(named && change.muted !== undefined ? { muted: change.muted } : {}),
+  ...(named && change.audioOffsetFrames !== undefined ? { audioOffsetFrames: change.audioOffsetFrames } : {}),
+})
+
+/**
+ * Refuses a change that would leave a voice playing at another speed than its own: by its speed, or by turning up a
+ * voice that is already slowed. Each clip is judged as the call will leave it. Going back to normal speed always goes
+ * through, and so does a call that leaves alone what a person set by hand.
+ */
+export async function refuseHeardSpeed(desktop: Desktop, input: { projectId?: string; clipIds: readonly string[]; change: HeardChange }): Promise<void> {
+  const { change } = input, sets = change.speed !== undefined || change.speedRamp !== undefined
+  const normal = change.speed !== undefined ? !asks(change.speed) : !!change.speedRamp && !change.speedRamp.some((k) => asks(k.value))
+  const louder = !!change.volume || change.volume === null || change.muted === false || !!change.audioOffsetFrames
+  if (normal || (!sets && !louder)) return
   const places = await placesOf(desktop, input.projectId, input.clipIds)
-  if (places.length < new Set(input.clipIds).size) throw new Error('Nothing was changed: this clip is not on any timeline of the project, so Slates cannot tell whether it is a voice. slates_get_timeline lists the clips.')
-  await refuseVoices(desktop, input.projectId, withLinked(places), ramp ? 'a speed ramp would change how fast it speaks' : `speed ${input.speed} would change how fast it speaks`, input.silenced ? input.clipIds : [])
+  if (sets && places.length < new Set(input.clipIds).size) throw new Error('Nothing was changed: this clip is not on any timeline of the project, so Slates cannot tell whether it is a voice. slates_get_timeline lists the clips.')
+  const speech = new Speech(desktop), named = new Set(input.clipIds)
+  for (const place of sets ? withLinked(places) : places) {
+    const fps = place.timeline.frameRate, after = leftAs(place.clip, change, named.has(place.clip.id))
+    const rate = rateOf(after, fps)
+    if (change.speed !== undefined || rate === 'ramp' ? rate !== 'ramp' && !asks(rate) : !isRetimed(after, fps)) continue
+    if (!sets && soundIsOff(after, place.track)) continue
+    const voice = await voiceIn(speech, { ...place, clip: after }, input.projectId)
+    if (!voice) continue
+    // Already heard like this before the call: the person's own doing, and not this call's.
+    if (!sets && !soundIsOff(place.clip, place.track) && (await voiceIn(speech, place, input.projectId))) continue
+    refuseVoiced(voice, !sets ? 'turning its sound on would play it at a changed speed: set its speed to 1 first'
+      : rate === 'ramp' ? 'a speed ramp would change how fast it speaks' : `speed ${Math.round(rate * 1000) / 1000} would change how fast it speaks`)
+  }
 }
 
-/** Refuses to paste one clip's speed on clips that speak. */
-export async function refusePastedSpeed(desktop: Desktop, input: { projectId?: string; fromClipId: string; toClipIds: readonly string[] }): Promise<void> {
+/** Refuses to paste a speed, or a level, that would play a voice at a changed speed on the clips that get it. */
+export async function refusePastedSpeed(desktop: Desktop, input: { projectId?: string; fromClipId: string; toClipIds: readonly string[]; parts: readonly string[] }): Promise<void> {
   const [from] = await placesOf(desktop, input.projectId, [input.fromClipId])
   // A clip Slates cannot find is the desktop's to refuse, in its own words.
-  if (!from || !isRetimed(from.clip, from.timeline.frameRate)) return
-  const rate = rateOf(from.clip, from.timeline.frameRate)
-  await refuseClipSpeed(desktop, { projectId: input.projectId, clipIds: input.toClipIds, ...(rate === 'ramp' ? { speedRamp: from.clip.speedRamp } : { speed: rate }) })
+  if (!from) return
+  const rate = input.parts.includes('speed') && isRetimed(from.clip, from.timeline.frameRate) ? rateOf(from.clip, from.timeline.frameRate) : null
+  const sound = withLinked([from]).find((p) => p.track.type === 'audio') ?? from
+  const change: HeardChange = {
+    ...(input.parts.includes('speed') ? (rate === 'ramp' ? { speedRamp: from.clip.speedRamp } : { speed: rate ?? 1 }) : {}),
+    // The level goes to the clip that makes each one's sound; a mute stays where it is.
+    ...(input.parts.includes('sound') ? { volume: sound.clip.volume ?? 1 } : {}),
+  }
+  if (!change.speed && !change.speedRamp && !change.volume) return
+  const to = await placesOf(desktop, input.projectId, input.toClipIds)
+  const all = input.parts.includes('sound') ? withLinked(to) : to
+  await refuseHeardSpeed(desktop, { projectId: input.projectId, clipIds: all.map((p) => p.clip.id), change })
 }
 
-/** Refuses to turn the sound back on where that would play a voice at a changed speed: slow it silent, then unmute it, is the same thing. */
-export async function refuseWakingSlowedVoice(desktop: Desktop, input: { projectId?: string; clipIds?: readonly string[]; trackId?: string }): Promise<void> {
-  const places: PlacedClip[] = []
-  if (input.clipIds) places.push(...(await placesOf(desktop, input.projectId, input.clipIds)))
-  else for await (const timeline of timelinesOf(desktop, input.projectId)) {
+/** Refuses to turn a lane's sound back on where that would play a voice at a changed speed: slow it silent, then unmute it, is the same thing. */
+export async function refuseWakingLane(desktop: Desktop, input: { projectId?: string; trackId: string }): Promise<void> {
+  for await (const timeline of timelinesOf(desktop, input.projectId)) {
     const track = timeline.tracks.find((t) => t.id === input.trackId)
     if (!track) continue
-    places.push(...track.clips.filter((c) => !c.muted && c.volume !== 0).map((clip) => ({ clip, track, timeline })))
-    break
+    if (!track.muted && track.volume !== 0) return
+    const slowed = track.clips.filter((c) => !c.muted && c.volume !== 0 && isRetimed(c, timeline.frameRate)).map((clip) => ({ clip, timeline, track: { ...track, muted: false, volume: track.volume || 1 } }))
+    await refuseVoices(desktop, input.projectId, slowed, 'turning its sound on would play it at a changed speed: set its speed to 1 first')
+    return
   }
-  const slowed = places.filter((p) => isRetimed(p.clip, p.timeline.frameRate) && soundIsOff(p.clip, p.track) && !p.clip.soundSplit)
-  if (!slowed.length) return
-  const heard = slowed.map((p) => ({ ...p, clip: { ...p.clip, muted: false, volume: p.clip.volume || 1 }, track: { ...p.track, muted: false, volume: p.track.volume || 1 } }))
-  await refuseVoices(desktop, input.projectId, heard, 'turning its sound on would play it at a changed speed: set its speed to 1 first')
 }
 
 /** Refuses to put a voice in the place of a clip whose speed was changed: the new file takes the old one's speed. */
@@ -164,12 +217,12 @@ export async function refuseAppliedVoiceSpeed(desktop: Desktop, input: { project
     if (!asks(speed) && !drawnOut) continue
     const clip: TimelineClip = {
       id: at, assetId: asset.id, startFrame: start, endFrame: end, sourceInFrame: from * sourceFps, sourceOutFrame: Math.max(to, from) * sourceFps, sourceFps,
-      volume: num(spec.volume), muted: spec.muted === true,
+      volume: num(spec.volume), muted: spec.muted === true, audioOffsetFrames: num(spec.audioOffsetFrames),
     }
     const voice = await voiceIn(speech, { clip, track: { id: at, type: track.type, muted: track.muted, volume: track.volume, clips: [] }, timeline: { id: '', frameRate: fps, tracks: [] } }, input.projectId)
     if (!voice) continue
     const why = asks(speed) ? `${at} plays it at speed ${speed}`
       : `${at} lasts ${length.toFixed(2)} s but plays ${Math.max(0, to - from).toFixed(2)} s of it, which would stretch or squeeze the voice to fit: make the clip as long as the part of the file it plays`
-    throw refusal(`${voice.what}, and ${why}`, voice.video ? 'If its sound is not needed, send muted: true on that clip.' : isVoiceModel(asset.model) ? '' : IF_A_SONG)
+    refuseVoiced(voice, why, 'If its sound is not needed, send muted: true on that clip.')
   }
 }

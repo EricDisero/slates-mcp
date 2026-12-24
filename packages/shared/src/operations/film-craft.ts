@@ -1,4 +1,6 @@
-import { isDesktopDown } from '../auth.js'
+import { randomUUID } from 'node:crypto'
+import { DesktopUnreachableError, isDesktopDown } from '../auth.js'
+import { DesktopTimeoutError, type SlatesDesktopClient } from '../clients/desktop.js'
 import { buildCharacterIdentityPrompt } from '../prompts/character-sheet.js'
 
 // What the tools say so that a film gets proper character sheets and varied shots without being asked: agents wrote
@@ -100,6 +102,7 @@ const SIGNED_OUT = /\bsigned out\b|\bnot signed in\b/i
 /** No sign-in to pay with: signed out, a key that is missing, ended or refused, or no app to ask. */
 const needsSignIn = (error: Error): boolean => {
   const { code, status } = error as { code?: string; status?: number }
+  if (error instanceof DesktopUnreachableError && error.cutOff) return false
   return code === 'CLOUD_TOKEN_MISSING' || status === 401 || SIGNED_OUT.test(error.message) || isDesktopDown(error)
 }
 
@@ -114,6 +117,31 @@ export function keepingTheSheet<I, C, R>(run: (input: I, ctx: C) => Promise<R>):
       }
       throw error
     }
+  }
+}
+
+export const SHEET_REQUEST_ID_PARAM = 'Only to ask again after an answer that never came: the requestId that reply named. It returns the picture that call bought, never a second one.'
+
+/** A sheet still being made: the answer of a call that asked again under the same requestId. */
+export const sheetUnderway = (made: unknown): string | null => {
+  const { success, status, generationId } = made as { success?: boolean; status?: string; generationId?: string }
+  return success === false && status === 'processing' ? `This sheet is bought and still being made. Check slates_get_generation_status with ${generationId}, and do not start another.` : null
+}
+
+/** Sends a paid sheet. If its answer never comes, it may already be bought, so what it says next never buys a second one. */
+export async function buySheet<T>(desktop: Pick<SlatesDesktopClient, 'post' | 'hasCapability'>, tool: string, path: string, body: object, requestId: string | undefined): Promise<T> {
+  const safe = await desktop.hasCapability('sheet-requests')
+  if (requestId && !safe) throw new Error('Nothing was made or charged: this version of Slates cannot look a requestId up. Look whether the picture arrived first (slates_list_generations), and ask the person before making another.')
+  const id = requestId ?? randomUUID()
+  try {
+    return await desktop.post<T>(path, { ...body, ...(safe ? { requestId: id } : {}) })
+  } catch (error) {
+    if (error instanceof Error && (error instanceof DesktopTimeoutError || (error instanceof DesktopUnreachableError && error.cutOff) || error.cause)) {
+      error.message = `${error.message.trimEnd().replace(/([^.!?])$/, '$1.')} The person has said yes to this price once, and this picture may already be bought. With Slates open, look first: slates_list_generations, then the item's own picture. ` +
+        (safe ? `If it is not there, call ${tool} again with the same arguments and requestId=${id}: that returns the picture this call bought, or buys it once if it never went out. Without that requestId a second one is bought.`
+          : 'If it is not there and nothing is processing, ask the person before you make another: this version of Slates could charge for it twice.')
+    }
+    throw error
   }
 }
 

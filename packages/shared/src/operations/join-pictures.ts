@@ -14,9 +14,18 @@ export function doubtfulFirst(check: SpeechCheck): Array<{ join: SpeechJoin; lab
   const doubted = (j: SpeechJoin): boolean => check.findings.some((f) => f.kind === 'two-voices'
     ? j.clipIds.every((id) => id !== null && f.clipIds.includes(id))
     : j.clipIds.some((id, side) => id !== null && f.clipIds.includes(id) && (f.kind === 'changed-speed' || at(f.atSec, j.edges[side]))))
-  const read = check.joins.map((join, i) => ({ join, label: `Join ${i + 1}`, doubt: doubted(join) }))
+  // Where a voice stops beside a clip nobody has transcribed, the two are one cut: drawn once, with both sides.
+  const unread = [...check.unread]
+  const whole = (j: SpeechJoin): SpeechJoin => {
+    const side = j.clipIds.indexOf(null)
+    const at = side < 0 ? -1 : unread.findIndex((u) => u.clipIds[1 - side] !== null && u.clipIds[1 - side] === j.clipIds[1 - side])
+    if (at < 0) return j
+    const [cut] = unread.splice(at, 1)
+    return { ...j, clipIds: cut.clipIds, edges: cut.edges }
+  }
+  const read = check.joins.map((join, i) => ({ join: whole(join), label: `Join ${i + 1}`, doubt: doubted(join) }))
     .sort((a, b) => Number(b.doubt) - Number(a.doubt) || (a.join.gapMs ?? 1e9) - (b.join.gapMs ?? 1e9))
-  return [...read, ...check.unread.map((join, i) => ({ join, label: `Cut ${i + 1} with no words` }))]
+  return [...read, ...unread.map((join, i) => ({ join, label: `Cut ${i + 1} with no words` }))]
 }
 
 const HOW = 'In each, FINISHED is the cut as it plays and UNCUT is the file it came from, running on past the cut (the blue line). ' +
@@ -24,12 +33,13 @@ const HOW = 'In each, FINISHED is the cut as it plays and UNCUT is the file it c
 
 /** The pictures from the `from`th join on, with what to say about them. It never fails the call it rides on. */
 export async function joinPictures(
-  desktop: Desktop, where: { projectId?: string; timelineId?: string }, check: SpeechCheck | null, from: number, most: number,
+  desktop: Desktop, check: SpeechCheck | null, from: number, most: number,
 ): Promise<{ text: string; images: Array<{ data: string; mimeType: string }> }> {
   const none = (text: string) => ({ text, images: [] })
   const asked = most === JOINS_ASKED_FOR, all = check ? doubtfulFirst(check) : []
   // With a review or an export, only a cut that is known to have talking in it: silent pictures are nobody's to look at.
   if (!asked && !check?.joins.length) return none('')
+  if (check?.failed) return none('')
   if (!all.length) return none('No speech joins to draw on this timeline.')
   if (!(await desktop.hasCapability('join-pictures'))) {
     return none('This version of Slates cannot draw the sound at the joins; a newer one can (Settings → About → Check for updates). Go by the words and gaps above, and say that nobody has looked at or heard the joins.')
@@ -38,7 +48,7 @@ export async function joinPictures(
   if (!now.length) return none(`There are ${all.length} joins; joinPictures starts at one of them.`)
   try {
     const drawn = await desktop.post<{ pictures: Array<{ join: number; data: string; mimeType: string }>; notDrawn?: Array<{ join: number; reason: string }> }>('/agent/timeline/join-pictures', {
-      projectId: where.projectId, timelineId: where.timelineId,
+      ...check!.where,
       joins: now.map(({ join: { atSec, clipIds, before, after, gapMs }, label }) => ({ label, atSec, clipIds, before, after, gapMs })),
     }, undefined, 180_000)
     const next = from + now.length, left = all.length - next + 1

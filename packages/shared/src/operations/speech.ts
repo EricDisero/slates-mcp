@@ -30,7 +30,7 @@ export interface TimelineClip {
   audioOffsetFrames?: number | null
   compoundTimelineId?: string | null
 }
-export interface TimelineTrack { id: string; type: string; muted?: boolean; volume?: number | null; clips: TimelineClip[] }
+export interface TimelineTrack { id: string; type: string; name?: string | null; muted?: boolean; volume?: number | null; clips: TimelineClip[] }
 export interface CutTimeline { id: string; name?: string; projectId?: string; frameRate: number; tracks: TimelineTrack[] }
 export interface PlacedClip { clip: TimelineClip; track: TimelineTrack; timeline: CutTimeline }
 
@@ -46,7 +46,17 @@ export const spokenWords = (words: readonly Word[]): Word[] => words.filter((w) 
 /** A model that only ever makes a voice. */
 export const isVoiceModel = (model: string | null | undefined): boolean => /(?:^|-)tts(?:-|$)/i.test(model ?? '')
 /** A sound made or picked as an effect: nobody has to listen to it. */
-const isEffect = (asset: AssetRow | undefined): boolean => /(?:^|-)sfx(?:-|$)/i.test(asset?.model ?? '') || typeof asset?.settings?.stockSfxId === 'string'
+export const isEffect = (asset: AssetRow | undefined): boolean => /(?:^|-)sfx(?:-|$)/i.test(asset?.model ?? '') || typeof asset?.settings?.stockSfxId === 'string'
+
+/**
+ * What the person said a file is, kept in its name, where they can see it and change it: "Song: Golden Hour",
+ * "Music video: ...", "Voice: ...". No reading of the sound tells singing from talking for certain.
+ */
+export function saidToBe(asset: AssetRow | undefined): 'song' | 'voice' | null {
+  if (isVoiceModel(asset?.model)) return 'voice'
+  const said = /^\s*(song|music(?: video)?|voice)\s*:/i.exec(asset?.label ?? '')?.[1].toLowerCase()
+  return !said ? null : said === 'voice' ? 'voice' : 'song'
+}
 
 export const spanSec = (clip: TimelineClip): { from: number; to: number } => ({ from: clip.sourceInFrame / clip.sourceFps, to: clip.sourceOutFrame / clip.sourceFps })
 export const startSec = (clip: TimelineClip, fps: number): number => (clip.startFrame + (clip.startSubframe ?? 0)) / fps
@@ -75,6 +85,7 @@ export const soundIsOff = (clip: TimelineClip, track: TimelineTrack): boolean =>
 export class Speech {
   private readonly rows = new Map<string, Promise<AssetRow | undefined>>()
   private readonly heard = new Map<string, Promise<{ words: Word[]; rough: boolean } | null>>()
+  private readonly beats = new Map<string, Promise<boolean>>()
   constructor(readonly desktop: Desktop) {}
 
   asset(id: string): Promise<AssetRow | undefined> {
@@ -104,8 +115,14 @@ export class Speech {
     return words
   }
 
-  /** A song: the beat finder heard a steady beat through most of it. A grid laid by hand proves nothing. */
-  async isSong(id: string, projectId: string | undefined): Promise<boolean> {
+  /** The beat finder heard a steady beat through most of it. A grid laid by hand proves nothing. */
+  hasBeat(id: string, projectId: string | undefined): Promise<boolean> {
+    let beat = this.beats.get(id)
+    if (!beat) this.beats.set(id, (beat = this.readBeat(id, projectId)))
+    return beat
+  }
+
+  private async readBeat(id: string, projectId: string | undefined): Promise<boolean> {
     if (!(await this.desktop.hasCapability('beat-grid'))) return false
     const grid = await this.desktop.get<{ beats?: unknown[] | null; summary?: { bpm: number | null; beats: number; meanConfidence?: number | null }; lowConfidence?: Array<{ beats: number }>; edits?: unknown[] }>(
       '/agent/timeline/beats', { projectId, assetId: id }).catch(() => null)
@@ -114,15 +131,22 @@ export class Speech {
     return grid.summary.beats >= 16 && unsure <= 0.25 && (grid.lowConfidence ?? []).filter((s) => s.beats === 0).length <= grid.summary.beats / 16
   }
 
-  /** Whether a sound file is somebody speaking: made by a voice model, or its transcript is words and it is not a song. */
-  async isVoiceFile(id: string, projectId: string | undefined): Promise<boolean> {
+  /**
+   * What the words in a file are. Words over a steady beat are a song or a voice with music under it, and only the
+   * person knows which (`saidToBe`): 'unsure' is to be asked, never guessed.
+   */
+  async wordsAre(id: string, projectId: string | undefined): Promise<'voice' | 'song' | 'unsure'> {
+    return saidToBe(await this.asset(id)) ?? ((await this.hasBeat(id, projectId)) ? 'unsure' : 'voice')
+  }
+
+  /** Whether a sound file has somebody's words in it: made by a voice model, or its transcript is words. */
+  async hasWords(id: string): Promise<boolean> {
     const asset = await this.asset(id)
     if (isVoiceModel(asset?.model)) return true
     if (isEffect(asset)) return false
     const words = spokenWords(await this.listen(id))
     const spoken = words.reduce((sum, w) => sum + w.end - w.start, 0)
-    if (words.length < 3 && !(asset?.duration && spoken >= asset.duration * 0.25)) return false
-    return !(await this.isSong(id, projectId))
+    return words.length >= 3 || !!(asset?.duration && spoken >= asset.duration * 0.25)
   }
 
   /** Whether somebody talks in the part of a video file a clip plays. */

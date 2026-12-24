@@ -6,15 +6,18 @@
 //      here until it asks the refusal;
 //   3. a clip edge inside a word, an unfinished sentence and two voices at once are named with the clip, the time and
 //      the words, on the reads and exports an agent reviews with, on real word times; a clean cut says nothing;
-//   4. a pause loses only the middle of a silence the sound agrees is silent;
+//   4. a pause loses only the middle of a silence the sound agrees is silent, by the room under this voice, reading only
+//      the sound around it;
 //   5. the sound at the joins comes back as pictures with a review and an export, the doubtful first and the rest when
-//      asked for; an app that cannot draw them says so, and a drawing that fails never costs the call.
+//      asked for; an app that cannot draw them says so, and a drawing that fails never costs the call;
+//   6. singing is not talking: what the person named a song keeps its speed and its cuts, words over a beat are asked
+//      about and never guessed, and one voice on two microphones is one voice.
 // Reads the built package: run after `npm run build -w packages/shared`.
 import assert from 'node:assert/strict'
 import { throughApp } from './desktop-double.mjs'
 
 const { ALL_OPERATIONS, TTS_MODELS } = await import(new URL('../packages/shared/dist/index.js', import.meta.url))
-const { quietUnder } = await import(new URL('../packages/shared/dist/operations/speech-cuts.js', import.meta.url))
+const { roomUnder } = await import(new URL('../packages/shared/dist/operations/speech-cuts.js', import.meta.url))
 const op = (id) => ALL_OPERATIONS.find((o) => o.id === `slates_${id}`)
 const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const projectId = uuid(1)
@@ -29,7 +32,7 @@ const ASSETS = {
   recorded: { type: 'audio', code: 'AUD-S2', model: 'uploaded', duration: 6.6, words: words(VO) },
   unheard: { type: 'audio', code: 'AUD-S3', model: 'uploaded', duration: 6.6, words: null, willHear: words(VO) },
   long: { type: 'audio', code: 'AUD-S4', model: 'uploaded', duration: 3600, words: null, willHear: words(VO) },
-  song: { type: 'audio', code: 'AUD-S5', model: 'uploaded', duration: 60, words: words(VO), beats: { bpm: 120, beats: 118, unsure: 4 } },
+  song: { type: 'audio', code: 'AUD-S5', label: 'Song: Golden Hour', model: 'uploaded', duration: 60, words: words(VO), beats: { bpm: 120, beats: 118, unsure: 4 } },
   handGrid: { type: 'audio', code: 'AUD-S6', model: 'uploaded', duration: 6.6, words: words(VO), beats: { bpm: 120, beats: 118, unsure: 0, edits: 1 } },
   shakyGrid: { type: 'audio', code: 'AUD-S7', model: 'uploaded', duration: 6.6, words: words(VO), beats: { bpm: 97, beats: 40, unsure: 25 } },
   music: { type: 'audio', code: 'AUD-S8', model: 'uploaded', duration: 60, words: [] },
@@ -37,10 +40,20 @@ const ASSETS = {
   stock: { type: 'audio', code: 'AUD-S10', model: 'uploaded', duration: 1, words: null, settings: { stockSfxId: 'whoosh' } },
   grunt: { type: 'audio', code: 'AUD-S11', model: 'uploaded', duration: 5, words: words([['Uh', 0.4, 0.7], ['Hmm.', 2, 2.4]]) },
   talk: { type: 'video', code: 'VID-V1', model: 'seedance', duration: 8, fps: 24, words: words([['Hello', 4.0, 4.4], ['there', 4.45, 4.8], ['friend.', 4.85, 5.3]]) },
+  // Nobody has said what these are: words over a beat, in a sound file and in a video, and a song nobody has looked at.
+  overBeat: { type: 'audio', code: 'AUD-S12', model: 'uploaded', duration: 60, words: words(VO), beats: { bpm: 120, beats: 118, unsure: 4 } },
+  clipOverBeat: { type: 'video', code: 'VID-V3', model: 'uploaded', duration: 60, fps: 24, words: words(VO), beats: { bpm: 120, beats: 118, unsure: 4 } },
+  sung: { type: 'audio', code: 'AUD-S13', model: 'uploaded', duration: 60, words: words([['Golden', 0.2, 0.9], ['hour', 1.0, 1.9], ['on', 2.3, 2.5], ['the', 2.5, 2.7], ['water', 2.7, 3.9]]) },
+  tune: { type: 'audio', code: 'AUD-S14', model: 'uploaded', duration: 60, words: null, beats: { bpm: 120, beats: 118, unsure: 4 } },
+  musicVideo: { type: 'video', code: 'VID-V4', label: 'Music video: Golden Hour', model: 'uploaded', duration: 60, fps: 24, words: words(VO) },
+  said: { type: 'audio', code: 'AUD-S15', label: 'Voice: the read with music', model: 'uploaded', duration: 60, words: words(VO), beats: { bpm: 120, beats: 118, unsure: 4 } },
+  namedTts: { type: 'audio', code: 'AUD-S16', label: 'Song: not really', model: 'inworld-tts-2', duration: 6.6, words: words(VO) },
+  camera: { type: 'video', code: 'VID-V5', model: 'uploaded', duration: 6.6, fps: 24, words: words(VO.map(([w, a, b]) => [w === 'slates.' ? 'plates' : w, a + 0.03, b + 0.02])) },
+  hour: { type: 'audio', code: 'AUD-S17', model: 'uploaded', duration: 3600, words: Array.from({ length: 700 }, (_, i) => ({ text: `w${i}`, start: i * 5, end: i * 5 + 0.6 })) },
   river: { type: 'video', code: 'VID-V2', model: 'uploaded', duration: 10, fps: 24, words: [] },
 }
 const ids = Object.fromEntries(Object.keys(ASSETS).map((name, i) => [name, uuid(100 + i)]))
-const rows = Object.entries(ASSETS).map(([name, a]) => ({ id: ids[name], code: a.code, type: a.type, model: a.model, duration: a.duration, fps: a.fps ?? null, settings: a.settings ?? {}, filePath: `C:/p/${name}` }))
+const rows = Object.entries(ASSETS).map(([name, a]) => ({ id: ids[name], code: a.code, label: a.label ?? null, type: a.type, model: a.model, duration: a.duration, fps: a.fps ?? null, settings: a.settings ?? {}, filePath: `C:/p/${name}` }))
 const assetOf = (id) => ASSETS[Object.keys(ids).find((name) => ids[name] === id)]
 
 let made = 0
@@ -53,15 +66,20 @@ const lane = (type, clips, more = {}) => ({ id: uuid(5000 + made++), type, muted
 const cut = (tracks, more = {}) => ({ id: uuid(9000 + made++), projectId, name: 'Main', frameRate: 24, width: 1080, height: 1920, tracks, ...more })
 
 const READS = new Set()
-function app(timelines, { loud, older, draws } = {}) {
-  const sent = [], drawn = [], heard = new Map()
+function app(timelines, { loud, older, draws, room = -70, home } = {}) {
+  const sent = [], drawn = [], heardSpans = [], heard = new Map()
   const desktop = {
     requireCapability: async () => {},
     hasCapability: async (cap) => cap !== 'selection' && cap !== older,
     get: async (path, q = {}) => {
       READS.add(path)
+      if (path === '/agent/timeline' && !q.projectId) throw new Error('projectId query param required')
+      if (home && path === '/agent/timelines' && !q.projectId) throw new Error('projectId is required')
+      if (path === '/agent/projects') return { projects: [{ id: uuid(2) }, { id: projectId }] }
+      if (path === '/agent/timelines' && q.projectId === uuid(2)) return { timelines: [] }
       if (path === '/agent/timeline') { const t = q.timelineId ? timelines.find((x) => x.id === q.timelineId) : timelines[0]; if (!t) throw new Error('Timeline not found'); return { success: true, timeline: t, clipIndex: t.tracks.flatMap((l) => l.clips.map((c) => ({ clipId: c.id, assetId: c.assetId }))) } }
       if (path === '/agent/timelines') return { timelines: timelines.filter((t) => !t.hidden) }
+      if (path === '/agent/timeline/export-cuts/status') return { exportId: q.exportId, projectId, timelineId: timelines[0].id, outputPath: 'C:/a.mp4', status: 'completed', percent: 100, result: { success: true, outputPath: 'C:/a.mp4' } }
       if (path === '/agent/timeline/variants') return { slots: timelines[0].slots ?? [] }
       if (path === '/agent/assets') return { assets: rows }
       if (path === '/agent/assets/get') return { asset: rows.find((r) => r.id === q.id) }
@@ -72,10 +90,12 @@ function app(timelines, { loud, older, draws } = {}) {
     post: async (path, body) => {
       if (path === '/agent/assets/transcribe') { const w = assetOf(body.assetId).willHear ?? []; heard.set(body.assetId, w); return { transcript: { words: w } } }
       if (path === '/agent/timeline/audio-analysis') {
-        // Speech at -20 dB, a room at -70 dB, and whatever `loud` says can still be heard.
-        const from = body.fromSec ?? 0, to = body.toSec ?? 6.6, rate = body.binsPerSec
-        const said = (t) => VO.some(([, a, b]) => t >= a && t < b)
-        return { binsPerSec: rate, rmsDbSeries: Array.from({ length: Math.round((to - from) * rate) }, (_, i) => { const t = from + (i + 0.5) / rate; const l = (loud ?? []).find(([a, b]) => t >= a && t < b); return l ? l[2] : said(t) ? -20 : -70 }) }
+        // Speech at -20 dB, a room at `room`, and whatever `loud` says can still be heard.
+        if (!body.projectId) throw new Error('projectId is required')
+        const from = body.fromSec ?? 0, to = Math.min(assetOf(body.assetId).duration, body.toSec ?? 1e9), rate = Math.min(body.binsPerSec, 1200 / (to - from))
+        heardSpans.push([from, to])
+        const said = (t) => assetOf(body.assetId).words.some((w) => t >= w.start && t < w.end)
+        return { binsPerSec: rate, rmsDbSeries: Array.from({ length: Math.round((to - from) * rate) }, (_, i) => { const t = from + (i + 0.5) / rate; const l = (loud ?? []).find(([a, b]) => t >= a && t < b); return l ? l[2] : said(t) ? -20 : room + (i % 3) }) }
       }
       if (path === '/agent/timeline/join-pictures') {
         drawn.push(body)
@@ -87,19 +107,26 @@ function app(timelines, { loud, older, draws } = {}) {
     },
   }
   const cloud = { get: async (path) => ({ models: [{ model: new URL(path, 'http://x').searchParams.get('costKey') ?? 'seed-tts-3', cost_credits: 8 }] }) }
-  return { ctx: throughApp({ desktop: () => desktop, cloud: () => cloud }), sent, drawn }
+  return { ctx: throughApp({ desktop: () => desktop, cloud: () => cloud }), sent, drawn, heardSpans }
 }
 const run = async (id, input, timelines, options) => {
-  const { ctx, sent, drawn } = app(timelines ?? [cut([])], options)
+  const { ctx, sent, drawn, heardSpans } = app(timelines ?? [cut([])], options)
   const parsed = op(id).input.parse(input)
   const r = await op(id).run(parsed, ctx).then((ok) => ({ text: ok.text ?? '', data: ok.data, images: ok.images ?? [] }), (error) => ({ error: error.message }))
-  return { ...r, sent, drawn }
+  return { ...r, sent, drawn, heardSpans }
 }
 const refused = (r, what) => {
   assert.match(r.error ?? '(it went through)', /^Refused, and nothing was changed/, `not refused: ${what}`)
   assert.equal(r.sent.length, 0, `refused, but something was sent: ${what}`)
   assert.match(r.error, /natural speed[\s\S]*middle of its silences[\s\S]*fit the picture to the voice[\s\S]*by hand/, `the refusal does not say what to do instead: ${what}`)
 }
+// Slates cannot tell, so it asks: nothing sent, the person asked, and no way round taught.
+const asked = (r, about, what) => {
+  assert.match(r.error ?? '(it went through)', about, `not asked about: ${what}`)
+  assert.equal(r.sent.length, 0, `asked, but something was sent: ${what}`)
+  assert.doesNotMatch(r.error, /slates_find_beats/, `the answer names a way round: ${what}`)
+}
+const OVER_BEAT = /^Nothing was changed: \S+ has words over a steady beat\. That is a song, or a voice with music under it[\s\S]*Ask the person, and never decide it yourself\. If they say it is a song[\s\S]*starts “Song:”/
 const passes = (r, what) => { assert.equal(r.error, undefined, `${what}: ${r.error}`); assert.ok(r.sent.length > 0, `nothing was sent: ${what}`) }
 let checked = 0
 const each = async (cases, test) => { for (const [what, value] of Object.entries(cases)) { await test(value, what); checked++ } }
@@ -114,29 +141,55 @@ for (const model of TTS_MODELS) {
     assert.doesNotMatch(r.error ?? '', /^Refused/, `${model} at its own speed is refused`)
   }
 }
-await each({
-  quoted: 'A tired man at a bus stop says "I missed it again."', narrator: 'A warm narrator reads the opening line over soft rain', dialogue: 'Two women in conversation at a cafe',
-  voice: 'A radio voice under heavy static', whisper: 'Someone whispers in a church',
-}, async (prompt, what) => refused(await speak({ model: 'seed-audio-1.5', durationSeconds: 5, prompt, speed: 0.8 }), `Seed Audio, ${what}`))
+// Seed Audio makes voices and places alike: it asks, whatever the language, until the prompt says that nobody speaks.
+const seed = (prompt) => speak({ model: 'seed-audio-1.5', durationSeconds: 5, prompt, speed: 0.8 })
+await each(Object.fromEntries(['A tired man at a bus stop says "I missed it again."', 'A warm narrator reads the opening line over soft rain', "A woman yells 'get out' in a stairwell", 'An old man mutters about the weather',
+  'Two people arguing in the next room, muffled', 'A commentator calls the last lap of the race', 'Una mujer dice: ven aqui, por favor', 'Man: I missed it again. Rain outside.', 'A man at a bar. No music, no other voices.',
+  'Heavy rain on a tin roof, distant thunder', 'A blown guitar amp speaker hums'].map((p) => [p, p])),
+  async (prompt) => asked(await seed(prompt), /^Nothing was made and nothing was charged: does anybody speak in this sound\?[\s\S]*leave speed out[\s\S]*“No voices\.” in the prompt/, `Seed Audio: ${prompt}`))
 refused(await speak({ model: 'seed-audio-1.5', durationSeconds: 5, prompt: 'Rain in @Audio 1', audioReferenceAssetIds: [ids.tts], speed: 0.8 }), 'Seed Audio on a voice reference')
-await each({ rain: 'Heavy rain on a tin roof, distant thunder', quiet: 'A small empty bar at night, a fridge hum, no voices and no music', engine: 'A diesel engine idles in a tunnel, without any people talking' },
-  async (prompt, what) => { const r = await speak({ model: 'seed-audio-1.5', durationSeconds: 5, prompt, speed: 0.8 }); assert.doesNotMatch(r.error ?? '', /^Refused/, `a sound bed is refused its speed: ${what}`) })
+await each(Object.fromEntries(['Heavy rain on a tin roof, distant thunder. No voices.', 'A small empty bar at night, a fridge hum, no voices and no music', 'A diesel engine idles in a tunnel, without any people talking',
+  'A blown guitar amp speaker hums. No voices.', 'A neon sign reading "OPEN" buzzes, no talking', 'A cat asks for food with a long meow. Nobody speaks.', 'Footsteps on gravel, a host of crows, no music or speech'].map((p) => [p, p])),
+  async (prompt) => { const r = await seed(prompt); assert.doesNotMatch(r.error ?? '', /does anybody speak|^Refused/, `a sound bed is refused its speed: ${prompt}`) })
 
 // ── 1b. A clip on the timeline ──
 const onLane = (name, more) => { const c = clip(name, 0, 0, 6, more); return { c, t: [cut([lane(ASSETS[name].type, [c])])] } }
 const setSpeed = (c, t, change) => run('update_clip', { projectId, clipId: c.id, ...change }, t)
 const ramp = [{ frame: 0, value: 1 }, { frame: 24, value: 0.5 }]
+const apply = (clips, type = 'audio', more = {}) => run('apply_timeline', { projectId, settings: { frameRate: 30 }, tracks: [{ type, name: 'L', clips, ...more }] })
 await each({ 'a generated voice': 'tts', 'a recorded voice': 'recorded', 'a voice nobody has transcribed': 'unheard', 'a voice with a grid laid by hand': 'handGrid', 'a voice the beat finder was unsure of': 'shakyGrid', 'a video where somebody talks': 'talk' }, async (name, what) => {
   const { c, t } = onLane(name)
   for (const speed of [0.86, 1.01, 2]) refused(await setSpeed(c, t, { speed }), `${what} at ${speed}`)
   refused(await setSpeed(c, t, { speedRamp: ramp }), `${what} on a ramp`)
   for (const change of [{ speed: 1 }, { speed: null }, { speedRamp: null }, { volume: 0.5 }]) passes(await setSpeed(c, t, change), `${what}: ${JSON.stringify(change)}`)
 })
-await each({ music: 'music', 'a song with singing': 'song', 'a made effect': 'sfx', 'a stock effect': 'stock', 'a sound with no real words': 'grunt', 'a silent picture': 'river' }, async (name, what) => {
+await each({ music: 'music', 'a song with singing': 'song', 'a made effect': 'sfx', 'a stock effect': 'stock', 'a sound with no real words': 'grunt', 'a music video, as the person named it': 'musicVideo', 'a silent picture': 'river' }, async (name, what) => {
   const { c, t } = onLane(name)
   passes(await setSpeed(c, t, { speed: 0.5 }), `${what} slowed`)
   passes(await setSpeed(c, t, { speedRamp: ramp }), `${what} on a ramp`)
 })
+await each({ 'words over a beat': 'overBeat', 'a video with words over a beat': 'clipOverBeat' }, async (name, what) => {
+  const { c, t } = onLane(name)
+  asked(await setSpeed(c, t, { speed: 0.5 }), OVER_BEAT, what); asked(await setSpeed(c, t, { speedRamp: ramp }), OVER_BEAT, `${what}, on a ramp`)
+  asked(await apply([{ assetId: ids[name], durationSec: 5, speed: 0.86 }], ASSETS[name].type), OVER_BEAT, `${what}, written slow`)
+})
+await each({ 'a voice with music under it, as the person named it': 'said', 'a generated voice named a song': 'namedTts' }, async (name, what) => { const { c, t } = onLane(name); refused(await setSpeed(c, t, { speed: 0.5 }), what) })
+assert.match((await setSpeed(...Object.values(onLane('recorded')), { speed: 0.5 })).error, /Is it singing, not talking\? Ask the person/, 'a singer has no way to say so')
+assert.doesNotMatch((await setSpeed(...Object.values(onLane('tts')), { speed: 0.5 })).error, /singing/, 'a generated voice is asked whether it is a song')
+{
+  // Judged as the call leaves it: nothing in one call both slows a voice and lets it be heard.
+  await each({ 'turned up from nothing': { volume: 0 }, 'already slowed and silent': { speed: 0.5, volume: 0 } }, async (more, what) => {
+    for (const change of [{ speed: 0.5, volume: 1 }, { speedRamp: ramp, volume: 1 }, { speed: 0.5, volume: null }]) { const { c, t } = onLane('talk', more); refused(await setSpeed(c, t, change), `a talking video ${what}: ${JSON.stringify(change)}`) }
+  })
+  { const { c, t } = onLane('talk', { speed: 0.5, speedRamp: ramp, volume: 0 }); refused(await setSpeed(c, t, { speedRamp: null, volume: 1 }), 'its ramp taken off, slow under it, and turned up') }
+  { const { c, t } = onLane('talk', { volume: 0 }); passes(await setSpeed(c, t, { speed: 1, volume: 1 }), 'turned up at its own speed') }
+  { const { c, t } = onLane('talk', { muted: true }); passes(await setSpeed(c, t, { speed: 0.5, volume: 1 }), 'turned up and still muted') }
+  // A split edit that lets the sound of a silent picture run on into somebody talking.
+  { const c = clip('talk', 0, 0, 3); refused(await setSpeed(c, [cut([lane('video', [c])])], { speed: 0.5, audioOffsetFrames: 48 }), 'a split edit that reaches a voice') }
+  { const c = clip('talk', 0, 0, 3, { speed: 0.5 }); refused(await setSpeed(c, [cut([lane('video', [c])])], { audioOffsetFrames: 48 }), 'the same on a clip already slowed') }
+  // What a person slowed by hand stays theirs: a call about something else goes through.
+  { const { c, t } = onLane('talk', { speed: 0.5 }); passes(await setSpeed(c, t, { volume: 0.8 }), 'the level of a voice a person slowed') }
+}
 {
   // A talking video slows when nobody hears it: muted, faded to nothing, on a muted lane, or silenced by the same call.
   for (const more of [{ muted: true }, { volume: 0 }]) { const { c, t } = onLane('talk', more); passes(await setSpeed(c, t, { speed: 0.5 }), `a talking video, ${JSON.stringify(more)}`) }
@@ -181,12 +234,16 @@ await each({ music: 'music', 'a song with singing': 'song', 'a made effect': 'sf
   const paste = (from, to, parts) => run('paste_clip_settings', { projectId, fromClipId: from.id, toClipIds: [to.id], parts }, all)
   refused(await paste(river, voice, ['speed']), 'pasting a slowed speed on a voice')
   passes(await paste(river, bed, ['speed']), 'pasting it on music'); passes(await paste(plain, voice, ['speed']), 'pasting normal speed on a voice'); passes(await paste(river, voice, ['sound']), 'pasting the sound settings')
+  // Speed and level pasted together, or a level alone on a slowed silent clip.
+  const loudSlow = clip('river', 0, 0, 6, { speed: 0.5, volume: 1 }), hushed = clip('talk', 7, 0, 6, { volume: 0 }), hushedSlow = clip('talk', 14, 0, 6, { volume: 0, speed: 0.5 })
+  const pasteOn = (to, parts) => run('paste_clip_settings', { projectId, fromClipId: loudSlow.id, toClipIds: [to.id], parts }, [cut([lane('video', [loudSlow, hushed, hushedSlow])])])
+  refused(await pasteOn(hushed, ['speed', 'sound']), 'a slow speed and a level pasted at once'); refused(await pasteOn(hushedSlow, ['sound']), 'a level pasted on a slowed silent voice')
+  passes(await pasteOn(hushed, ['speed']), 'a slow speed pasted on a silent clip'); passes(await pasteOn(hushed, ['sound']), 'a level pasted on a voice at its own speed')
   refused(await run('edit_cut', { projectId, action: 'replace', clipId: river.id, assetId: ids.talk }, all), 'a talking take in a slowed place')
   passes(await run('edit_cut', { projectId, action: 'replace', clipId: plain.id, assetId: ids.talk }, all), 'a talking take in an ordinary place')
 }
 
 // ── 1c. A whole timeline written at once ──
-const apply = (clips, type = 'audio', more = {}) => run('apply_timeline', { projectId, settings: { frameRate: 30 }, tracks: [{ type, name: 'L', clips, ...more }] })
 await each({
   'a speed': { durationSec: 5, speed: 0.86 }, 'a clip longer than its file': { durationSec: 7.7 }, 'an in and out longer than the clip': { sourceInSec: 0, sourceOutSec: 6, durationSec: 4 },
   'the same in frames': { startFrame: 0, endFrame: 200, sourceInFrame: 0, sourceOutFrame: 100, sourceFps: 25 },
@@ -249,6 +306,26 @@ const joinsOf = (text) => (/Speech joins[^\n]*\n([\s\S]*?)(?=\n\n)/.exec(text)?.
   assert.match(speechOf((await look([lane('audio', [clip('recorded', 0, 0, 6, { speed: 0.86 })])])).text), /AUD-S2 at 0 s is a voice playing at 86% speed/, 'a voice at another speed is not named')
   assert.match(speechOf((await look([lane('audio', [clip('unheard', 0, 0, 6)])])).text), /Not checked, because nobody has transcribed them: AUD-S3/, 'a file nobody has heard is passed over in silence')
 
+  // Singing: named, over a beat, on a music lane or under the voice, its words are not dialogue.
+  const lyric = (name, more) => lane(ASSETS[name].type, [clip(name, 0, 0, 3.4), clip(name, 3.4, 4.5, 6)], more)
+  for (const [tracks, what] of [[[lyric('song')], 'a song cut in a lyric'], [[lyric('musicVideo')], 'a music video cut in a lyric'], [[lyric('sung', { name: 'Music' })], 'a song on a lane named Music'], [[lane('audio', [clip('musicVideo', 0, 0, 5, { speed: 0.5 })])], 'a music video a person slowed'], [[lane('audio', [clip('tune', 0, 0, 5)])], 'music with a beat and no words read']]) {
+    const { text } = await look(tracks)
+    assert.equal(speechOf(text), '', `${what} is warned about: ${text.slice(0, 300)}`); assert.deepEqual(joinsOf(text), [], `${what} has speech joins`)
+  }
+  for (const [name, code] of [['overBeat', 'AUD-S12'], ['clipOverBeat', 'VID-V3']]) {
+    const found = speechOf((await look([lyric(name)])).text)
+    assert.match(found, new RegExp(`Not judged: ${code}\\. Words over a steady beat[^\\n]*Ask the person which`)); assert.doesNotMatch(found, /inside the word|to fix/, 'its cuts are judged all the same')
+  }
+  assert.match(speechOf((await look([lane('audio', [clip('said', 0, 0, 3.4)])])).text), /AUD-S15 ends at 3\.4\d? s inside the word “like”/, 'a voice with music under it, as the person named it, is not checked')
+  assert.doesNotMatch(speechOf((await look([lane('audio', [clip('tts', 0, 0, 6)]), lane('audio', [clip('sung', 0, 0, 5, { volume: 0.15 })])])).text), /Two voices/, 'a song 16.5 dB under the voice is a second voice')
+  assert.match(speechOf((await look([lane('audio', [clip('sung', 0, 0, 3.4)])])).text), /inside the word “water”[\s\S]*If one of these is singing, these are not faults: ask the person/, 'a warning in a song nobody named does not say it may be one')
+  assert.doesNotMatch(speechOf((await look([lane('audio', [clip('tts', 0, 0, 3.4)])])).text), /singing/, 'a generated voice is called singing')
+  // A camera and its recorder: the same words at the same moment, however each was transcribed.
+  const mics = (more) => [lane('video', [clip('camera', 0, 0, 1.85), clip('camera', 1.85, 2.1, 4.95)]), lane('audio', [clip('recorded', more, 0, 1.85), clip('recorded', more + 1.85, 2.1, 4.95)])]
+  const pair = (await look(mics(0))).text
+  assert.equal(speechOf(pair), '', `a camera and its recorder are warned about: ${speechOf(pair)}`); assert.equal(joinsOf(pair).length, 3, `one voice on two microphones hands over to itself: ${joinsOf(pair)}`)
+  assert.match(speechOf((await look(mics(0.8))).text), /Two voices talk at once/, 'the same voice twice, out of step, is let by')
+
   // Every join, clean or not, with the words that play either side and the gap: an agent reads the flow back.
   const joins = async (tracks) => joinsOf((await look(tracks)).text)
   assert.deepEqual(await joins([lane('audio', [clip('recorded', 0, 0, 1.75), clip('recorded', 1.75, 2.0, 4.95)])]), [
@@ -272,6 +349,14 @@ const joinsOf = (text) => (/Speech joins[^\n]*\n([\s\S]*?)(?=\n\n)/.exec(text)?.
   const t = () => { const c = clip('recorded', 1, 0, 3.4); return { c, t: [cut([lane('audio', [c])])] } }
   const reviews = { visual_qa_sample: () => ({ projectId }), export_video: () => ({ projectId, outputPath: 'C:/a.mp4' }), edit_timeline_clips: (c) => ({ projectId, action: 'trim', clipId: c.id, edge: 'end', frame: 105 }) }
   for (const [id, input] of Object.entries(reviews)) { const { c, t: timelines } = t(); const r = await run(id, input(c), timelines); passes(r, id); assert.match(r.text, /inside the word “like”/, `slates_${id} does not name the word it cut`); assert.match(r.text, /Speech joins/, `slates_${id} does not give the joins`) }
+  // Named by its timeline alone, with Slates on its home screen: found all the same. If it cannot be read, it says so.
+  {
+    const film = cut([lane('audio', [clip('recorded', 1, 0, 3.4)])]), out = { timelineId: film.id, outputPath: 'C:/a.mp4' }
+    const found = await run('export_video', out, [film], { home: true })
+    passes(found, 'an export by its timeline alone'); assert.match(found.text, /inside the word “like”/, 'an export by its timeline alone is not checked'); assert.equal(found.images.length, 2); assert.equal(found.drawn[0].projectId, projectId)
+    const lost = await run('export_video', { ...out, timelineId: uuid(3) }, [film], { home: true })
+    passes(lost, 'an export nobody can check'); assert.match(lost.text, /The speech of this cut was not checked \(Slates could not tell which project/)
+  }
   // An app that cannot say stays silent, and never fails the read.
   const { ctx } = app([cut([lane('audio', [clip('recorded', 1, 0, 3.4)])])]), mute = { ...ctx, desktop: () => ({ ...ctx.desktop(), hasCapability: async (cap) => cap !== 'transcripts' }) }
   assert.doesNotMatch((await op('get_timeline').run({ projectId }, mute)).text, /Speech check/)
@@ -293,8 +378,19 @@ const joinsOf = (text) => (/Speech joins[^\n]*\n([\s\S]*?)(?=\n\n)/.exec(text)?.
   const cleanUp = async (extra) => (await run('clean_up_dialogue', { projectId, clipId: c.id, action: 'apply', ...extra }, t)).sent.at(-1).body.options
   assert.ok((await cleanUp({})).keepAirSec >= 0.12 && (await cleanUp({ options: { fillers: false } })).keepAirSec >= 0.12, 'a clean-up leaves too little air')
   assert.equal(op('clean_up_dialogue').input.safeParse({ projectId, clipId: c.id, options: { keepAirSec: 0.05 } }).success, false, 'a clean-up may leave 50 ms')
-  for (const room of [-120, -75, -45]) assert.ok(quietUnder([...Array(70).fill(-20), ...Array(10).fill(-45), ...Array(20).fill(room)]) < -45, `a level only 25 dB under the voice counts as silence with the room at ${room} dB`)
-  assert.ok(quietUnder([...Array(80).fill(-20), ...Array(20).fill(-90)]) > -70, 'the hiss of a clean voice counts as speech')
+  // The room under this voice, not a fixed level: an ordinary room is cut, a soft word in it is not, and a room too loud to tell says so.
+  for (const room of [-60, -48, -46]) {
+    const range = await kept({ room }); assert.ok(range.startSec >= 1.5719 + 0.12 && range.endSec <= 2.2029 - 0.12, `a pause in a room at ${room} dB is cut too close`)
+    assert.match((await pause([6], { room, loud: [[1.8, 2.0, room + 12]] })).error, /something can be heard/, `a soft word 12 dB over a room at ${room} dB is cut out`)
+  }
+  const loudRoom = await pause([6], { room: -38 })
+  assert.match(loudRoom.error, /Nothing was cut: the pause after “slates\.” cannot be told from a soft word: the room is only 1\d dB under the voice[\s\S]*cut it with ranges, 1\.72 s to 2\.05 s/, `a loud room is called a word nobody said: ${loudRoom.error}`); assert.equal(loudRoom.sent.length, 0)
+  assert.ok(roomUnder([...Array(80).fill(-20), ...Array(20).fill(-90)], [...Array(80).fill(true), ...Array(20).fill(false)]).quiet > -70, 'the hiss of a clean voice counts as speech')
+  // Fifty pauses of an hour: the sound around each, never the hour, and each stretch read once.
+  const h = clip('hour', 0, 0, 3500), many = await run('cut_by_transcript', { projectId, clipId: h.id, pauses: Array.from({ length: 50 }, (_, i) => i * 13) }, [cut([lane('audio', [h])])])
+  passes(many, 'fifty pauses'); assert.equal(many.sent.at(-1).body.ranges.length, 50)
+  assert.ok(many.heardSpans.length <= 50 && many.heardSpans.every(([a, b]) => b - a <= 24), `the file is read whole: ${JSON.stringify(many.heardSpans.slice(0, 3))}`)
+  assert.equal((await run('cut_by_transcript', { projectId, clipId: h.id, pauses: [0, 1] }, [cut([lane('audio', [h])])])).heardSpans.length, 1, 'two pauses side by side are read apart')
   assert.match(op('get_audio_analysis').description, /never cut speech by them/)
 }
 
@@ -303,20 +399,21 @@ const joinsOf = (text) => (/Speech joins[^\n]*\n([\s\S]*?)(?=\n\n)/.exec(text)?.
   // Ten clean pieces, then one that ends inside "like", then a file nobody has transcribed.
   const pieces = Array.from({ length: 10 }, (_, i) => clip('recorded', i * 2, 0, 1.85)), bad = clip('recorded', 20, 0, 3.4), unread = clip('unheard', 24, 0, 6)
   const film = [cut([lane('audio', [...pieces, bad, unread])])]
-  for (const [id, input] of [['visual_qa_sample', { projectId }], ['export_video', { projectId, outputPath: 'C:/a.mp4' }]]) {
+  for (const [id, input] of [['visual_qa_sample', { projectId }], ['export_video', { projectId, outputPath: 'C:/a.mp4' }], ['get_export_batch', { projectId, exportId: uuid(7) }]]) {
     const r = await run(id, input, film)
-    passes(r, id)
+    assert.equal(r.error, undefined, `slates_${id}: ${r.error}`)
     assert.equal(r.images.length, 4, `slates_${id} hands on ${r.images.length} pictures`)
     const [first] = r.drawn[0].joins
     assert.deepEqual([first.clipIds[0], first.label], [bad.id, 'Join 12'], `slates_${id} does not draw the cut word first`)
-    assert.match(r.text, /in order: Join 12, Join \d+, Join \d+, Join \d+\. In each, FINISHED[\s\S]*10 more: slates_get_timeline with joinPictures: 5\./, `slates_${id} does not say what the pictures are and where the rest is: ${r.text}`)
+    assert.match(r.text, /in order: Join 12, Join \d+, Join \d+, Join \d+\. In each, FINISHED[\s\S]*9 more: slates_get_timeline with joinPictures: 5\./, `slates_${id} does not say what the pictures are and where the rest is: ${r.text}`)
     assert.match(r.text, /^12\. 23\.4\d? s: ends/m, 'a picture and its line in the report have different numbers')
   }
+  assert.deepEqual((await run('visual_qa_sample', { projectId }, film)).drawn[0].joins[0].clipIds, [bad.id, unread.id], 'a cut between a voice and a file nobody has transcribed is drawn twice, half at a time')
   const seen = async (joinPictures, options) => run('get_timeline', { projectId, ...(joinPictures ? { joinPictures } : {}) }, film, options)
   assert.equal((await seen()).drawn.length, 0, 'a plain read draws')
   const rest = await seen(5), end = await seen(13)
-  assert.deepEqual([rest.images.length, end.images.length], [8, 2]); assert.match(rest.text, /2 more: slates_get_timeline with joinPictures: 13\./); assert.doesNotMatch(end.text, /more: slates_get_timeline/)
-  assert.deepEqual(end.drawn[0].joins.map((j) => [j.label, j.before, j.clipIds]), [['Cut 1 with no words', '', [bad.id, unread.id]], ['Cut 2 with no words', '', [unread.id, null]]], 'a file nobody has transcribed is not drawn, last and without words')
+  assert.deepEqual([rest.images.length, end.images.length], [8, 1]); assert.match(rest.text, /1 more: slates_get_timeline with joinPictures: 13\./); assert.doesNotMatch(end.text, /more: slates_get_timeline/)
+  assert.deepEqual(end.drawn[0].joins.map((j) => [j.label, j.before, j.clipIds]), [['Cut 1 with no words', '', [unread.id, null]]], 'a file nobody has transcribed is not drawn, last and without words')
   assert.equal((await seen(99)).images.length, 0)
   // Two voices at once and a clipped ending count as doubtful.
   const talking = clip('talk', 0, 0, 8), over = clip('recorded', 3, 0, 1.58), later = [clip('recorded', 9, 0, 1.85), clip('recorded', 10.85, 0, 1.85)]

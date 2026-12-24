@@ -153,6 +153,45 @@ const sheetInput = { characterId: uuid(2), projectId, baseAssetId: uuid(3), conf
   assert.match(prompts.buildCharacterIdentityPrompt(), /slight natural smile with the teeth just visible/, 'the default is no longer the smile the expression replaces')
 }
 
+// ── 3b. The answer never comes: Slates closed after the yes ──
+{
+  const { createServer } = await import('node:http')
+  const { SlatesDesktopClient } = await import(new URL('../packages/shared/dist/clients/desktop.js', import.meta.url))
+  const tools = { generate_character_identity: sheetInput, generate_environment_plate: { environmentId: uuid(2), projectId, baseAssetId: uuid(3), confirm: true, approvedCredits: 8 } }
+  for (const [id, input] of Object.entries(tools)) {
+    const got = []
+    let answer = null
+    // It takes the paid request, and the line drops, ended by a closed app or reset by a crashed one.
+    const server = createServer((req, res) => { let body = ''; req.on('data', (d) => { body += d }).on('end', () => { got.push(JSON.parse(body)); if (answer) res.end(JSON.stringify(answer)); else if (id === 'generate_environment_plate') req.socket.resetAndDestroy(); else req.socket.destroy() }) })
+    await new Promise((up) => server.listen(0, '127.0.0.1', up))
+    const { port } = server.address(), real = new SlatesDesktopClient({ token: 'x', port })
+    const ask = async (more = {}, safe = true) => {
+      const { ctx } = app(), fake = ctx.desktop()
+      const desktop = { ...fake, hasCapability: async (cap) => (cap === 'sheet-requests' ? safe : fake.hasCapability(cap)), post: (path, body) => real.post(path, body) }
+      return op(id).run(op(id).input.parse({ ...input, ...more }), { ...ctx, desktop: () => desktop }).then((r) => ({ text: r.text }), (e) => ({ error: e.message }))
+    }
+    const lost = await ask()
+    assert.equal(got.length, 1, `slates_${id}: ${lost.error}`)
+    assert.match(lost.error, /^Slates closed before it answered[\s\S]*may already be bought[\s\S]*look first/, `slates_${id} does not say to look first: ${lost.error}`)
+    assert.doesNotMatch(lost.error, /same input|signed in|open the Slates app and retry/i, `slates_${id} says to buy it again: ${lost.error}`)
+    const named = /requestId=([0-9a-f-]{36})/.exec(lost.error)?.[1]
+    assert.equal(named, got[0].requestId, `slates_${id} names another requestId than the one it sent`)
+    answer = { success: false, status: 'processing', generationId: named }
+    const again = await ask({ requestId: named })
+    assert.equal(got[1].requestId, named, 'the retry is another purchase'); assert.match(again.text, /bought and still being made[\s\S]*do not start another/)
+    // 1.6.26 keeps no request ids: it is told to look and to ask, and never offered a way that would pay twice.
+    answer = null
+    const older = await ask({}, false)
+    assert.match(older.error, /look first[\s\S]*ask the person before you make another/); assert.doesNotMatch(older.error, /requestId=/); assert.equal(got[2].requestId, undefined)
+    const blind = await ask({ requestId: named }, false)
+    assert.match(blind.error, /Nothing was made or charged/); assert.equal(got.length, 3, 'an app that cannot look a requestId up is sent a second purchase')
+    // Never reached at all: nothing was bought, so asking again is safe.
+    await new Promise((down) => { server.close(down); server.closeAllConnections() })
+    const closed = await ask()
+    assert.match(closed.error, /not reachable/); assert.doesNotMatch(closed.error, /already be bought/)
+  }
+}
+
 // ── 4. The counts ──
 {
   const variety = (sizes, cameras, cuts = 34) => ({ cuts, generations: cuts, runtimeSeconds: 100, cutsWithoutDuration: 0, shotSizes: sizes, cameraMoves: cameras, runs: [], overLongLines: [], words: 0, wordBudget: null })

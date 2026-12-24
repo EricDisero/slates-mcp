@@ -175,6 +175,12 @@ export class MissingDesktopServerError extends Error {
 /** The desktop's local server was configured and did not answer: the app is closed, or its port moved. */
 export class DesktopUnreachableError extends Error {
   code = 'DESKTOP_UNREACHABLE'
+  /** It took the call and the line dropped before its answer, so what was asked may have been done. */
+  readonly cutOff: boolean
+  constructor(message: string, cutOff = false) {
+    super(message)
+    this.cutOff = cutOff
+  }
 }
 
 /**

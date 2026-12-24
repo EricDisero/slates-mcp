@@ -22,12 +22,12 @@ import { z } from 'zod/v3'
 import { SlatesCloudClient, SlatesCloudHttpError, type SlatesUserInfo, type CreditsBalance, type ModelRegistryResponse } from '../clients/cloud.js'
 import { NoSlatesAccountError, SlatesAccount } from '../clients/account.js'
 import { withApprovedAccount } from './approved-account.js'
-import { keepingTheSheet, SHEET_ADVISORY_PARAM, SHEET_EXPRESSION_PARAM, sheetAdvisory, sheetAdvisoryAnswer, sheetNotes, uncountedShots, type SheetAdvisory } from './film-craft.js'
+import { buySheet, SHEET_REQUEST_ID_PARAM, sheetUnderway, keepingTheSheet, SHEET_ADVISORY_PARAM, SHEET_EXPRESSION_PARAM, sheetAdvisory, sheetAdvisoryAnswer, sheetNotes, uncountedShots, type SheetAdvisory } from './film-craft.js'
 import { creditCost, listCredits, priceOf } from './price.js'
 import { JOINS_ASKED_FOR, JOINS_SENT_ALONG, joinPictures } from './join-pictures.js'
-import { CUT_AIR_SEC, describeSpeech, middleOfPause, rangesInsideWords, speechAround, speechOf } from './speech-cuts.js'
+import { CUT_AIR_SEC, describeSpeech, Pauses, rangesInsideWords, speechAround, speechOf } from './speech-cuts.js'
 import { placesOf, type Word } from './speech.js'
-import { refuseAppliedVoiceSpeed, refuseClipSpeed, refusePastedSpeed, refuseVoiceInSlowedPlace, refuseVoiceSpeed, refuseWakingSlowedVoice } from './voice-speed.js'
+import { refuseAppliedVoiceSpeed, refuseHeardSpeed, refusePastedSpeed, refuseVoiceInSlowedPlace, refuseVoiceSpeed, refuseWakingLane } from './voice-speed.js'
 import { DesktopTimeoutError, SlatesDesktopClient } from '../clients/desktop.js'
 import { DesktopUnreachableError } from '../auth.js'
 import { BlenderBridgeClient, BLENDER_SETUP_HINT, RENDER_TIMEOUT_MS } from '../clients/blender.js'
@@ -1909,8 +1909,7 @@ export const cutByTranscript: Operation<{
     let body: typeof input = input
     if (pauses && file) {
       const middles: Array<{ startSec: number; endSec: number }> = []
-      for (const after of pauses) {
-        const middle = await middleOfPause(ctx.desktop(), file.assetId, file.words, after)
+      for (const middle of await new Pauses(ctx.desktop(), input.projectId, file.assetId, file.words).middles(pauses)) {
         if (typeof middle === 'string') leftAlone.push(middle)
         else middles.push(middle)
       }
@@ -4339,6 +4338,7 @@ export const generateCharacterIdentity: Operation<{
   model?: 'nano-banana-3' | 'gpt-image-2-6-flare' | 'gpt-image-2-6-sunburst' | 'seedream-5-5'
   confirm?: boolean
   approvedCredits?: number
+  requestId?: string
 }> = {
   id: 'slates_generate_character_identity',
   billable: true,
@@ -4357,6 +4357,7 @@ export const generateCharacterIdentity: Operation<{
       .describe(`Image model for the sheet. Omit for the sheet tool's seat (${toolModelFor('character-sheet')}), which is what the app's own button uses. A real person's sheet goes on nano-banana-3; otherwise pass another only to compare seats side by side.`),
     confirm: z.boolean().optional().describe(CONFIRM_PARAM),
     approvedCredits: approvedCreditsField,
+    requestId: z.string().uuid().optional().describe(SHEET_REQUEST_ID_PARAM),
   }),
   run: keepingTheSheet(async (input, ctx) => {
     // 🚨 THE ROSTER GATE, WHICH THIS OP NEVER HAD. Its `model` enum offers
@@ -4377,13 +4378,15 @@ export const generateCharacterIdentity: Operation<{
     const quote = await sheetConfirmGate(ctx, input, seat, () => characterSheetInputCount(ctx, input))
     if (quote) return quote
     approvedSpend(ctx)
-    const made = await ctx.desktop().post('/agent/characters/generate-identity', {
+    const made = await buySheet(ctx.desktop(), 'slates_generate_character_identity', '/agent/characters/generate-identity', {
       characterId: input.characterId,
       projectId: input.projectId,
       baseAssetIds: [input.baseAssetId],
       userNotes: sheetNotes(input),
       model: sentModel,
-    })
+    }, input.requestId)
+    const underway = sheetUnderway(made)
+    if (underway) return ok(made, underway)
     const substitution = desktopSeat.note || seat.note
     return ok(made, `${substitution ? `${substitution} ` : ''}${JSON.stringify(made)}${LOOK_BEFORE_REPORT}`)
   }),
@@ -4396,6 +4399,7 @@ export const generateEnvironmentPlate: Operation<{
   userNotes?: string
   confirm?: boolean
   approvedCredits?: number
+  requestId?: string
 }> = {
   id: 'slates_generate_environment_plate',
   billable: true,
@@ -4413,6 +4417,7 @@ export const generateEnvironmentPlate: Operation<{
     userNotes: z.string().optional(),
     confirm: z.boolean().optional().describe(CONFIRM_PARAM),
     approvedCredits: approvedCreditsField,
+    requestId: z.string().uuid().optional().describe(SHEET_REQUEST_ID_PARAM),
   }),
   async run(input, ctx) {
     requireGuideRead(ctx, toolModelFor('environment-plate'))
@@ -4423,12 +4428,14 @@ export const generateEnvironmentPlate: Operation<{
     const quote = await sheetConfirmGate(ctx, input, seat, async () => (input.baseAssetId ? 1 : 0))
     if (quote) return quote
     approvedSpend(ctx)
-    const made = await ctx.desktop().post('/agent/environments/generate-plate', {
+    const made = await buySheet(ctx.desktop(), 'slates_generate_environment_plate', '/agent/environments/generate-plate', {
       environmentId: input.environmentId,
       projectId: input.projectId,
       baseAssetIds: input.baseAssetId ? [input.baseAssetId] : [],
       userNotes: input.userNotes,
-    })
+    }, input.requestId)
+    const underway = sheetUnderway(made)
+    if (underway) return ok(made, underway)
     return ok(made, `${seat.note ? `${seat.note} ` : ''}${JSON.stringify(made)}${LOOK_BEFORE_REPORT}`)
   },
 }
@@ -8889,7 +8896,7 @@ interface ExportRun {
 /** A finished export in words, with the stills its check took and pictures of the sound at its speech joins. */
 async function exportedAnswer(desktop: SlatesDesktopClient, where: { projectId?: string; timelineId?: string }, r: VideoExportAnswer, askedPath: string, verify: boolean): Promise<OperationResult> {
   const check = await speechOf(desktop, where), speech = describeSpeech(check)
-  const joins = await joinPictures(desktop, where, check, 1, JOINS_SENT_ALONG)
+  const joins = await joinPictures(desktop, check, 1, JOINS_SENT_ALONG)
   const mb = r.fileSizeBytes != null ? (r.fileSizeBytes / (1024 * 1024)).toFixed(1) : '?'
   const frames = (r.verification?.frames ?? [])
     .filter((f): f is { sec: number; data: string; mimeType: string } => typeof f.data === 'string' && typeof f.mimeType === 'string')
@@ -9378,8 +9385,7 @@ export const pasteClipSettings: Operation<{ projectId?: string; fromClipId: stri
   async run(input, ctx) {
     const desktop = ctx.desktop()
     await desktop.requireCapability('clip-copy', CLIP_COPY)
-    if (input.parts.includes('speed')) await refusePastedSpeed(desktop, input)
-    if (input.parts.includes('sound')) await refuseWakingSlowedVoice(desktop, { projectId: input.projectId, clipIds: input.toClipIds })
+    if (input.parts.includes('speed') || input.parts.includes('sound')) await refusePastedSpeed(desktop, input)
     return ok(await desktop.post('/agent/timeline/paste-settings', input))
   },
 }
@@ -9890,7 +9896,7 @@ export const visualQaSample: Operation<{ projectId?: string; timelineId?: string
     const { stills: _inline, ...data } = r
     const when = new Map((r.samples ?? []).map((s) => [s.id, s.sec]))
     const check = await speechOf(ctx.desktop(), input), speech = describeSpeech(check)
-    const joins = await joinPictures(ctx.desktop(), input, check, 1, JOINS_SENT_ALONG)
+    const joins = await joinPictures(ctx.desktop(), check, 1, JOINS_SENT_ALONG)
     return {
       text: `${speech ? `${speech}\n\n` : ''}${JSON.stringify(data)}\n\nStills, in order: ${stills.map((s) => `${s.sampleId} (${when.get(s.sampleId) ?? '?'}s)`).join(', ') || 'none could be read'}.${joins.text && ` ${joins.text}`}`,
       images: [...stills.map((s) => ({ data: s.data, mimeType: s.mimeType })), ...joins.images],
@@ -10232,7 +10238,7 @@ export const getTimeline: Operation<{ projectId: string; timelineId?: string; ob
     const view: Record<string, unknown> = withoutNulls(Object.fromEntries(Object.entries(r).filter(([key]) => input.lists || !TIMELINE_LISTS.includes(key))))
     if (!input.lists) view.listsLeftOut = `${TIMELINE_LISTS.join(', ')}: pass lists: true to read them.`
     const check = await speechOf(desktop, input), speech = describeSpeech(check)
-    const joins = input.joinPictures ? await joinPictures(desktop, input, check, input.joinPictures, JOINS_ASKED_FOR) : null
+    const joins = input.joinPictures ? await joinPictures(desktop, check, input.joinPictures, JOINS_ASKED_FOR) : null
     const read = ok(
       view,
       (notices.length ? `Notices:\n${notices.map((n) => `- ${n}`).join('\n')}\n\n` : '') +
@@ -10955,10 +10961,7 @@ export const updateClip: Operation<{
       if (input.speed !== undefined || input.speedRamp !== undefined) throw new Error("Set a clip's speed and its edges in seconds or samples in two calls.")
       await requireSoundPrecision(desktop)
     }
-    await refuseClipSpeed(desktop, { projectId: input.projectId, clipIds: [input.clipId], speed: input.speed, speedRamp: input.speedRamp, silenced: input.volume === 0 })
-    if (input.volume !== 0 && input.volume !== undefined && input.speed === undefined && input.speedRamp === undefined) {
-      await refuseWakingSlowedVoice(desktop, { projectId: input.projectId, clipIds: [input.clipId] })
-    }
+    await refuseHeardSpeed(desktop, { projectId: input.projectId, clipIds: [input.clipId], change: { speed: input.speed, speedRamp: input.speedRamp, volume: input.volume, audioOffsetFrames: input.audioOffsetFrames } })
     return ok(await desktop.post('/agent/timeline/update-clip', input))
   },
 }
@@ -11754,7 +11757,7 @@ export const updateTimelineTrack: Operation<{
     if (input.sends !== undefined) await desktop.requireCapability('shared-effects', SHARED_EFFECTS)
     if (input.above !== undefined && input.below !== undefined) throw new Error('Send above or below, not both.')
     if (input.above !== undefined || input.below !== undefined) await desktop.requireCapability('clip-panels', 'placing a lane among the others')
-    if (input.muted === false || input.volume) await refuseWakingSlowedVoice(desktop, { projectId: input.projectId, trackId: input.trackId })
+    if (input.muted === false || input.volume) await refuseWakingLane(desktop, { projectId: input.projectId, trackId: input.trackId })
     return ok(await desktop.post('/agent/timeline/update-track', input))
   },
 }
@@ -12354,7 +12357,7 @@ export const muteClips: Operation<{ projectId?: string; clipIds: string[]; muted
   }).strict(),
   async run(input, ctx) {
     await ctx.desktop().requireCapability('editor-superpowers', SUPERPOWERS)
-    if (!input.muted) await refuseWakingSlowedVoice(ctx.desktop(), input)
+    if (!input.muted) await refuseHeardSpeed(ctx.desktop(), { projectId: input.projectId, clipIds: input.clipIds, change: { muted: false } })
     return ok(await ctx.desktop().post('/agent/timeline/mute-clips', input))
   },
 }

@@ -1,4 +1,4 @@
-import { endSec, isRetimed, nameOf, placesOf, rateOf, soundIsOff, spanSec, Speech, spokenWords, startSec, type CutTimeline, type Desktop, type TimelineClip, type TimelineTrack, type Word } from './speech.js'
+import { endSec, isEffect, isRetimed, isVoiceModel, nameOf, placesOf, rateOf, saidToBe, soundIsOff, spanSec, Speech, spokenWords, startSec, type CutTimeline, type Desktop, type TimelineClip, type TimelineTrack, type Word } from './speech.js'
 
 // The speech check of a cut: every clip edge inside a spoken word or an unfinished sentence, and every place two
 // voices talk at once, by the stored word times. A warning beside the answer, never a refusal: a person may want it
@@ -6,8 +6,12 @@ import { endSec, isRetimed, nameOf, placesOf, rateOf, soundIsOff, spanSec, Speec
 
 /** Air a cut leaves beside a word: a quiet ending outlasts where its word seems to stop. */
 export const CUT_AIR_SEC = 0.15
-/** A clip this far down is a bed under the voice, not a second voice. */
+/** A clip this far down is a bed, not a voice anyone follows. */
 const BED_GAIN = 0.1
+/** And so is one this far under the voice it plays with: 14 dB. Music sits 16 to 20 dB under (slates-cuts). */
+const UNDER_GAIN = 0.2
+/** A lane named for its music holds music. */
+const MUSIC_LANE = /\b(?:music|songs?|score|soundtrack)\b/i
 
 export interface SpeechFinding {
   kind: 'inside-word' | 'ending-clipped' | 'unfinished-sentence' | 'two-voices' | 'changed-speed'
@@ -36,6 +40,14 @@ export interface SpeechCheck {
   notTranscribed: string[]
   /** The cuts of the clips nobody has transcribed: places to look at, with no words to read. */
   unread: SpeechJoin[]
+  /** Words over a steady beat: a song, or a voice with music under it. Only the person knows, so their cuts are not judged. */
+  songOrVoice: string[]
+  /** Findings in recordings that could be singing, for all Slates knows. */
+  maybeSinging?: boolean
+  /** The timeline that was read. */
+  where?: { projectId: string; timelineId: string }
+  /** Why the speech could not be checked. */
+  failed?: string
 }
 
 interface Voice { clip: TimelineClip; name: string; start: number; end: number; from: number; to: number; words: Word[]; rough: boolean; gain: number; laneId: string }
@@ -43,6 +55,17 @@ interface Voice { clip: TimelineClip; name: string; start: number; end: number; 
 const sec = (n: number): string => `${Math.round(n * 100) / 100} s`
 const quote = (words: readonly Word[]): string => `“${words.map((w) => w.text).join(' ')}”`
 const endsSentence = (w: Word): boolean => /[.!?…]["”’')\]]*$/.test(w.text)
+
+const bare = (w: Word): string => w.text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
+/** One person heard by two microphones: most of what both say at that moment is the same words at the same time (a camera and its recorder). */
+function sameSpeech(a: { v: Voice; words: Word[] }, b: { v: Voice; words: Word[] }): boolean {
+  const placed = (p: { v: Voice; words: Word[] }): Array<{ word: string; at: number }> => p.words.map((w) => ({ word: bare(w), at: p.v.start + (w.start + w.end) / 2 - p.v.from }))
+  const one = placed(a), two = placed(b)
+  const from = Math.max(one[0].at, two[0].at) - 0.3, to = Math.min(one.at(-1)!.at, two.at(-1)!.at) + 0.3
+  const inside = (list: typeof one): typeof one => list.filter((w) => w.at >= from && w.at <= to)
+  const [few, many] = [inside(one), inside(two)].sort((x, y) => x.length - y.length)
+  return few.length > 0 && few.filter((w) => many.some((m) => m.word === w.word && Math.abs(m.at - w.at) < 0.3)).length >= few.length * 0.6
+}
 
 /** The findings for voices already read. Pure, so a check can hand it real word times. */
 export function speechFindings(voices: readonly Voice[]): SpeechFinding[] {
@@ -109,8 +132,8 @@ export function speechFindings(voices: readonly Voice[]): SpeechFinding[] {
     for (const b of phrases.slice(i + 1)) {
       if (b.start >= a.end) break
       const start = b.start, end = Math.min(a.end, b.end)
-      // One take on two lanes in step is one voice (a camera and its recorder).
-      if (a.v === b.v || end - start < 0.15 || (a.v.clip.assetId === b.v.clip.assetId && near(a.v.start - a.v.from, b.v.start - b.v.from, 0.1))) continue
+      const [soft, loud] = [a.v.gain, b.v.gain].sort((x, y) => x - y)
+      if (a.v === b.v || end - start < 0.15 || soft <= loud * UNDER_GAIN || sameSpeech(a, b)) continue
       const said = (p: typeof a): Word[] => p.words.filter((w) => at(p.v, w.end) > start && at(p.v, w.start) < end).slice(0, 8)
       const key = [a.v.clip.id, b.v.clip.id].sort().join(' ')
       const known = pairs.get(key)
@@ -130,7 +153,9 @@ export function speechFindings(voices: readonly Voice[]): SpeechFinding[] {
  */
 export function speechJoins(voices: readonly Voice[]): SpeechJoin[] {
   type Phrase = { v: Voice; words: Word[]; from: number; to: number; start: number; end: number }
-  const phrases = voices.filter((v) => v.gain > BED_GAIN).flatMap((v) => {
+  // Back to the file's own seconds, as the words are stored.
+  const raw = (p: Phrase): Word[] => p.words.slice(p.from, p.to).map((w) => ({ ...w, start: w.start - p.v.start + p.v.from, end: w.end - p.v.start + p.v.from }))
+  const all = voices.filter((v) => v.gain > BED_GAIN).flatMap((v) => {
     const words = v.words.filter((w) => Math.min(w.end, v.to) - Math.max(w.start, v.from) > 0.02).map((w) => ({
       text: `${w.start < v.from - 0.04 ? '…' : ''}${w.text}${w.end > v.to + 0.04 ? '…' : ''}`,
       start: v.start + Math.max(w.start, v.from) - v.from, end: v.start + Math.min(w.end, v.to) - v.from,
@@ -142,6 +167,14 @@ export function speechJoins(voices: readonly Voice[]): SpeechJoin[] {
     })
     return out
   }).sort((a, b) => a.start - b.start)
+  // The second microphone on one voice is not a second speaker taking over.
+  const heard: Phrase[] = []
+  for (const p of all) {
+    const twin = heard.findIndex((q) => q.v !== p.v && q.start < p.end && p.start < q.end && sameSpeech({ v: q.v, words: raw(q) }, { v: p.v, words: raw(p) }))
+    if (twin < 0) heard.push(p)
+    else if (p.end - p.start > heard[twin].end - heard[twin].start) heard[twin] = p
+  }
+  const loudest = Math.max(0, ...heard.map((p) => p.v.gain)), phrases = heard.filter((p) => p.v.gain > loudest * UNDER_GAIN).sort((a, b) => a.start - b.start)
   const said = (words: readonly Word[]): string => words.map((w) => w.text).join(' ')
   const before = (p: Phrase): string => said(p.words.slice(Math.max(0, p.to - 6), p.to)), after = (p: Phrase): string => said(p.words.slice(p.from, p.from + 6))
   const first = phrases[0], last = phrases.at(-1)
@@ -165,20 +198,22 @@ export async function checkSpeech(desktop: Desktop, timeline: CutTimeline, only?
   const fps = timeline.frameRate
   const heard = timeline.tracks.flatMap((track) => (track.type === 'overlay' ? [] : track.clips.map((clip) => ({ clip, track }))))
     .filter(({ clip, track }) => !clip.kind && !!clip.assetId && clip.endFrame > clip.startFrame && clip.sourceOutFrame > clip.sourceInFrame && clip.sourceFps > 0 && !soundIsOff(clip, track))
-  const voices: Voice[] = [], unheard = new Set<string>(), unreadClips = new Set<TimelineClip>(), changed: SpeechFinding[] = []
+  const voices: Voice[] = [], unheard = new Set<string>(), unreadClips = new Set<TimelineClip>(), changed: SpeechFinding[] = [], songOrVoice = new Set<string>()
+  const recordings = new Set<string>()
   const one = async ({ clip, track }: { clip: TimelineClip; track: TimelineTrack }): Promise<void> => {
     const [asset, stored] = await Promise.all([speech.asset(clip.assetId!), speech.words(clip.assetId!)])
     const name = nameOf(asset, clip.assetId)
-    if (!stored) { if (!/(?:^|-)sfx(?:-|$)/i.test(asset?.model ?? '') && !asset?.settings?.stockSfxId) { unheard.add(name); unreadClips.add(clip) } return }
+    // Music is not dialogue: its words are sung, and every cut on the beat lands in one.
+    if (isEffect(asset) || saidToBe(asset) === 'song' || (!saidToBe(asset) && MUSIC_LANE.test(track.name ?? ''))) return
+    if (!stored) { if (!(await speech.hasBeat(clip.assetId!, timeline.projectId))) { unheard.add(name); unreadClips.add(clip) } return }
     const { from, to } = spanSec(clip)
     if (!spokenWords(stored.words).some((w) => w.end > from && w.start < to)) return
+    if ((await speech.wordsAre(clip.assetId!, timeline.projectId)) === 'unsure') { songOrVoice.add(name); return }
+    if (!saidToBe(asset) && !isVoiceModel(asset?.model)) recordings.add(clip.id)
     const start = startSec(clip, fps), end = endSec(clip, fps)
     if (isRetimed(clip, fps)) {
       const rate = rateOf(clip, fps)
-      // A song is let change speed; anything else with words is not.
-      if (!(asset?.type === 'audio' && (await speech.isSong(clip.assetId!, timeline.projectId)))) {
-        changed.push({ kind: 'changed-speed', clipIds: [clip.id], atSec: start, words: '', text: `${name} at ${sec(start)} is a voice playing ${rate === 'ramp' ? 'on a speed ramp' : `at ${Math.round(rate * 100)}% speed`}. Set it back to 1 (slates_update_clip speed: 1) unless the person set it by hand.` })
-      }
+      changed.push({ kind: 'changed-speed', clipIds: [clip.id], atSec: start, words: '', text: `${name} at ${sec(start)} is a voice playing ${rate === 'ramp' ? 'on a speed ramp' : `at ${Math.round(rate * 100)}% speed`}. Set it back to 1 (slates_update_clip speed: 1) unless the person set it by hand.` })
       return
     }
     if (clip.reversed) return
@@ -188,15 +223,9 @@ export async function checkSpeech(desktop: Desktop, timeline: CutTimeline, only?
     voices.push({ clip, name, start: start + lead, end: end + tail, from: from + lead, to: to + tail, words: stored.words, rough: stored.rough, gain: (clip.volume ?? 1) * (track.volume ?? 1), laneId: track.id })
   }
   for (let i = 0; i < heard.length; i += 8) await Promise.all(heard.slice(i, i + 8).map(one))
-  // A song's words are not dialogue, and every cut on the beat lands in one.
-  const songs = new Set<string>()
-  await Promise.all([...new Set(voices.map((v) => v.clip.assetId!))].map(async (id) => {
-    if ((await speech.asset(id))?.type === 'audio' && (await speech.isSong(id, timeline.projectId))) songs.add(id)
-  }))
-  const talking = voices.filter((v) => !songs.has(v.clip.assetId!))
-  const findings = [...changed, ...speechFindings(talking)]
+  const findings = [...changed, ...speechFindings(voices)]
     .filter((f) => !only || f.clipIds.some((id) => only.has(id))).sort((a, b) => a.atSec - b.atSec)
-  const joins = speechJoins(talking).filter((j) => !only || j.clipIds.some((id) => id !== null && only.has(id)))
+  const joins = speechJoins(voices).filter((j) => !only || j.clipIds.some((id) => id !== null && only.has(id)))
   // Every edge of a clip nobody has transcribed, beside whatever sounds next to it on its lane.
   const unread = only ? [] : timeline.tracks.flatMap((track) => {
     const lane = heard.filter((h) => h.track === track).map((h) => h.clip).sort((a, b) => a.startFrame - b.startFrame)
@@ -208,7 +237,11 @@ export async function checkSpeech(desktop: Desktop, timeline: CutTimeline, only?
       return [{ atSec: next ?? out ?? 0, clipIds: [a?.id ?? null, b?.id ?? null], before: '', after: '', gapMs: null, edges: [out, next] }]
     })
   }).sort((a, b) => a.atSec - b.atSec)
-  return { findings, joins, notTranscribed: only ? [] : [...unheard], unread }
+  return {
+    findings, joins, notTranscribed: only ? [] : [...unheard], unread, songOrVoice: only ? [] : [...songOrVoice],
+    maybeSinging: findings.some((f) => f.clipIds.some((id) => recordings.has(id))),
+    ...(timeline.projectId ? { where: { projectId: timeline.projectId, timelineId: timeline.id } } : {}),
+  }
 }
 
 const MOST_LINES = 12, MOST_JOINS = 40
@@ -221,10 +254,14 @@ const joinLine = (j: SpeechJoin, i: number): string => {
 /** The check in words, or '' when nobody speaks. */
 export function describeSpeech(check: SpeechCheck | null): string {
   if (!check) return ''
-  const { findings, joins, notTranscribed } = check, parts: string[] = []
+  if (check.failed) return `The speech of this cut was not checked (${check.failed}). Nobody has looked for words cut in half or two voices at once.`
+  const { findings, joins, notTranscribed, songOrVoice } = check, parts: string[] = []
   const lines = findings.slice(0, MOST_LINES).map((f) => `- ${f.text}`)
   if (findings.length > MOST_LINES) lines.push(`- and ${findings.length - MOST_LINES} more.`)
-  if (notTranscribed.length) lines.push(`- Not checked, because nobody has transcribed them: ${notTranscribed.slice(0, 12).join(', ')}${notTranscribed.length > 12 ? ` and ${notTranscribed.length - 12} more` : ''}. slates_transcribe_asset is free.`)
+  const some = (names: readonly string[]): string => `${names.slice(0, 12).join(', ')}${names.length > 12 ? ` and ${names.length - 12} more` : ''}`
+  if (check.maybeSinging) lines.push('- If one of these is singing, these are not faults: ask the person, and if they say it is a song, name its file “Song: …” (slates_update_asset).')
+  if (songOrVoice.length) lines.push(`- Not judged: ${some(songOrVoice)}. Words over a steady beat are a song, or a voice with music under it. Ask the person which, and start the file's name with “Song:” or “Voice:” (slates_update_asset).`)
+  if (notTranscribed.length) lines.push(`- Not checked, because nobody has transcribed them: ${some(notTranscribed)}. Where somebody talks, slates_transcribe_asset is free. Music needs none.`)
   if (lines.length) parts.push(`Speech check${findings.length ? ` (${findings.length} to fix or to tell the person about; nothing is held back)` : ''}:\n${lines.join('\n')}`)
   if (joins.length) {
     parts.push(`Speech joins, the words either side and the gap. Read each as a listener would: does the thought carry on? These are word times, not the sound itself.\n${joins.slice(0, MOST_JOINS).map(joinLine).join('\n')}` +
@@ -233,20 +270,27 @@ export function describeSpeech(check: SpeechCheck | null): string {
   return parts.join('\n')
 }
 
-/** The check for a cut named by its ids; null when the desktop cannot say. It never fails the call it rides on. */
+/** The project a timeline is in, when the call names only the timeline: the open project's first, then every other's. */
+async function projectWith(desktop: Desktop, timelineId: string | undefined): Promise<string> {
+  const open = (await desktop.get<{ timelines?: CutTimeline[] }>('/agent/timelines', {}).catch(() => ({ timelines: [] as CutTimeline[] }))).timelines ?? []
+  if (open[0]?.projectId && (!timelineId || open.some((t) => t.id === timelineId))) return open[0].projectId
+  const { projects = [] } = timelineId ? await desktop.get<{ projects?: Array<{ id: string }> }>('/agent/projects') : {}
+  for (const { id } of projects) {
+    const { timelines = [] } = await desktop.get<{ timelines?: CutTimeline[] }>('/agent/timelines', { projectId: id }).catch(() => ({ timelines: [] }))
+    if (timelines.some((t) => t.id === timelineId)) return id
+  }
+  throw new Error('Slates could not tell which project this timeline is in: pass projectId')
+}
+
+/** The check for a cut named by its ids; null when this desktop has no transcripts. It never fails the call it rides on. */
 export async function speechOf(desktop: Desktop, where: { projectId?: string; timelineId?: string }, only?: readonly string[]): Promise<SpeechCheck | null> {
   try {
     if (!(await desktop.hasCapability('transcripts'))) return null
-    let { projectId } = where
-    if (!projectId) {
-      const { timelines = [] } = await desktop.get<{ timelines?: CutTimeline[] }>('/agent/timelines', {})
-      projectId = timelines[0]?.projectId
-      if (!projectId) return null
-    }
+    const projectId = where.projectId ?? (await projectWith(desktop, where.timelineId))
     const { timeline } = await desktop.get<{ timeline?: CutTimeline }>('/agent/timeline', { projectId, timelineId: where.timelineId })
     return timeline?.tracks ? await checkSpeech(desktop, { projectId, ...timeline }, only && new Set(only)) : null
-  } catch {
-    return null
+  } catch (error) {
+    return { findings: [], joins: [], notTranscribed: [], unread: [], songOrVoice: [], failed: (error instanceof Error ? error.message : String(error)).split('\n')[0].replace(/[.\s]+$/, '') }
   }
 }
 
@@ -263,35 +307,72 @@ export function rangesInsideWords(words: readonly Word[], ranges: ReadonlyArray<
     return w ? [`${sec(t)} is inside ${quote([w])} (${sec(w.start)} to ${sec(w.end)})`] : []
   })
 }
-type Levels = { rmsDbSeries?: number[]; binsPerSec?: number }
-/** The level under which a take is silent: well under its own speech and near its own room, never a fixed one, which eats soft consonants. A room too loud to tell from a soft ending has no silence to cut. */
-export function quietUnder(series: readonly number[]): number {
-  const sorted = [...series].sort((a, b) => a - b), share = (p: number): number => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))] ?? -120
-  const speech = share(0.9), room = share(0.05)
-  return Math.min(speech - 28, Math.max(room + 9, -60))
+/** How far over the room a sound has to be to be somebody, and how far the voice has to be over the room to tell. */
+const OVER_ROOM_DB = 6, VOICE_OVER_ROOM_DB = 24
+/**
+ * The level under which this take is silent, from the room under this voice: `quiet` is null where the room is so loud
+ * that a soft word could hide in it. Measured on 74 s of our own speech with a room put under it (2026-12-24): a word
+ * the transcript missed was never cut with the room 26 dB or more under the voice; at 20 dB, 5 of 138 were.
+ */
+export function roomUnder(levels: readonly number[], spoken: readonly boolean[]): { voice: number; room: number; quiet: number | null } {
+  const share = (list: readonly number[], p: number): number => { const sorted = [...list].sort((a, b) => a - b); return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))] ?? -120 }
+  const voice = share(levels.filter((_, i) => spoken[i]), 0.75), room = share(levels, 0.1)
+  return { voice, room, quiet: voice - room < VOICE_OVER_ROOM_DB ? null : Math.max(room + OVER_ROOM_DB, voice - 42) }
 }
 
-/**
- * What may be cut from the pause after a word: the middle of its longest stretch that is quiet all through, with
- * `CUT_AIR_SEC` of that quiet left either side. Word times alone are not proof: a recognizer misses words, and a soft
- * ending outlasts its word (Eric's tutorial, 2026-12-24). A string says why nothing may go.
- */
-export async function middleOfPause(desktop: Desktop, assetId: string, words: readonly Word[], after: number): Promise<{ startSec: number; endSec: number } | string> {
-  const a = words[after], b = words[after + 1]
-  if (!a || !b) return `there is no pause after word ${after}`
-  const name = `the pause after “${a.text}”`
-  let from = a.end, to = b.start
-  if (to - from <= 2 * CUT_AIR_SEC) return `${name} is too short to lose anything and keep ${CUT_AIR_SEC * 1000} ms either side`
-  if (await desktop.hasCapability('editor-superpowers')) {
-    const measure = (more: object): Promise<Levels> => desktop.post<Levels>('/agent/timeline/audio-analysis', { assetId, ...more })
-    const [whole, gap] = await Promise.all([measure({ binsPerSec: 20 }), measure({ fromSec: from, toSec: to, binsPerSec: 50 })])
-    const bins = gap.rmsDbSeries ?? [], rate = gap.binsPerSec || 50, limit = quietUnder(whole.rmsDbSeries ?? [])
-    let best = { at: 0, length: 0 }, run = 0
-    bins.forEach((db, i) => { run = db <= limit ? run + 1 : 0; if (run > best.length) best = { at: i + 1 - run, length: run } })
-    const start = from + best.at / rate
-    to = Math.min(to, start + best.length / rate)
-    from = start
-    if (to - from <= 2 * CUT_AIR_SEC) return `something can be heard in ${name}, a soft word ending, a breath or a word the transcript missed: listen to it`
+/** Seconds read around a pause: the voice and the room beside it, at the finest step the app answers (1200 readings). */
+const WINDOW_SEC = 24, STEP_SEC = 12, FINE = 50
+
+/** What the pauses of one file may lose. Pauses near each other share one reading of the sound. */
+export class Pauses {
+  private readonly read = new Map<string, Promise<{ from: number; rate: number; levels: number[] }>>()
+  constructor(private readonly desktop: Desktop, private readonly projectId: string, private readonly assetId: string, private readonly words: readonly Word[]) {}
+
+  private levels(from: number, to: number): Promise<{ from: number; rate: number; levels: number[] }> {
+    const last = this.words.at(-1)?.end ?? to
+    const start = to - from > STEP_SEC ? Math.max(0, from - 6) : Math.floor(from / STEP_SEC) * STEP_SEC
+    const end = to - from > STEP_SEC ? to + 6 : Math.max(to, Math.min(start + WINDOW_SEC, last))
+    const key = `${start} ${end}`
+    let found = this.read.get(key)
+    if (!found) {
+      found = this.desktop.post<{ rmsDbSeries?: number[]; binsPerSec?: number }>('/agent/timeline/audio-analysis', { projectId: this.projectId, assetId: this.assetId, fromSec: start, toSec: end, binsPerSec: FINE })
+        .then((r) => ({ from: start, rate: r.binsPerSec || FINE, levels: r.rmsDbSeries ?? [] }))
+      this.read.set(key, found)
+    }
+    return found
   }
-  return { startSec: from + CUT_AIR_SEC, endSec: to - CUT_AIR_SEC }
+
+  /**
+   * What may be cut from the pause after a word: the middle of its longest stretch that is quiet all through, with
+   * `CUT_AIR_SEC` of that quiet left either side. Word times alone are not proof: a recognizer misses words, and a soft
+   * ending outlasts its word (Eric's tutorial, 2026-12-24). A string says why nothing may go.
+   */
+  async middle(after: number): Promise<{ startSec: number; endSec: number } | string> {
+    const a = this.words[after], b = this.words[after + 1]
+    if (!a || !b) return `there is no pause after word ${after}`
+    const name = `the pause after “${a.text}”`
+    let from = a.end, to = b.start
+    if (to - from <= 2 * CUT_AIR_SEC) return `${name} is too short to lose anything and keep ${CUT_AIR_SEC * 1000} ms either side`
+    if (await this.desktop.hasCapability('editor-superpowers')) {
+      const read = await this.levels(from, to), at = (i: number): number => read.from + (i + 0.5) / read.rate
+      const { voice, room, quiet } = roomUnder(read.levels, read.levels.map((_, i) => this.words.some((w) => at(i) >= w.start && at(i) < w.end)))
+      if (quiet === null) {
+        return `${name} cannot be told from a soft word: the room is only ${Math.round(voice - room)} dB under the voice in this recording. Listen to it, and if nobody speaks there, cut it with ranges, ${sec(from + CUT_AIR_SEC)} to ${sec(to - CUT_AIR_SEC)}`
+      }
+      let best = { at: 0, length: 0 }, run = 0
+      read.levels.forEach((db, i) => { run = at(i) > from && at(i) < to && db <= quiet ? run + 1 : 0; if (run > best.length) best = { at: i + 1 - run, length: run } })
+      const start = Math.max(from, read.from + best.at / read.rate)
+      to = Math.min(to, read.from + (best.at + best.length) / read.rate)
+      from = start
+      if (to - from <= 2 * CUT_AIR_SEC) return `something can be heard in ${name}, a soft word ending, a breath or a word the transcript missed: listen to it`
+    }
+    return { startSec: from + CUT_AIR_SEC, endSec: to - CUT_AIR_SEC }
+  }
+
+  /** Every pause asked for, a few readings at a time. */
+  async middles(after: readonly number[]): Promise<Array<{ startSec: number; endSec: number } | string>> {
+    const out: Array<{ startSec: number; endSec: number } | string> = []
+    for (let i = 0; i < after.length; i += 4) out.push(...(await Promise.all(after.slice(i, i + 4).map((n) => this.middle(n)))))
+    return out
+  }
 }

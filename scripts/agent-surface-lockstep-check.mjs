@@ -862,9 +862,10 @@ function zodDescriptions(op) {
         if (tag) legacy.set(m[2], tag[1].trim())
       }
     }
-    // The ops, the client that asks the app on their behalf (the account's prices, balance and guides), and the app's
-    // own client, which says when a connection closes.
-    const opsSrc = ['operations/index.ts', 'clients/account.ts', 'clients/desktop.ts'].map((file) => readFileSync(join(sharedRoot, 'src', file), 'utf8')).join('\n')
+    // Every ops file, the client that asks the app on their behalf (the account's prices, balance and guides), and the
+    // app's own client, which says when a connection closes.
+    const opFiles = readdirSync(join(sharedRoot, 'src', 'operations')).filter((n) => n.endsWith('.ts')).map((n) => `operations/${n}`)
+    const opsSrc = [...opFiles, 'clients/account.ts', 'clients/desktop.ts'].map((file) => readFileSync(join(sharedRoot, 'src', file), 'utf8')).join('\n')
     const called = new Set()
     for (const m of opsSrc.matchAll(/desktop(?:\(\))?\s*\.\s*(?:get|post|put|delete|request|quote)\s*(?:<[^(]*?>)?\s*\(\s*['"`]([^'"`]+)['"`]/gs)) {
       // A templated path cannot be matched against a static route table; none
@@ -994,14 +995,16 @@ function zodDescriptions(op) {
       }
     }
     // A token an op only asks about (`hasCapability`) must be advertised too, or its newer route is never taken.
-    const accountSrc = readFileSync(join(sharedRoot, 'src', 'clients', 'account.ts'), 'utf8')
-    const asked = [...`${opsSrc}\n${accountSrc}`.matchAll(/hasCapability\(\s*'([^']+)'/g)].map((x) => x[1])
+    const { readdirSync } = await import('node:fs')
+    const beside = ['clients/account.ts', ...readdirSync(join(sharedRoot, 'src', 'operations')).filter((n) => n.endsWith('.ts') && n !== 'index.ts').map((n) => `operations/${n}`)]
+      .map((file) => readFileSync(join(sharedRoot, 'src', file), 'utf8')).join('\n')
+    const asked = [...`${opsSrc}\n${beside}`.matchAll(/hasCapability\(\s*'([^']+)'/g)].map((x) => x[1])
     const unknown = [...new Set([...used, ...asked])].filter((t) => !nowCaps.has(t))
     const doctorSrc = readFileSync(join(repoRoot, 'packages', 'cli', 'src', 'commands', 'doctor.ts'), 'utf8')
     const doctorList = /REQUIRED_CAPABILITIES[^=]*=\s*\[([\s\S]*?)\n\]/.exec(doctorSrc)?.[1] ?? ''
     const doctor = new Set([...doctorList.matchAll(/\[\s*'([^']+)'/g)].map((x) => x[1]))
     const doctorMissing = [...used].filter((t) => !doctor.has(t))
-    const doctorExtra = [...doctor].filter((t) => !used.has(t))
+    const doctorExtra = [...doctor].filter((t) => !used.has(t) && !asked.includes(t))
     if (ungated.length) fail(CHECK, `${ungated.length} op(s) reach a route ${released} does not serve without a capability ${released} lacks — on that desktop they 404 instead of saying "Update Slates": ${ungated.join('; ')}`)
     if (unknown.length) fail(CHECK, `op(s) check capabilities the desktop does not advertise, so they refuse on every install: ${unknown.join(', ')}`)
     if (doctorMissing.length || doctorExtra.length) fail(CHECK, `packages/cli doctor REQUIRED_CAPABILITIES drifted from the ops: missing ${doctorMissing.join(', ') || 'none'}; extra ${doctorExtra.join(', ') || 'none'}`)

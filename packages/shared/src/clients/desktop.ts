@@ -46,6 +46,12 @@ const DESKTOP_UNREACHABLE_MESSAGE =
   'Slates desktop app is not reachable — open the Slates app and retry. ' +
   'Not installed? https://slates.video/download'
 
+// The app took the call and went away before it answered: it was closed, or it crashed. What was asked may be done or
+// paid for, so this never says to send it again.
+const DESKTOP_CUT_OFF_MESSAGE =
+  'Slates closed before it answered, so what you asked for may have been done. ' +
+  'Open the Slates app and look for it before you ask again: something it had already paid for is collected when it opens.'
+
 // Timeout-class failures are NOT "app not running": undici's default 300s
 // headers timeout fires on long blocking calls (export_video encoding can
 // exceed 5 min) while the desktop is still mid-work. Mislabeling that as
@@ -59,7 +65,8 @@ const DESKTOP_TIMEOUT_MESSAGE =
 /** The desktop took the request and has not answered yet: it may still be working. */
 export class DesktopTimeoutError extends Error {}
 
-const CONNECTION_ERROR_CODES = new Set(['ECONNREFUSED', 'ECONNRESET', 'ENOTFOUND', 'EHOSTUNREACH'])
+const CONNECTION_ERROR_CODES = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EHOSTUNREACH'])
+const CUT_OFF_ERROR_CODES = new Set(['ECONNRESET', 'EPIPE', 'UND_ERR_SOCKET'])
 const TIMEOUT_ERROR_CODES = new Set(['UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT', 'ETIMEDOUT'])
 
 // fetch wraps the real failure in TypeError('fetch failed', { cause }).
@@ -260,6 +267,7 @@ export class SlatesDesktopClient {
       if (codes.some((c) => CONNECTION_ERROR_CODES.has(c))) {
         throw new DesktopUnreachableError(DESKTOP_UNREACHABLE_MESSAGE)
       }
+      if (codes.some((c) => CUT_OFF_ERROR_CODES.has(c))) throw new DesktopUnreachableError(DESKTOP_CUT_OFF_MESSAGE, true)
       const name = (err as { name?: unknown })?.name
       if (name === 'AbortError' || name === 'TimeoutError' || codes.some((c) => TIMEOUT_ERROR_CODES.has(c))) {
         throw new DesktopTimeoutError(DESKTOP_TIMEOUT_MESSAGE)
