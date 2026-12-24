@@ -1869,13 +1869,19 @@ export const editAssetTranscript: Operation<{ projectId: string; assetId: string
   },
 }
 
-/** The words of the file a clip plays; null when nobody has transcribed it or the desktop cannot say. */
-async function clipWords(desktop: SlatesDesktopClient, projectId: string, clipId: string): Promise<{ assetId: string; words: Word[]; rough: boolean } | null> {
-  const assetId = (await placesOf(desktop, projectId, [clipId]).catch(() => []))[0]?.clip.assetId
+/** The words of the file a clip plays; null when nobody has transcribed it, or no timeline has the clip. A read that fails is thrown: a cut never goes on without it. */
+async function clipWords(desktop: SlatesDesktopClient, projectId: string, clipId: string): Promise<{ assetId: string; words: Word[] | null; rough: boolean } | null> {
+  const assetId = (await placesOf(desktop, projectId, [clipId]))[0]?.clip.assetId
   if (!assetId) return null
-  const heard = await desktop.get<{ transcript: { words?: Word[]; timing?: string | null } | null }>('/agent/assets/transcript', { assetId }).catch(() => null)
-  return heard?.transcript?.words ? { assetId, words: heard.transcript.words, rough: heard.transcript.timing === 'recognizer' } : null
+  const heard = await desktop.get<{ transcript: { words?: Word[]; timing?: string | null } | null }>('/agent/assets/transcript', { assetId })
+  return { assetId, words: heard.transcript?.words ?? null, rough: heard.transcript?.timing === 'recognizer' }
 }
+
+/** A read before a cut: when it fails, the call stops there and says so. */
+const beforeCutting = <T>(what: string, read: Promise<T>): Promise<T> => read.catch((error: unknown) => {
+  if (error instanceof Error) error.message = `Nothing was cut: Slates could not check these ${what}, so it cut none of them. Try again. (${error.message})`
+  throw error
+})
 
 // Cut by transcript (slate roadmap item 13): the desktop route is POST /agent/timeline/cut-transcript, the same
 // core as the transcript page's Cut (slate `src/main/editor/transcriptCut.ts`).
@@ -1907,11 +1913,14 @@ export const cutByTranscript: Operation<{
     if (!input.words && !input.pauses && !input.ranges) throw new Error('Name words, pauses or ranges to cut.')
     await ctx.desktop().requireCapability('transcript-cut', 'cut by transcript')
     const { pauses, confirmPauses, ...cut } = input
-    const file = pauses || input.ranges ? await clipWords(ctx.desktop(), input.projectId, input.clipId) : null
+    const file = pauses || input.ranges ? await beforeCutting(pauses ? 'pauses' : 'ranges', clipWords(ctx.desktop(), input.projectId, input.clipId)) : null
     const words = file?.words, roughTimes = file?.rough === true
-    let body: typeof input = { ...cut, ...(pauses ? { pauses } : {}) }, left = '', waitingPauses: Doubt[] = []
-    if (pauses && file) {
-      const { cut: clear, agreed, doubts, nothing } = await new Pauses(ctx.desktop(), input.projectId, file.assetId, file.words, file.rough).sort(pauses, confirmPauses ?? [])
+    let body: typeof input = cut, left = '', waitingPauses: Doubt[] = []
+    // The app cuts a pause by the word times alone, so none is ever sent to it by its number.
+    if (pauses) {
+      if (!file) throw new Error('Nothing was cut: this clip is not on any timeline of the project. slates_get_timeline lists the clips.')
+      if (!words) throw new Error('Nothing was cut: nobody has transcribed this clip yet. Run slates_transcribe_asset on its file first (free).')
+      const { cut: clear, agreed, doubts, nothing } = await beforeCutting('pauses', new Pauses(ctx.desktop(), input.projectId, file.assetId, words, file.rough).sort(pauses, confirmPauses ?? []))
       waitingPauses = doubts
       left = `${agreed.length ? ` ${agreedPauses(agreed)}` : ''}${nothing.length ? ` Left alone: ${nothing.join('; ')}.` : ''}${doubts.length ? ` ${doubtfulPauses(doubts, roughTimes)}` : ''}`
       if (!clear.length && !input.words && !input.ranges) {

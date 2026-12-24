@@ -66,13 +66,14 @@ const lane = (type, clips, more = {}) => ({ id: uuid(5000 + made++), type, muted
 const cut = (tracks, more = {}) => ({ id: uuid(9000 + made++), projectId, name: 'Main', frameRate: 24, width: 1080, height: 1920, tracks, ...more })
 
 const READS = new Set()
-function app(timelines, { loud, older, draws, room = -70, home, timing = 'aligned' } = {}) {
+function app(timelines, { fails, loud, older, draws, room = -70, home, timing = 'aligned' } = {}) {
   const sent = [], drawn = [], heardSpans = [], heard = new Map()
   const desktop = {
     requireCapability: async () => {},
     hasCapability: async (cap) => cap !== 'selection' && cap !== older,
     get: async (path, q = {}) => {
       READS.add(path)
+      if (path === fails) throw new Error('the read failed')
       if (path === '/agent/timeline' && !q.projectId) throw new Error('projectId query param required')
       if (home && path === '/agent/timelines' && !q.projectId) throw new Error('projectId is required')
       if (path === '/agent/projects') return { projects: [{ id: uuid(2) }, { id: projectId }] }
@@ -88,6 +89,7 @@ function app(timelines, { loud, older, draws, room = -70, home, timing = 'aligne
       return {}
     },
     post: async (path, body) => {
+      if (path === fails) throw new Error('the read failed')
       if (path === '/agent/assets/transcribe') { const w = assetOf(body.assetId).willHear ?? []; heard.set(body.assetId, w); return { transcript: { words: w } } }
       if (path === '/agent/timeline/audio-analysis') {
         // Speech at -20 dB, a room at `room`, and whatever `loud` says can still be heard.
@@ -425,6 +427,15 @@ const joinsOf = (text) => (/Speech joins[^\n]*\n([\s\S]*?)(?=\n\n)/.exec(text)?.
   const half = await say([6, 12], [TWELVE], tooLoud)
   passes(half, 'a yes to one of two'); assert.deepEqual(half.sent.at(-1).body.ranges.length, 1); assert.ok(half.sent.at(-1).body.ranges[0].startSec > 3.6734); assert.match(half.text, /though in doubt: the pause after “me”[\s\S]*One pause waits for the person: the pause after “slates\.”/); assert.deepEqual(half.data.waitingPauses.map(({ why, ...rest }) => rest), [{ index: 6, confirm: SIX, after: 'slates.', before: 'The' }]); assert.equal(half.data.roughTimes, false); assert.ok(half.data.waitingPauses[0].why)
   assert.match((await run('cut_by_transcript', { projectId, clipId: c.id, words: [{ from: 0, to: 0 }], confirmPauses: [SIX] }, t)).error, /with the pauses it is about/)
+  // A read that fails once stops the cut (review 11, Y-11): the app would take every pause unchecked.
+  for (const fails of ['/agent/assets/transcript', '/agent/timeline', '/agent/timelines', '/agent/timeline/audio-analysis']) {
+    const r = await run('cut_by_transcript', { projectId, clipId: c.id, pauses: [6, 12] }, fails === '/agent/timelines' ? [cut([]), ...t] : t, { fails })
+    assert.match(r.error ?? `(it went through: ${r.text})`, /^Nothing was cut: Slates could not check these pauses[\s\S]*the read failed/, fails); assert.equal(r.sent.length, 0, `${fails} failed and the pauses were cut unchecked`)
+  }
+  const plain = clip('unheard', 0, 0, 6), none = await run('cut_by_transcript', { projectId, clipId: plain.id, pauses: [6] }, [cut([lane('audio', [plain])])])
+  assert.match(none.error, /^Nothing was cut: nobody has transcribed[\s\S]*slates_transcribe_asset/); assert.equal(none.sent.length, 0)
+  const gone = await run('cut_by_transcript', { projectId, clipId: uuid(5), pauses: [6] }, t)
+  assert.match(gone.error, /^Nothing was cut: this clip is not on any timeline/); assert.equal(gone.sent.length, 0)
   // Rough word times (review 11, Y-9): said in the question, with 0.4 s left either side, and never cut where that leaves nothing.
   const rough = { ...tooLoud, timing: 'recognizer' }, w = clip('hour', 0, 0, 60), film = [cut([lane('audio', [w])])]
   const asked = await run('cut_by_transcript', { projectId, clipId: w.id, pauses: [1] }, film, rough)
