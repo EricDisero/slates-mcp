@@ -37,12 +37,12 @@ function jsonAt(cwd, rev, path) {
 }
 
 // A commit that only records an approval or an undo is exempt from --check: it says which pin it moved from, and that is
-// the pin the commit before it held. (The slates-api receipt of 2026-12-21 and earlier names no pin; it stands while current.)
+// the pin the commit before it held. (The slates-api receipt of 2026-12-21 and earlier names no pin; it stands while current, and only where the pin moved.)
 function isReceipt(cwd, commit, path, pin, isApi) {
   const now = jsonAt(cwd, commit, path)
   const before = jsonAt(cwd, `${commit}^`, path)
   if (!now || !before) return false
-  if (isApi) return now.movedFrom ? now.movedFrom === before.commit : ['commit', 'approvedBrainHash', 'servedHash'].every((key) => now[key] === pin[key])
+  if (isApi) return now.movedFrom ? now.movedFrom === before.commit : now.commit !== before.commit && ['commit', 'approvedBrainHash', 'servedHash'].every((key) => now[key] === pin[key])
   return !!(now.lastApproval?.why || now.lastApproval?.gate?.length) && now.lastApproval.from === before.approvedCommit
 }
 
