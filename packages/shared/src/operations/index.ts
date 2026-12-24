@@ -11860,7 +11860,7 @@ export const exportVideo: Operation<{
   id: 'slates_export_video',
   billable: false,
   description:
-    "Render the project's timeline to a video file on disk through the desktop app's timeline engine, the renderer its monitor shows, so the file matches the preview (H.264 + AAC by default, every video lane composited with its transitions, fades and keyframes, gaps rendered as black). It renders in the Slates window, opening the timeline's project there first and answering openedProject: true when it did; headless: true renders out of sight instead and leaves the window as it is, for another project's timeline or while the user is working. Camera files (ProRes, DNxHR, 10-bit or 4:2:2) need no converting first: decoded names the ones Slates converted. A graded cut exported as ProRes or 10-bit H.265 keeps 10 bits from the camera file to the finished one, so skies stay smooth (tenBit: true in the answer when it did). No dialogs — pass an absolute outputPath ending in .mp4 (.mov for codec prores). presetId exports for a platform (tiktok, reels, meta-feed, stories, shorts, youtube: its bitrate, frame-rate ceiling and sound); codec, videoBitrateMbps and fps override it, or the cut's own encoding, for this file. Fails if the file exists unless overwrite=true. It answers as the export starts, with an exportId: ask slates_get_export_batch with it and waitSeconds 45 until it says completed, with the real file size and duration, or failed. A Slates older than export-background answers when the file is done instead. Pass verify: true to self-verify the rendered file (its length, LUFS loudness, silence, A/V drift, unreadable, black or frozen frames; verifyIncludeFrames: true also returns sampled frames inline). After success, consider slates_reveal_file to show the file to the user. Requires at least one video clip on the timeline. The sound is AAC at the timeline's Sound bitrate (slates_update_timeline_settings audioBitrate; default 320 kb/s) unless audioBitrate names one for this file. Pass exactly one of projectId (the project's default timeline) or timelineId (a named cut).",
+    "Render the project's timeline to a video file on disk through the desktop app's timeline engine, the renderer its monitor shows, so the file matches the preview (H.264 + AAC by default, every video lane composited with its transitions, fades and keyframes, gaps rendered as black). It renders in the Slates window, opening the timeline's project there first and answering openedProject: true when it did; headless: true renders out of sight instead and leaves the window as it is, for another project's timeline or while the user is working. Camera files (ProRes, DNxHR, 10-bit or 4:2:2) need no converting first: decoded names the ones Slates converted. A graded cut exported as ProRes or 10-bit H.265 keeps 10 bits from the camera file to the finished one, so skies stay smooth (tenBit: true in the answer when it did). No dialogs — pass an absolute outputPath ending in .mp4 (.mov for codec prores). presetId exports for a platform (tiktok, reels, meta-feed, stories, shorts, youtube: its bitrate, frame-rate ceiling and sound); codec, videoBitrateMbps and fps override it, or the cut's own encoding, for this file. Fails if the file exists unless overwrite=true. It answers as the export starts, with an exportId: ask slates_get_export_batch with it and waitSeconds 45 until it says completed, with the real file size and duration, or failed. A Slates older than export-background answers when the file is done instead; if no answer comes in time, look for the file at outputPath and do not export again. Pass verify: true to self-verify the rendered file (its length, LUFS loudness, silence, A/V drift, unreadable, black or frozen frames; verifyIncludeFrames: true also returns sampled frames inline). After success, consider slates_reveal_file to show the file to the user. Requires at least one video clip on the timeline. The sound is AAC at the timeline's Sound bitrate (slates_update_timeline_settings audioBitrate; default 320 kb/s) unless audioBitrate names one for this file. Pass exactly one of projectId (the project's default timeline) or timelineId (a named cut).",
   input: z
     .object({
       projectId: z.string().uuid().optional(),
@@ -11897,6 +11897,7 @@ export const exportVideo: Operation<{
     if (input.captionFile != null) await desktop.requireCapability('subtitle-files', SUBTITLE_FILES)
     // An older desktop ignores headless and would move the window.
     if (input.headless) await desktop.requireCapability('retiming-and-headless', RETIMING_AND_HEADLESS)
+    const background = await desktop.hasCapability('export-background')
     const r = await desktop.post<VideoExportAnswer & Partial<ExportRun>>('/agent/timeline/export-video', {
       projectId: input.projectId,
       timelineId: input.timelineId,
@@ -11912,7 +11913,12 @@ export const exportVideo: Operation<{
       verifyIncludeFrames: input.verifyIncludeFrames,
       headless: input.headless,
       captionFile: input.captionFile,
-      background: (await desktop.hasCapability('export-background')) || undefined,
+      background: background || undefined,
+    }).catch((error: unknown) => {
+      if (error instanceof DesktopTimeoutError && !background) {
+        error.message = `The export is most likely still running, not failed: this version of Slates answers only when the file is done, and a long cut takes many minutes. The file appears at ${input.outputPath} when it is finished: look for it there. Do not export again while Slates is still exporting.`
+      }
+      throw error
     })
     if (r.exportId) {
       return ok(r, `The export has started, exportId ${r.exportId}. It writes ${r.outputPath ?? input.outputPath}, and a long cut takes minutes: ask slates_get_export_batch with projectId ${r.projectId}, that exportId and waitSeconds 45 until it says completed or failed.`)

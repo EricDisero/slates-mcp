@@ -10,6 +10,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { ALL_OPERATIONS, toolDefinitions } from '../packages/shared/dist/index.js'
+import { DesktopTimeoutError } from '../packages/shared/dist/clients/desktop.js'
 import { desktopSource } from './desktop-source.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -168,6 +169,9 @@ async function fastCheck() {
     // An app from before it answers when the file is done, as it always has.
     const old = { ...desktop, post: async (_path, body) => { assert.equal(body.background, undefined); return { outputPath, durationSec: 4 } }, get: async () => ({}) }
     assert.match((await ask('slates_export_video', { timelineId, outputPath }, old)).text, /Exported 4s MP4/)
+    // One that outlasts the wait on such an app (review 11, Y-3): where the file will be, and never to export again.
+    const stalled = { ...old, post: async () => { throw new DesktopTimeoutError('no answer in time') } }
+    await assert.rejects(() => ask('slates_export_video', { timelineId, outputPath }, stalled), /still running, not failed[\s\S]*appears at \/fixture\/long\.mp4 when it is finished[\s\S]*Do not export again/)
   }
   assert.throws(() => byId.get('slates_reframe_clip').input.parse({ projectId, timelineId, clipId, aspect: 'catalog-aspect' }),
     /Send framing \(null resets it\) or follow/, 'reframe needs framing or follow, refused by the schema every host parses')

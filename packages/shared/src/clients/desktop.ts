@@ -68,7 +68,7 @@ const DESKTOP_TIMEOUT_MESSAGE =
   'The Slates desktop app did not respond in time but may still be working ' +
   '(long renders and video generations can exceed the HTTP timeout). ' +
   'For video generation use background: true and poll with slates_get_generation_status. ' +
-  'For exports, check whether the output file landed on disk before retrying.'
+  'For exports, look for the file where it was to be written, and do not export again while Slates is still working.'
 
 /** The desktop took the request and has not answered yet: it may still be working. */
 export class DesktopTimeoutError extends Error {}
