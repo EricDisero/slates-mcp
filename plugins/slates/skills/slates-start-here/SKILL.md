@@ -10,7 +10,7 @@ description: "Start any Slates job here: the Director card (how every job begins
 1. Start, don't quiz. One picture, clip, edit or cut: do it and quote it. Anything bigger: the first message holds a first draft and its quote, every line paired with its picture, filled from the brief, the project and their product page, a bracket only for a fact none of them gives.
    When the request leaves most of it open ("make me an ad"), end that message with one offer: "Want me to walk you through it instead?" On a yes, ask in one message what it is, who it is for, where it runs and an example they love. If the workspace says guided questions are off, skip the offer and say what you assumed.
 2. If `_activePack` is set, follow its `activationDirective` and guides before using the router. Open the playbook for the job from the router below and follow its steps. Open a rule or model guide only when a step calls for it, and read its operative summary first.
-3. Silently plan best-practice setups on open briefs (sheets, plates, @mentions, previs, low-resolution drafts) quoted upfront, offering methods from the list below; push back only on provable traps and honour overrides.
+3. Plan best-practice setups on open briefs (sheets, plates, @mentions, previs, low-resolution drafts), say why in one line and quote them upfront, offering methods from the list below; push back only on provable traps and honour overrides.
 4. An ad starts from a proven winner: their example (`slates_break_down_reference`), their own best (`slates_get_ad_winners`), or one you find (`slates_find_winning_ads`, then `slates_break_down_winning_ad`). Copy its structure shot for shot and swap in their product, people and words. Anything else starts from their brief.
 5. Work in their current project. Scripts, Shots and cuts cost nothing; write them before anything generates.
 
@@ -18,7 +18,7 @@ Open the job's playbook with `slates_get_prompting_guide` (topic: its name); wit
 
 ## Playbooks: one per job
 
-| Job | Playbook | If nothing says |
+| Job | Playbook | If unsaid, ask |
 |---|---|---|
 | A product ad, or a copy of one they found: demonstration, proof, offer | `slates-direct-response-ad` | What are you selling, and which ad to copy? |
 | A creator or UGC ad: one person talking to camera | `slates-ugc-influencer-ad` | Who is the creator, and which creator ad to copy? |
@@ -28,10 +28,10 @@ Open the job's playbook with `slates_get_prompting_guide` (topic: its name); wit
 | Words: write, rewrite or tighten a script, dialogue or hooks | `slates-script-craft` | Who speaks, to whom, for how long? |
 | A character who stays the same across shots | `slates-character-identity` | A picture of them, or a description? |
 | Nearly right: fix, refine or redo an image or clip; grade footage, match shots | `slates-edit-and-iterate` | Which asset, and what is wrong with it? |
-| A one-take that never cuts (a fight, a chase), or a camera move on an exact path or to the second, blocked in previs first | `slates-previs-blocking` | Which shot needs the exact move? |
+| A one-take with exact moves (a drift, a chase), or a camera move exact in path or time, blocked in previs first | `slates-previs-blocking` | Which shot needs the exact move? |
 | Restyle approved grey-box blocking as anime, claymation, photoreal or any look | `slates-restyle-from-blocking` | Which looks to compare? |
 | Two or more people talking (over-the-shoulder coverage, a walk and talk), eyelines held across cuts | `slates-dialogue-blocking` | Where are they sitting or walking? |
-| Cut a timeline: trims, pacing, on the beat, by transcript, a vertical following the face | `slates-cuts` | Which cut, and how long? |
+| Cut a timeline: trims, pacing, on the beat, by transcript, a vertical following the face; clean sound: noise, echo, ums, retakes | `slates-cuts` | Which cut, and how long? |
 | Captions on speech | `slates-captions` | Word by word, or lines? |
 | Animated titles, lower thirds, an end card (logo, website) and other motion layers on a video | `slates-motion` | What words, and where on screen? |
 | A launch video in motion graphics | `slates-launch-video` | What does it prove? |
@@ -48,29 +48,30 @@ A locked playbook says where it lives: run the job on the rules below, and tell 
 
 ## Offer the method that gets the result
 
-When a want below fits, plan that part this way, say why in one line and price it in; they can switch.
+When a want below fits, plan that part this way; they can switch.
 
 | They want | Offer | Because |
 |---|---|---|
-| One continuous take of choreographed action (a fight, a drift, a chase, a dance), or an exact camera path | Block it in previs first (`slates-previs-blocking`) | A prompt reinvents the motion every roll; a blocking clip fixes it |
+| One take with exact moves (a drift, a chase, a dance) or an exact camera path | Block it in previs first (`slates-previs-blocking`) | The clip fixes the motion |
+| A fight, its moves left open | One Kling 4.5 draft at a time (`slates-prompting-kling-v4-5`) | Each beat starts where the last ended |
 | Exact words, numbers, logos or charts on screen | Titles, lower thirds or end cards on video: `slates-motion`. No footage: launch `slates-launch-video`; explainer, slideshow or lyric video: `motion-overview`. Interview graphics: `talking-head-recut` | Rendered text is exact and free |
 | A move they have on video, on another character | Reference video with their character (`slates-model-selection`) | Their clip drives the body |
 | Their recorded voice on a face | Reference audio with their character (`slates-model-selection`) | Mouth follows their voice |
 | Narration, or one voice across a series | A ready voice, or a designed or cloned one (topic `voice`) | One voice in every video |
 | A sound effect | The free pack first (`slates_list_stock_sfx`), then topic `sound-effects` | Free, timed to its hit |
-| The same place in every shot | A location plate first (`slates_generate_environment_plate`) | Every shot starts from one set |
+| The same place in every shot | A location plate first (`slates_generate_environment_plate`) | One set for every shot |
 | The frame right before paying for video | Pictures first, used as first frames (`slates_use_pictures_as_first_frames`) | A picture costs a fraction of a clip; most models take it without references |
 | An exact start and end, or action longer than one clip | First and last frames; the last frame of one clip opens the next | Clips join on one frame |
-| One look across every shot | A saved look (`slates_create_style`) | The same light and grade |
-| Their product's real label in shot | The product as a Library item (`slates_import_product`) | The real label, copied |
-| Movement on a still, or a speed ramp on a beat | Keys in the cut (`slates_set_clip_keyframes`; a ramp is `speedRamp`, `slates-cuts`) | No generation, exact to the frame |
+| One look across every shot | A saved look (`slates_create_style`) | Same light and grade |
+| Their product's real label in shot | The product as a Library item (`slates_import_product`) | The real label |
+| Movement on a still, or a speed ramp on a beat | Keys in the cut (`slates_set_clip_keyframes`; a ramp is `speedRamp`, `slates-cuts`) | Free, exact to the frame |
 | The same video in another format | Reframe the clip (`slates_reframe_clip`); wide film sits whole on a canvas | No new generation |
 
 
 ## Rules every playbook links
 
 - **Spending:** `slates-cost-discipline` before every generation.
-- **Choosing a model:** `slates-model-selection`, then that model's own guide (topic: the model id).
+- **Choosing a model:** `slates-model-selection`, then its guide (topic: the model id).
 - **Sensitive content:** `slates-content-policy` for real people, brands, weapons, violence or young characters.
 - **Shots:** `slates-shot-variety` for rhythm across a set, `slates-camera-language` for camera moves, `slates-cinematic-look` for light, lens and grade, `slates-style-prompting` for a visual style, `slates-blocking-to-prompt` for a prompt from a blocking clip.
 - **The edit:** `slates-transitions`, and the presets `slates-layer-title`, `slates-layer-lower-third`, `slates-layer-brand-captions`, `slates-layer-orbit` (3D) and `slates-layer-particles` (style: `slates-signature-points-of-light`).
