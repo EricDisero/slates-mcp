@@ -42,7 +42,7 @@ if (stale.length) stop(`the build is older than ${stale.join(', ')}; npm run bui
 const hash = await brainHash(root, { brain })
 const tally = resolve(root, execFileSync('git', ['rev-parse', '--git-common-dir'], { cwd: root, encoding: 'utf8' }).trim(), 'brain-try.json')
 const used = existsSync(tally) ? JSON.parse(readFileSync(tally, 'utf8')) : {}
-const before = used.brain === hash ? used.asks : 0
+const before = used[hash] ?? 0
 if (before >= MAX_ASKS) stop(`brain ${hash} has had its ${MAX_ASKS} asks. Read the guide, change it for a reason, or approve it.`)
 
 const { toolDefinitions, ALL_OPERATIONS } = await import(pathToFileURL(join(root, 'packages', 'shared', 'dist', 'index.js')).href)
@@ -53,15 +53,15 @@ const removed = [...ALL_OPERATIONS.filter((op) => op.billable).map((op) => op.id
 const allowed = [...tools.filter((t) => t.annotations?.readOnlyHint && !blender.includes(t.name)).map((t) => t.name), 'slates_load_tools']
 const named = (list) => list.map((name) => `mcp__slates__${name}`).join(',')
 
-const base = mkdtempSync(join(tmpdir(), 'slates-brain-try-'))
 let ran
 const fixture = await startFixture({ desktopDir: resolve(process.env.SLATES_DESKTOP_DIR ?? join(root, '..', 'slate')), priceList: await fetchPriceList(realCloudToken()), brain })
+const base = mkdtempSync(join(tmpdir(), 'slates-brain-try-'))
 try {
   const cwd = join(base, 'work')
   mkdirSync(cwd)
   const config = join(base, 'mcp.json')
   writeFileSync(config, JSON.stringify({ mcpServers: { slates: { command: process.execPath, args: [serverPath], env: armHome(join(base, 'home'), fixture.port) } } }))
-  writeFileSync(tally, JSON.stringify({ brain: hash, asks: before + 1 }))
+  writeFileSync(tally, JSON.stringify({ ...used, [hash]: before + 1 }))
   console.log(`brain ${hash}, ask ${before + 1} of ${MAX_ASKS}: ${ask}\n`)
   ran = await runClaude([
     '-p', '--model', 'sonnet', '--restricted', '--tools', 'ToolSearch', '--strict-mcp-config', '--mcp-config', config,

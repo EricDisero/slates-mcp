@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Generate all plugin distributions from plugins/spec.json and canonical skills.
 //
-// The marketplace serves plugins/slates straight from the pushed repo. The shared skills come from the brain
-// approved by the eval gate. Each is read with `git show <approvedCommit>:packages/
+// The marketplace serves plugins/slates straight from the pushed repo. The shared skills come from the approved
+// brain. Each is read with `git show <approvedCommit>:packages/
 // shared/skills/<name>.md`, approvedCommit from scripts/brain-eval/scoreboard.json; a selected skill the
 // approved brain lacks is held out until it is approved. --check fails when plugins/** differ from that, and when
 // the working copy's skills could not ship in a plugin once approved.
