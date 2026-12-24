@@ -82,6 +82,24 @@ const before = brainFiles()
 await refreshServedBrain(serving('u5b', cliKey), { force: true })
 assert.ok(brainFiles() !== before && brainFiles()['slates-guide'] === "u5b's guide", 'new served files give a new object')
 
+// One sign-in: the signed-in app fetches the brain for every agent here, with no key and with an ended one, and the
+// cache is the app's (no key's name on it), so a sign-out of the app takes it.
+const { SlatesAccount } = await import('../packages/shared/src/clients/account.ts')
+const app = (answer) => ({ hasCapability: async () => true, get: async (route, { path }) => answer(path) })
+const signedIn = (account) => app((path) => ({ signedIn: true, status: 200, body: path === '/brain' ? { version: 'v1', tiers: ['license'], account } : brain(account) }))
+for (const [which, cli, cloud] of [['no key', null, noLogin], ['an ended key', CLI, refusing(cliKey)]]) {
+  connect({ cli, desktop: true })
+  rmSync(cacheFile, { force: true })
+  useBrainSource()
+  calls = 0
+  const served = await refreshServedBrain(() => new SlatesAccount({ desktop: () => signedIn('app'), cloud }), { force: true })
+  assert.deepEqual([served.source, served.account, cacheTag(), calls], ['server', 'app', null, 0], `with ${which} the guides come through the signed-in app, under no key`)
+  const signedOut = await refreshServedBrain(() => new SlatesAccount({ desktop: () => app(() => ({ signedIn: false })), cloud }), { force: true })
+  assert.equal(signedOut.account, 'app', `signed out with ${which}: the app's own sign-out, not this answer, takes the cache`)
+  clearServedBrain()
+  assert.ok(!existsSync(cacheFile) && servedBrain().source === 'none', `the app's sign-out takes the brain it fetched, with ${which}`)
+}
+
 // Sign-outs delete only their own login's cache.
 writeCache('u6', 'desktop-key')
 useBrainSource()

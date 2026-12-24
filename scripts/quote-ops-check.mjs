@@ -21,18 +21,24 @@
 //      a desktop without 'shot-orders' is never sent a second batch
 //  10  an order the desktop says is placed is fetched with no second price form, through the MCP server's consent gate;
 //      the same id under another tool, or on a desktop without 'order-lookup', is asked about as before
+//  11  one sign-in: with the app signed in, every tool prices, asks and sends with no key, with an ended key and with
+//      another account's, always at the app's account's price; signed out nothing is sent and the key never stands in;
+//      a call with no project is the key's; an app before 'account-read' (1.6.26) quotes what it can and says to update
 //
 // Runs against the built packages (npm run build -w packages/shared -w packages/mcp first).
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { existsSync, readFileSync } from 'node:fs'
+import { accountRead, noKey } from './desktop-double.mjs'
 import { desktopSource } from './desktop-source.mjs'
+import { SlatesCloudHttpError } from '../packages/shared/dist/clients/cloud.js'
 import { SlatesDesktopClient, MAX_GET_URL_LENGTH } from '../packages/shared/dist/clients/desktop.js'
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js'
 import { confirmGate, personAt, runWithConsent } from '../packages/mcp/dist/confirm-gate.js'
 import { prepareOperation, toolDefinition } from '../packages/shared/dist/index.js'
 import * as operations from '../packages/shared/dist/operations/index.js'
 import {
+  getMe, getCreditBalance, listAvailableModels,
   listShots, generateVideo, editVideo, editImage, generateImage, getAsset, editCut, listAssets,
   imageStudio, upscaleImage, generateAntigravityImage, setAppSettings, estimateGenerationCost, generateFromShots,
   videoCostKey, imageCostKey, IMAGE_MODELS, VIDEO_MODELS,
@@ -102,7 +108,7 @@ async function desktop(routes, { without = [], withCaps = [] } = {}) {
     let raw = ''
     req.setEncoding('utf8') // a character split across two chunks stays whole
     req.on('data', (chunk) => { raw += chunk })
-    req.on('end', () => {
+    req.on('end', async () => {
       const send = (status, value) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(value)) }
       if (url.pathname === '/agent/healthz') return send(200, { ok: true, agentApiVersion: 2, capabilities: [...new Set([...ALL_CAPS, ...withCaps])].filter(c => !without.includes(c)) })
       const key = `${req.method} ${url.pathname}`
@@ -111,13 +117,13 @@ async function desktop(routes, { without = [], withCaps = [] } = {}) {
       // A stand-in that holds no orders says so, as the app does for an id it never saw.
       const route = routes[key] ?? (key.startsWith('GET /agent/orders/') ? () => ({ ordered: false }) : undefined)
       if (!route) return send(404, { error: `no route ${key}` })
-      try { send(200, route(payload)) } catch (error) { send(400, { error: error.message }) }
+      try { send(200, await route(payload)) } catch (error) { send(400, { error: error.message }) }
     })
   })
   await new Promise((done) => server.listen(0, '127.0.0.1', done))
   servers.push(server)
   const client = new SlatesDesktopClient({ token: 'check', port: server.address().port })
-  return { routes, requests, client, sent: (key) => requests.filter((r) => r.key === key).map((r) => r.payload) }
+  return { routes, requests, client, asksAccount: !without.includes('account-read'), sent: (key) => requests.filter((r) => r.key === key).map((r) => r.payload) }
 }
 /** A registry that prices any key asked by name; `prices` overrides, `each` is the default. */
 const cloud = (prices = {}, each = 7) => ({
@@ -126,7 +132,12 @@ const cloud = (prices = {}, each = 7) => ({
     return { models: key ? [{ model: key, cost_credits: prices[key] ?? each }] : Object.entries(prices).map(([model, cost_credits]) => ({ model, cost_credits })) }
   },
 })
-const ctxFor = (d, registry = cloud()) => ({ desktop: () => d.client, cloud: () => registry })
+/** The app is signed in and answers what `registry` answers; the agent holds no key unless one is given. An app without
+ *  'account-read' is never asked, so its agent keeps the key it needs there. */
+const ctxFor = (d, registry = cloud(), key = d.asksAccount ? null : registry) => ({
+  desktop: () => { d.routes['GET /agent/account/read'] = accountRead(registry); return d.client },
+  cloud: key ? () => key : noKey,
+})
 
 const projectId = '11111111-1111-4111-8111-111111111111'
 const otherProject = '33333333-3333-4333-8333-333333333333'
@@ -181,7 +192,7 @@ try {
       const key = new URL(path, 'http://x').searchParams.get('costKey') ?? 'seedance-2.5-edit-720p-15s'
       return { models: [{ model: key, cost_credits: price * 2 / 3, list_credits: price }] }
     } }
-    const ctx = { ...ctxFor(d), cloud: () => prices }
+    const ctx = ctxFor(d, prices)
     const call = { projectId, model: 'seedance-2.5-edit', prompt: 'Make it a rainy night.', videoResolution: '720p', sourceVideoAssetId: 'VID-V1', background: true }
     const sent = () => d.sent('POST /agent/generation/edit-video')
 
@@ -225,7 +236,7 @@ try {
     }, { withCaps: ['image-models-v7', 'nb3-studio-v1'] })
     const headless = []
     const registry = { get: (path) => cloud({}, price).get(path), post: async (_path, body) => { headless.push(body); return { success: false, error: 'fixture' } } }
-    const ctx = ctxFor(d, registry)
+    const ctx = ctxFor(d, registry, registry) // the call with no project is paid by the key
     const sends = () => headless.length + d.requests.filter((r) => paid.includes(r.key) || r.key === 'POST /agent/generation/upscale-image').length
     const calls = {
       generateImage: { projectId, model: 'nano-banana-3', prompt: 'A lighthouse.', aspectRatio: '16:9', background: true },
@@ -308,7 +319,7 @@ try {
       'POST /agent/shots/batch-generate': (body) => { if (body.fingerprint !== 'fp-now') throw new Error('fixture: stale'); return { results: [{ shotId: id(1), status: 'completed' }] } },
       [limits]: (body) => (body.confirm ? { ok: true } : { requires_confirm: true, message: 'Raise the limit to 900 credits?' }),
     }, { withCaps: ['image-models-v7', 'nb3-studio-v1', 'shot-orders'] })
-    const hostCtx = ctxFor(host, registry)
+    const hostCtx = ctxFor(host, registry, registry)
     const done = () => headless.length + host.requests.filter((r) => effects.includes(r.key) || (r.key === limits && r.payload.confirm)).length
     const none = {}, bare = { confirm: true }
     const at = (approvedCredits) => ({ confirm: true, approvedCredits })
@@ -465,8 +476,7 @@ try {
     // The confirm approves the figure in the unit the desktop holds (list credits), and a run approved below the
     // current quote is asked about again, never sent with a ceiling above the approval.
     assert.equal(preflight.data.approvedCredits, 60, 'the pre-flight names the figure a confirm approves')
-    const discounted = ctxFor(d, cloud({ 'seedance-2.5-vref-720p-21s': 45 }))
-    discounted.cloud = () => ({ get: async (path) => {
+    const discounted = ctxFor(d, { get: async (path) => {
       const key = new URL(path, 'http://x').searchParams.get('costKey') ?? quote.costKey
       if (key === 'seedance-2.5-vref-720p-22s') return { models: [{ model: key, cost_credits: 48, list_credits: 66 }] }
       return { models: [{ model: key, cost_credits: 45, list_credits: 63 }] }
@@ -511,13 +521,14 @@ try {
     const blockedReprice = await generateVideo.run({ ...call, confirm: true, approvedCredits: multiVideoEst.data.approvedCredits, background: true }, discounted)
     assert.equal(blockedReprice.data.quote_exceeded, true, 'a 90-credit reprice is still blocked by the 63 per-call approval from a quantity=2 estimate')
     quote = { costKey: 'seedance-2.5-vref-720p-21s', credits: 63 }
-    const discountedImage = ctxFor(d, { get: async () => ({
+    const imagePrices = { get: async () => ({
       models: [
         { model: 'nano-banana-3-2k', cost_credits: 3, list_credits: 4 },
         { model: 'seedream-5-5-2k', cost_credits: 3, list_credits: 4 },
         { model: 'nano-banana-3-layers-2k-3l', cost_credits: 18, list_credits: 24 },
       ],
-    }) })
+    }) }
+    const discountedImage = ctxFor(d, imagePrices)
     // What the price has to say beside itself, so a reply says it too: its parts in any total, and one look at a shot list.
     const shots = (quantity) => estimateGenerationCost.run(estimateGenerationCost.input.parse({ model: 'seedance-2.5', duration: 5, quantity }), ctxFor(d, cloud({}, 75)))
     const fiveShots = await shots(5)
@@ -541,7 +552,7 @@ try {
     })
     const seedreamBatch = await generateImage.run(
       { projectId, model: 'seedream-5-5', resolution: '2k', prompt: 'A ceramic mug on linen.', aspectRatio: '16:9', count: 4, confirm: true, approvedCredits: exactImageKeyEst.data.approvedCredits, background: true },
-      ctxFor(imgDesktop, discountedImage.cloud()),
+      ctxFor(imgDesktop, imagePrices),
     )
     assert.equal(seedreamBatch.data.quote_exceeded, undefined, 'passing exact-key batch approvedCredits into generate_image succeeds without quote_exceeded')
     assert.equal(imgDesktop.sent('POST /agent/generation/image').at(-1).maxCredits, 16)
@@ -947,6 +958,134 @@ try {
       await assert.rejects(call(failed), /The provider refused/, `${tool}: a take that failed answers with its error`)
     }
     console.log('quote-ops: an order already placed is fetched with no second price form; another tool, or an older desktop, is asked as before')
+  }
+
+  // ── 11. one sign-in for every agent on the computer ──
+  {
+    const paid = ['image', 'edit-image', 'extract-cells', 'video', 'audio', 'edit-video', 'image-studio', 'upscale-image'].map((r) => `POST /agent/generation/${r}`)
+      .concat('POST /agent/characters/generate-identity')
+    const app = async (options = {}) => {
+      const d = await desktop({
+        ...assetRoutes, ...Object.fromEntries(paid.map((r) => [r, () => ({ success: true, background: true, generationId: 'gen-11', asset: { id: id(50), code: 'IMG-C1' } })])),
+        'GET /agent/library': () => ({ items: [] }),
+        'POST /agent/generation/video-quote': () => ({ costKey: 'seedance-2.5-720p-5s', credits: 60 }),
+        'POST /agent/generation/edit-image-quote': () => ({ costKey: 'nano-banana-3-2k', credits: 60, aspectRatio: '1:1' }),
+        'POST /agent/generation/extract-quote': () => ({ cells: ['1A'], credits: 60, creditsPerCell: 60, model: 'nano-banana-3', modelLabel: 'Nano Banana 3', resolution: '2k', aspectRatio: '1:1', notes: [], prompt: 'x' }),
+        'GET /agent/generation/upscale-quote': () => ({ credits: 60, factor: 2, width: 10, height: 10, outWidth: 20, outHeight: 20 }),
+      }, { withCaps: ['image-models-v7', 'nb3-studio-v1'], ...options })
+      return { ...d, spent: () => d.requests.filter((r) => paid.includes(r.key)).length }
+    }
+    /** One account on the server: every key at `credits`, its own balance and name. */
+    const account = (name, credits) => ({
+      get: async (path) => {
+        const user = { id: name, email: `${name}@example.test`, tier: 'base', license_status: 'active', credit_balance: credits * 100 }
+        if (path === '/api/agent/me') return { success: true, user, scopes: [] }
+        if (path === '/api/agent/credits/balance') return { success: true, credit_balance: user.credit_balance }
+        return cloud({ 'nano-banana-3-2k': credits, 'seedance-2.5-720p-5s': credits }, credits).get(path)
+      },
+    })
+    const asked = []
+    const watched = (key) => ({ get: async (path) => { asked.push(path); return key.get(path) }, post: async (path, body) => { asked.push(path); return key.post(path, body) } })
+    const ended = { get: async () => { throw new SlatesCloudHttpError('slates-api rejected the auth token (401)', 401) } }
+    const KEYS = { 'no key': null, 'an ended key': watched(ended), "another account's key": watched(account('key', 45)) }
+    const quotedByApp = {
+      generateVideo: { projectId, model: 'seedance-2.5', prompt: 'Rain on a dark window.', aspectRatio: '16:9', duration: 5, videoResolution: '720p', background: true },
+      editImage: { projectId, sourceAssetId: id(1), prompt: 'Red jacket.', background: true },
+      extractGridCells: { projectId, assetId: 'IMG-A1', cells: ['1A'], background: true },
+      upscaleImage: { projectId, assetId: 'IMG-A1', factor: 2 },
+    }
+    const pricedByServer = {
+      generateImage: { projectId, model: 'nano-banana-3', prompt: 'A lighthouse.', aspectRatio: '16:9', background: true },
+      generateAudio: { projectId, model: 'seed-audio-1.5', prompt: 'Rain on a tin roof.', durationSeconds: 60, background: true },
+      editVideo: { projectId, model: 'seedance-2.5-edit', prompt: 'Make it a rainy night.', videoResolution: '720p', sourceVideoAssetId: 'VID-V1', background: true },
+      imageStudio: { projectId, action: 'svg_layering', prompt: 'Stacked blue circles.' },
+      'upscaleImage, redrawn': { projectId, assetId: 'IMG-A1', engine: 'nano-banana-3', resolution: '8k' },
+      generateCharacterIdentity: { characterId: id(7), projectId, baseAssetId: id(1) },
+    }
+    const run = async (name, call, ctx) => { const op = operations[name.split(',')[0]]; return op.run(op.input.parse(call), ctx) }
+    const headless = { model: 'nano-banana-3', prompt: 'A lighthouse.', aspectRatio: '16:9' }
+    const estimate = (model, ctx) => estimateGenerationCost.run(estimateGenerationCost.input.parse(model === 'nano-banana-3' ? { model } : { model, duration: 5, videoResolution: '720p' }), ctx)
+
+    // The next app, signed in: the same price, question and send whatever key the agent has or lacks.
+    for (const [which, key] of Object.entries(KEYS)) {
+      const d = await app()
+      const ctx = ctxFor(d, account('app', 60), key)
+      asked.length = 0
+      for (const [name, call] of Object.entries({ ...quotedByApp, ...pricedByServer })) {
+        const label = `${name} with ${which}`
+        const before = d.spent()
+        const quote = (await run(name, call, ctx)).data
+        assert.deepEqual([quote.requires_confirm, quote.approvedCredits, d.spent()], [true, 60, before], `${label}: asks first, at the app's account's price`)
+        const under = (await run(name, { ...call, confirm: true, approvedCredits: 59 }, ctx)).data
+        assert.deepEqual([under.quote_exceeded, under.approvedCredits, d.spent()], [true, 60, before], `${label}: a price above the approved one runs nothing`)
+        await run(name, { ...call, confirm: true, approvedCredits: 60 }, ctx)
+        assert.equal(d.spent(), before + 1, `${label}: the approved price runs once`)
+      }
+      assert.deepEqual(asked, [], `work in a project never asks ${which}`)
+      assert.equal((await estimate('nano-banana-3', ctx)).data.total_credits, 60, `an image estimate with ${which}`)
+      assert.equal((await estimate('seedance-2.5', ctx)).data.total_credits, 60, `a video estimate with ${which}`)
+      assert.match((await listAvailableModels.run({}, ctx)).text, /nano-banana-3-2k 60/)
+      const me = (await getMe.run({}, ctx)).data
+      const balance = await getCreditBalance.run({}, ctx)
+      assert.deepEqual([me.user.id, balance.data.credit_balance], ['app', 6000], `the account and balance shown with ${which} are the app's`)
+      const other = which.startsWith('another')
+      assert.equal(me.headless_account?.email, other ? 'key@example.test' : undefined, `${which}: the key's account is named only when it is another one`)
+      assert.equal(/key@example\.test: 4,500 credits/.test(balance.text), other)
+      // With no project the key pays, so the key prices it; with none the call says what to do and nothing is sent.
+      if (other) assert.equal((await run('generateImage', headless, ctx)).data.approvedCredits, 45, "a call with no project is priced for the key's account, which pays")
+      else await assert.rejects(run('generateImage', headless, ctx), which === 'no key' ? /slates login/ : /401/, `headless with ${which}`)
+      assert.ok(d.sent('GET /agent/account/read').every((q) => Object.keys(q).join() === 'path'), 'a read names a path and nothing else')
+    }
+
+    // Signed out of the app: work in a project says to sign in, whatever key is here, and sends nothing.
+    for (const [which, key] of Object.entries(KEYS)) {
+      const d = await app()
+      const client = ctxFor(d, account('app', 60), key)
+      const ctx = { ...client, desktop: () => { const c = client.desktop(); d.routes['GET /agent/account/read'] = () => ({ signedIn: false }); return c } }
+      asked.length = 0
+      for (const [name, call] of Object.entries(pricedByServer)) await assert.rejects(run(name, call, ctx), /signed out\. Sign in to the app/, `${name}, signed out, with ${which}`)
+      assert.deepEqual([d.spent(), asked], [0, []], `signed out with ${which}: nothing sent, and the key never stands in for the app`)
+      if (which.startsWith('another')) assert.equal((await getMe.run({}, ctx)).data.user.id, 'key', 'a working key still answers for itself')
+      else await assert.rejects(getMe.run({}, ctx), /signed out\. Sign in to the app/)
+    }
+
+    // 1.6.26, which cannot be asked: what it quotes itself needs no key; the rest says to update, and a working key still serves.
+    for (const [which, key] of Object.entries(KEYS)) {
+      const d = await app({ without: ['account-read'] })
+      const ctx = ctxFor(d, account('app', 60), key)
+      for (const [name, call] of Object.entries(quotedByApp)) {
+        const before = d.spent()
+        assert.equal((await run(name, call, ctx)).data.approvedCredits, 60, `${name} on 1.6.26 with ${which}: the app's own quote`)
+        assert.equal((await run(name, { ...call, confirm: true, approvedCredits: 59 }, ctx)).data.quote_exceeded, true)
+        assert.equal(d.spent(), before)
+        await run(name, { ...call, confirm: true, approvedCredits: 60 }, ctx)
+        assert.equal(d.spent(), before + 1)
+      }
+      const working = which.startsWith('another')
+      for (const [name, call] of Object.entries(pricedByServer)) {
+        const before = d.spent()
+        if (working) assert.equal((await run(name, call, ctx)).data.approvedCredits, 45, `${name} on 1.6.26 with a working key`)
+        else await assert.rejects(run(name, call, ctx), /Update Slates .*Nothing was sent or charged/, `${name} on 1.6.26 with ${which}`)
+        assert.equal(d.spent(), before)
+      }
+      assert.equal((await estimate('seedance-2.5', ctx)).data.total_credits, working ? 45 : 60, `a video estimate on 1.6.26 with ${which}`)
+      if (!working) await assert.rejects(estimate('nano-banana-3', ctx), /Update Slates/)
+      if (!working) await assert.rejects(getCreditBalance.run({}, ctx), /Update Slates/)
+      assert.deepEqual(d.sent('GET /agent/account/read'), [], '1.6.26 is never sent a route it lacks')
+    }
+
+    // The app closed: work in a project says so, and a key does not price it.
+    const closed = new SlatesDesktopClient({ token: 'check', port: 1 })
+    asked.length = 0
+    await assert.rejects(run('generateImage', pricedByServer.generateImage, { desktop: () => closed, cloud: () => KEYS["another account's key"] }), (error) => !/Model not in registry|Sign in/.test(error.message))
+    assert.deepEqual(asked, [])
+    // The server's own refusal, read through the app, is said as it is.
+    const d = await app()
+    const ctx = ctxFor(d)
+    const refusing = { ...ctx, desktop: () => { const c = ctx.desktop(); d.routes['GET /agent/account/read'] = () => ({ signedIn: true, status: 503, body: { error: 'Slates is busy.' } }); return c } }
+    await assert.rejects(run('generateImage', pricedByServer.generateImage, refusing), /503.*Slates is busy/)
+    assert.equal(d.spent(), 0)
+    console.log(`quote-ops: ${Object.keys({ ...quotedByApp, ...pricedByServer }).length} paid tools, the estimate, the balance and the account run on the app's sign-in with no key, an ended key and another account's; signed out nothing is sent; 1.6.26 quotes ${Object.keys(quotedByApp).length} of them itself`)
   }
 } finally {
   for (const server of servers) server.close()

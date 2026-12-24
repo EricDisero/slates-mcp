@@ -51,6 +51,7 @@ process.env.APPDATA = join(home, 'AppData', 'Roaming')
 try {
   const shared = await import(new URL('../packages/shared/dist/index.js', import.meta.url))
   const { SlatesCloudHttpError } = await import(new URL('../packages/shared/dist/clients/cloud.js', import.meta.url))
+  const { throughApp } = await import('./desktop-double.mjs')
   const { buildOpInput, prepareOpCall } = await import(new URL('../packages/cli/dist/commands/op.js', import.meta.url))
   const { EXIT, exitFor } = await import(new URL('../packages/cli/dist/exit-codes.js', import.meta.url))
   const { inspectJsonMcpConfigs } = await import(new URL('../packages/cli/dist/commands/mcp-config.js', import.meta.url))
@@ -221,7 +222,7 @@ try {
   // End to end on the real op: the price rises while the form is open, and the confirmed run asks again.
   let videoQuote = { costKey: 'seedance-2.5-720p-5s', credits: 60 }
   const videoSent = []
-  const videoCtx = {
+  const videoCtx = throughApp({
     cloud: () => ({ get: async (path) => { const key = new URL(path, 'http://x').searchParams.get('costKey'); return { models: [{ model: key ?? videoQuote.costKey, cost_credits: videoQuote.credits }] } } }),
     desktop: () => ({
       hasCapability: async () => true, requireCapability: async () => {},
@@ -229,7 +230,7 @@ try {
       quote: async () => videoQuote,
       post: async (path, body) => { videoSent.push([path, body]); return { success: true, background: true, generationId: 'g' } },
     }),
-  }
+  })
   const video = shared.prepareOperation(op('slates_generate_video'), { projectId: PROJECT, model: 'seedance-2.5', prompt: 'A lighthouse at dusk.', aspectRatio: '16:9', duration: 5, videoResolution: '720p', background: true })
   const rose = await runWithConsent({
     opId: 'slates_generate_video', gate: 'price-asks', args: video.call.input, hostCanAsk: true,
@@ -265,14 +266,14 @@ try {
     assert.ok(call, `${opId} accepts the public approvedCredits argument`)
     let list = 30
     const sends = []
-    const ctx = {
+    const ctx = throughApp({
       cloud: () => ({ get: async path => ({ models: [{ model: new URL(path, 'http://x').searchParams.get('costKey'), cost_credits: 24, list_credits: list }] }) }),
       desktop: () => ({ ...upscaleCtx.desktop(), post: async (_path, body) => {
         sends.push(body)
         if (sends.length === 1) throw new Error('socket hang up')
         return { asset: { id: PROJECT } }
       } }),
-    }
+    })
     let quoted
     const outcome = await runWithConsent({
       opId, gate: confirmGate(shared.toolDefinition(operation).inputSchema), args: call.input, hostCanAsk: true,

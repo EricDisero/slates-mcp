@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict'
 import { ALL_OPERATIONS, bannedTokensForSkill, findBannedTokens, refusableBannedTokens, useBrainSource } from '../packages/shared/dist/index.js'
 import { brainOrSkip } from './brain-source.mjs'
-import { clientCalls } from './desktop-double.mjs'
+import { clientCalls, throughApp } from './desktop-double.mjs'
 
 // The guides are the brain's (slates-api brain/), held as a member's server holds them, here and in any server this spawns.
 const brain = brainOrSkip('agent-facts')
@@ -78,7 +78,7 @@ const desktop = {
     ? { shots: shots.map((s) => ({ referenceCount: 0, cuts: 1, runtimeSeconds: 8, sceneName: 'Scene 1', position: 0, continues: false, ...s })), variety: null, varietySummary: '' }
     : { items: shots.map((s) => ({ shotId: s.id, name: s.name, code: s.code, model: s.model, credits: s.model ? 148 : null })) },
 }
-const listed = await call('list_shots', { projectId }, { desktop: () => desktop, cloud: () => cloud })
+const listed = await call('list_shots', { projectId }, throughApp({ desktop: () => desktop, cloud: () => cloud }))
 assert.match(listed.text, /^3 shot\(s\), at least 296 credits to fire them all \(1 could not be priced/)
 assert.match(listed.text, /\n1A SHOT-A · "Canyon wide" · seedance-2 · 148 credits · id ff2a3300-8ebc-4403-b50f-cdba85486e8a\n/)
 assert.match(listed.text, /\n— · "Pull back" · no model · unpriced · id 55565a63-8c57-461d-b2e3-089e766d20b6$/)
@@ -93,7 +93,7 @@ const bigDesktop = {
         varietySummary: '' }
     : { items: many.map((s) => ({ shotId: s.id, name: s.name, code: s.code, model: s.model, credits: 148 })) },
 }
-const big = await call('list_shots', { projectId }, { desktop: () => bigDesktop, cloud: () => cloud })
+const big = await call('list_shots', { projectId }, throughApp({ desktop: () => bigDesktop, cloud: () => cloud }))
 assert.ok(big.text.length < 10_000, `the listing is ${big.text.length} characters`)
 const firstRow = big.text.indexOf('\n0A SHOT-0 ')
 for (const part of ['150 generation(s) · 150 cut(s)', 'VARIETY: 90/150 wide', 'WORDS: 40 written']) {
@@ -117,7 +117,7 @@ const imageDesktop = {
   get: async (route) => { assert.equal(route, '/agent/assets/image'); return { data: 'AAAA', mimeType: 'image/jpeg', bytes: 3 } },
 }
 const made = await call('generate_image', { prompt: 'A lighthouse at dusk', model: 'nano-banana-3', projectId, aspectRatio: '16:9' },
-  { desktop: () => imageDesktop, cloud: () => cloud })
+  throughApp({ desktop: () => imageDesktop, cloud: () => cloud }))
 assert.equal(made.images.length, 1)
 assert.match(made.text, /first the frame edges \(is every subject whole, or is one cut off where the brief did not ask for a crop\?\), then each thing the brief named/)
 console.log('agent-facts: an inline image result names the frame-edge check before the brief')

@@ -7,7 +7,7 @@ import { defaultModelFor } from '../packages/shared/dist/prompts/model-facts.js'
 import { ALL_OPERATIONS, brainFiles, toolDefinitions, useBrainSource } from '../packages/shared/dist/index.js'
 import { imageCostKey, isGptImageModel } from '../packages/shared/dist/operations/index.js'
 import { brainOrSkip } from './brain-source.mjs'
-import { clientCalls } from './desktop-double.mjs'
+import { clientCalls, throughApp } from './desktop-double.mjs'
 
 // The cinematic catalogue is the brain's (slates-api brain/), held as a member's server holds it.
 useBrainSource(brainOrSkip('prompt-control'))
@@ -157,14 +157,14 @@ const registry = { models: [
   ...['2k', '4k', '8k'].map((r) => ({ model: `nano-banana-3-${r}`, cost_credits: r === '8k' ? 21 : 4 })),
   ...['2k', '3k'].map((r) => ({ model: imageCostKey(model, r, undefined, '16:9'), cost_credits: 2 })),
   { model: imageCostKey(model, rung, undefined, '16:9', 3), cost_credits: 3 },
-  ...['high', 'max'].flatMap((q) => ['2k', '3k', '4k'].map((r) => ({ model: `${gpt}-${q}-${r}`, cost_credits: 2 }))),
+  ...[gpt, 'gpt-image-2-6-flare'].flatMap((m) => ['high', 'max'].flatMap((q) => ['2k', '3k', '4k'].map((r) => ({ model: `${m}-${q}-${r}`, cost_credits: 2 })))),
 ] }
-const ctx = {
+const ctx = throughApp({
   cloud: () => ({ get: async () => registry }),
   desktop: () => ({ ...clientCalls, requireCapability: async () => {}, post: async (path, body) => {
     posts.push({ path, body }); return { success: true, background: true, generationId: 'mock-generation' }
   } }),
-}
+})
 const estimate = await call('estimate_generation_cost', { model, aspectRatio: '16:9' }, ctx)
 assert.equal(estimate.data.cost_key, imageCostKey(model, rung, undefined, '16:9'))
 assert.match(estimate.data.craft_card, /Inspect every reference first/)
@@ -222,11 +222,11 @@ assert.equal(posts.at(-1).body.resolution, '2k')
   const projectId = '11111111-1111-4111-8111-111111111111', sourceAssetId = '66666666-6666-4666-8666-666666666666'
   const desktopWithout = (missing) => {
     const sent = []
-    return { sent, ctx: { cloud: () => ({ get: async () => registry }), desktop: () => ({
+    return { sent, ctx: throughApp({ cloud: () => ({ get: async () => registry }), desktop: () => ({
       ...clientCalls, requireCapability: async (cap) => { if (missing.includes(cap)) throw new Error(`Update Slates: ${cap} required`) },
       // `sent` is what would spend; a quote route is asked, never sent to.
       post: async (path, body) => { if (!path.endsWith('-quote')) sent.push({ path, body }); return { success: true, background: true, generationId: 'mock-generation' } },
-    }) } }
+    }) }) }
   }
   const older = desktopWithout(['image-models-v5'])
   const made = await call('generate_image', { projectId, model: gpt, prompt: 'Room', aspectRatio: '16:9', background: true }, older.ctx)
@@ -305,7 +305,7 @@ assert.equal(posts.at(-1).body.resolution, '2k')
     const sent = []
     const shot = { id: shotId, projectId, code: 'SHOT-A', name: 'A' }
     const quote = { fingerprint: 'fp', items: [{ shotId, name: 'A', code: 'SHOT-A', model: 'gpt-image-2-5-sunburst', prompt: 'Room', cost: 0.1, credits: 3, blocked: null }], total: 3, largest: 3, unpriced: 0 }
-    return { sent, ctx: { cloud: () => ({ get: async () => registry }), desktop: () => ({
+    return { sent, ctx: throughApp({ cloud: () => ({ get: async () => registry }), desktop: () => ({
       ...clientCalls, requireCapability: async (cap) => { if (missing.includes(cap)) throw new Error(`Update Slates: ${cap} required`) },
       get: async (path, query) => {
         if (path === '/agent/shots/quote') { sent.push({ path, body: JSON.parse(query.input) }); return quote }
@@ -313,7 +313,7 @@ assert.equal(posts.at(-1).body.resolution, '2k')
         return { storyboards: [], shots: [], variety: null }
       },
       post: async (path, body) => { sent.push({ path, body }); return path === '/agent/shots/batch-generate' ? { started: 1 } : { shot } },
-    }) } }
+    }) }) }
   }
   for (const [missing, sentModel] of [[['image-models-v5'], 'gpt-image-2-5-sunburst'], [[], 'gpt-image-2-6-sunburst']]) {
     const said = (text) => missing.length
@@ -357,7 +357,7 @@ assert.equal(posts.at(-1).body.resolution, '2k')
   const omniDesktop = (missing, clipSeconds = 8) => {
     const sent = []
     const shot = { id: shotId, projectId, code: 'SHOT-A', name: 'A' }
-    return { sent, ctx: { cloud: () => ({ get: async () => omniRegistry }), desktop: () => ({
+    return { sent, ctx: throughApp({ cloud: () => ({ get: async () => omniRegistry }), desktop: () => ({
       ...clientCalls, requireCapability: async (cap) => { if (missing.includes(cap)) throw new Error(`Update Slates: ${cap} required`) },
       get: async (path) => {
         // Every id a case names is an asset of this project: an id outside it is refused before any request.
@@ -371,7 +371,7 @@ assert.equal(posts.at(-1).body.resolution, '2k')
         if (path === '/agent/reference/breakdown') return { breakdown: { segments: [] }, board: null, reused: false, source: null }
         return path.startsWith('/agent/generation') ? { success: true, background: true, generationId: 'mock-generation' } : { shot }
       },
-    }) } }
+    }) }) }
   }
   const gen = (extra) => ({ projectId, model: 'omni-flash-1-2', prompt: 'A lighthouse at dusk, one continuous shot.', aspectRatio: '16:9', duration: 8, confirm: true, approvedCredits: 9999, background: true, ...extra })
   const edit = { projectId, sourceVideoAssetId: sourceId, model: 'omni-flash-1-2-edit', prompt: 'Make it snow. Keep everything else the same.', confirm: true, approvedCredits: 9999, background: true }

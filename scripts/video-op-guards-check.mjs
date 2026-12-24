@@ -1,6 +1,7 @@
 // The video ops refuse a malformed call before any desktop or cloud request.
 // Runs against the built package (npm run build -w packages/shared first).
 import assert from 'node:assert/strict'
+import { throughApp } from './desktop-double.mjs'
 import { generateVideo, generateFromShots, editVideo, createShot, generateAudio, estimateGenerationCost, videoCostKey, VIDEO_MODELS, ELEVEN_SFX_MIN_SECONDS, hasRawAnchoredImageMention, isStandaloneHexColorTag } from '../packages/shared/dist/operations/index.js'
 import {
   MODEL_CAPABILITIES, billedReferenceSeconds, checkReferenceSeconds, checkVideoParams, maxReferenceVideosFor, previsModelIssue, referenceSecondsBounds,
@@ -125,7 +126,7 @@ for (const model of ['seedance-2.5', 'happywan', 'magi-2', 'minimax-h3']) {
   const sourceId = '22222222-2222-4222-8222-222222222222'
   const museEdit = async (sourceSeconds, extra) => {
     const posts = []
-    const ctx = {
+    const ctx = throughApp({
       desktop: () => ({
         requireCapability: async () => {},
         get: async () => ({ assets: [{ id: sourceId, code: 'VID-V1', label: 'Source', type: 'video', duration: sourceSeconds }] }),
@@ -135,7 +136,7 @@ for (const model of ['seedance-2.5', 'happywan', 'magi-2', 'minimax-h3']) {
         const key = /[?&]costKey=([^&]+)/.exec(path)
         return { models: key ? [{ model: decodeURIComponent(key[1]), cost_credits: 80 }] : [] }
       } }),
-    }
+    })
     try {
       const r = await editVideo.run(editVideo.input.parse({ projectId, sourceVideoAssetId: 'VID-V1', prompt: 'Make it night.', ...extra }), ctx)
       return { variant: r.data?.variant, message: r.data?.message, posts }
@@ -160,7 +161,7 @@ for (const model of ['seedance-2.5', 'happywan', 'magi-2', 'minimax-h3']) {
 // prompt, names the model it asked for, and says nothing where the task is sent by name.
 {
   const imageId = '33333333-3333-4333-8333-333333333333'
-  const ctx = {
+  const ctx = throughApp({
     desktop: () => ({
       requireCapability: async () => {}, hasCapability: async () => false,
       get: async () => ({ assets: [{ id: imageId, code: 'IMG-A1', label: 'Bench', type: 'image' }] }),
@@ -169,7 +170,7 @@ for (const model of ['seedance-2.5', 'happywan', 'magi-2', 'minimax-h3']) {
       const key = /[?&]costKey=([^&]+)/.exec(path)
       return { models: key ? [{ model: decodeURIComponent(key[1]), cost_credits: 80 }] : [] }
     } }),
-  }
+  })
   const ask = async (model, extra) => (await generateVideo.run(generateVideo.input.parse({
     model, projectId, prompt: 'Remove the tripod from the bench.', aspectRatio: '16:9', duration: 5, ingredientAssetIds: ['IMG-A1'], ...extra,
   }), ctx)).data ?? {}
@@ -335,10 +336,10 @@ const recommended = [...hint.slice(hint.indexOf('Roughly')).matchAll(/(\d+(?:\.\
 assert.ok(recommended.length >= 3, 'the refusal recommends lengths')
 for (const seconds of recommended) assert.equal(await sfx(seconds), null, `the refusal recommends ${seconds}s and the op refuses it`)
 
-const speechCtx = {
+const speechCtx = throughApp({
   desktop: () => ({ requireCapability: async () => {} }),
   cloud: () => ({ get: async () => ({ models: [{ model: 'seed-tts-3-10000c', cost_credits: 24 }] }) }),
-}
+})
 const seedSpeech = (prompt) => generateAudio.run(generateAudio.input.parse({ projectId, model: 'seed-tts-3', voiceId: 'fixture', prompt }), speechCtx)
 for (const size of [9997, 9998]) {
   const speech = await seedSpeech('a'.repeat(size) + '😀😀')
@@ -438,12 +439,12 @@ await assert.rejects(seedSpeech('a'.repeat(9999) + '漢'), /10000.*characters/, 
         return { models: key ? models.filter((m) => m.model === key) : models }
       },
     }
-    return { ctx: { desktop: () => desktop, cloud: () => cloud }, calls }
+    return { ctx: throughApp({ desktop: () => desktop, cloud: () => cloud }), calls, registry: cloud }
   }
 
   // The HappyWan reference key names the input + output bill, including when the registry prices it on demand.
   {
-    const { ctx, calls } = makeMockCtx()
+    const { ctx, calls, registry } = makeMockCtx()
     // The HappyWan 4K key names its input seconds: without that reference it never becomes an output-only take.
     for (const [clips, said] of [[[], /needs a reference video/], [[3], /price as happywan-vref-4k-5s-in3s/]]) {
       const primeKey = 'happywan-vref-4k-5s-in5s'
@@ -454,7 +455,7 @@ await assert.rejects(seedSpeech('a'.repeat(9999) + '漢'), /10000.*characters/, 
     }
     const model = 'happywan-vref-720p-15s'
     // Some registries return this price only when queried by exact key.
-    const dynamic = { cloud: () => ({ get: path => path.includes('?') ? ctx.cloud().get(path) : { models: [] } }) }
+    const dynamic = { cloud: () => ({ get: path => path.includes('?') ? registry.get(path) : { models: [] } }) }
     assert.equal((await estimateGenerationCost.run({ model }, dynamic)).data.cost_key, model)
     const call = { projectId, model, prompt: 'A dancer crosses the room.', aspectRatio: '16:9',
       videoReferenceAssetIds: ['VID-V2'], videoReferenceSecondsEach: [5], confirm: true, approvedCredits: 9999 }

@@ -20,6 +20,8 @@ import { MINIMAX_MAX_REFERENCE, minimaxMaxReferenceTokens, MODEL_CAPABILITIES, R
 
 import { z } from 'zod/v3'
 import { SlatesCloudClient, SlatesCloudHttpError, type SlatesUserInfo, type CreditsBalance, type ModelRegistryResponse } from '../clients/cloud.js'
+import { NoSlatesAccountError, SlatesAccount } from '../clients/account.js'
+import { creditCost, listCredits, priceOf } from './price.js'
 import { DesktopTimeoutError, SlatesDesktopClient } from '../clients/desktop.js'
 import { DesktopUnreachableError } from '../auth.js'
 import { BlenderBridgeClient, BLENDER_SETUP_HINT, RENDER_TIMEOUT_MS } from '../clients/blender.js'
@@ -569,20 +571,6 @@ export const INWORLD_VOICE_CLONE = (() => {
   return spec
 })()
 
-function creditCost(m: { cost_credits?: number; cost_cents?: number } | undefined): number {
-  if (!m) return 0
-  return m.cost_credits ?? m.cost_cents ?? 0
-}
-
-/**
- * A key's list price: what the desktop quotes, so the unit a desktop ceiling
- * (`maxCredits`) is held in. `creditCost` is what the account is debited; the
- * registry sends `list_credits` only where its tier pays something else.
- */
-function listCredits(m: { cost_credits?: number; cost_cents?: number; list_credits?: number } | undefined): number {
-  return m?.list_credits ?? creditCost(m)
-}
-
 function fmtCredits(credits: number): string {
   return `${Math.round(credits).toLocaleString('en-US')} credits`
 }
@@ -711,9 +699,9 @@ interface WorkspaceProjects {
 }
 
 async function activePackContext(activePack: ActiveDirectorPack | null | undefined, ctx: OperationContext) {
-  if (activePack?.guides.length && ctx.cloud && !servedBrain().entitledPacks?.includes(activePack.id)) {
+  if (activePack?.guides.length && !servedBrain().entitledPacks?.includes(activePack.id)) {
     // A long-running external server can be holding the brain from before this pack was installed.
-    await refreshServedBrain(ctx.cloud, { force: true })
+    await refreshServedBrain(() => new SlatesAccount(ctx), { force: true })
   }
   return activePack ? { _activePack: {
     ...activePack,
@@ -2442,13 +2430,33 @@ export const extractVideoFrame: Operation<{ projectId: string; assetId: string; 
   },
 }
 
+/** Whether this computer holds a cloud key, which pays for headless calls. */
+function hasKey(ctx: OperationContext): boolean {
+  try {
+    ctx.cloud()
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** The account that pays for work in a project, and the cloud key's own when that is somebody else's. */
+async function payingAccounts(ctx: OperationContext): Promise<{ me: SlatesUserInfo; headless?: SlatesUserInfo['user'] }> {
+  const [me, key] = await Promise.all([
+    new SlatesAccount(ctx).get<SlatesUserInfo>('/api/agent/me'),
+    // An ended or unreachable key pays for nothing, so it is nobody's account here.
+    hasKey(ctx) ? ctx.cloud().get<SlatesUserInfo>('/api/agent/me').catch(() => null) : null,
+  ])
+  return { me, ...(key?.user && key.user.id !== me.user.id ? { headless: key.user } : {}) }
+}
+
 export const getMe: Operation<Record<string, never>> = {
   id: 'slates_get_me',
-  description: 'Identity, license tier, and credit balance for the connected Slates account.',
+  description: 'Identity, license tier, and credit balance for the connected Slates account: the one signed in to the app, which pays for work in a project. `headless_account` appears only when this computer\'s cloud key is another account\'s, which pays for calls without a project.',
   input: z.object({}).strict(),
   async run(_input, ctx) {
-    const me = await ctx.cloud().get<SlatesUserInfo>('/api/agent/me')
-    return ok(me)
+    const { me, headless } = await payingAccounts(ctx)
+    return ok({ ...me, ...(headless ? { headless_account: { email: headless.email, tier: headless.tier, credit_balance: headless.credit_balance ?? headless.credit_balance_cents ?? 0 } } : {}) })
   },
 }
 
@@ -2457,9 +2465,16 @@ export const getCreditBalance: Operation<Record<string, never>> = {
   description: 'Current credit balance only (credits never expire); slates_get_me also returns identity and license tier. Read it to answer a balance question or to check there is enough for a quoted total.',
   input: z.object({}).strict(),
   async run(_input, ctx) {
-    const r = await ctx.cloud().get<CreditsBalance>('/api/agent/credits/balance')
+    const [r, headless] = await Promise.all([
+      new SlatesAccount(ctx).get<CreditsBalance>('/api/agent/credits/balance'),
+      hasKey(ctx) ? payingAccounts(ctx).then((accounts) => accounts.headless, () => undefined) : undefined,
+    ])
     const credits = r.credit_balance ?? r.credit_balance_cents ?? 0
-    return ok({ success: r.success, credit_balance: credits }, `Balance: ${fmtCredits(credits)}.`)
+    const other = headless ? headless.credit_balance ?? headless.credit_balance_cents ?? 0 : undefined
+    return ok(
+      { success: r.success, credit_balance: credits, ...(headless ? { headless_account: { email: headless.email, credit_balance: other } } : {}) },
+      `Balance: ${fmtCredits(credits)}.` + (headless ? ` That is the account signed in to the Slates app, which pays for work in a project. A call without a project is paid by this computer's cloud key, ${headless.email}: ${fmtCredits(other ?? 0)}.` : ''),
+    )
   },
 }
 
@@ -2470,7 +2485,7 @@ export const listAvailableModels: Operation<{ filter?: string }> = {
     filter: z.string().optional().describe('Substring match on the model key, e.g. "kling-v4.5" or "seedance"'),
   }),
   async run(input, ctx) {
-    const r = await ctx.cloud().get<ModelRegistryResponse>('/api/agent/models')
+    const r = await new SlatesAccount(ctx).get<ModelRegistryResponse>('/api/agent/models')
     // The server keeps a retired seat's keys for older desktops; an agent is never offered them.
     let models = r.models.filter((m) => !retiredModelOfKey(m.model))
     if (input.filter) {
@@ -2787,7 +2802,14 @@ export const estimateGenerationCost: Operation<{
       input.videoResolution = draftResolution(video?.model, input.videoResolution ?? video?.videoResolution)
     }
     if (input.batch || video?.batch) assertBatch(video?.model)
-    const registry = await ctx.cloud().get<ModelRegistryResponse>('/api/agent/models')
+    const account = new SlatesAccount(ctx)
+    let unasked: NoSlatesAccountError | undefined
+    const registry = await account.get<ModelRegistryResponse>('/api/agent/models').catch(async (error: unknown) => {
+      // An app too old to be asked its prices still quotes a video, so this goes on to the key and asks for that.
+      if (!video || !(error instanceof NoSlatesAccountError) || !(await account.appIsTooOld())) throw error
+      unasked = error
+      return { models: [] } as Pick<ModelRegistryResponse, 'models'>
+    })
     const liveModels = registry.models.filter((m) => !retiredModelOfKey(m.model))
     const byKey = new Map(liveModels.map((m) => [m.model, creditCost(m)]))
     const byListKey = new Map(liveModels.map((m) => [m.model, listCredits(m)]))
@@ -2957,7 +2979,17 @@ export const estimateGenerationCost: Operation<{
       }
     }
 
-    await loadDynamicPrice(ctx, byKey, key, byListKey)
+    if (!unasked) await loadDynamicPrice(account, byKey, key, byListKey)
+    else {
+      const { model, duration, videoResolution, sound, seedanceFace, seedanceRealFace } = { ...video, ...input, model: video!.model, duration: input.duration ?? video!.duration }
+      const quote = await ctx.desktop().quote<{ costKey: string; credits: number }>('/agent/generation/video-quote', 'request', {
+        model, duration, videoResolution: videoResolution ?? defaultVideoResolutionFor(model), sound, seedanceFace, seedanceRealFace,
+        seedanceDraft: input.seedanceDraft, ...(input.batch ? { batch: true } : {}), aspectRatio: input.aspectRatio, prompt: input.prompt ?? 'A quote.',
+      }).catch(() => null)
+      // The desktop prices the clip alone: with references in the key, its figure is another job's.
+      if (!key || quote?.costKey !== key) throw unasked
+      byKey.set(key, quote.credits)
+    }
     const perCredits = key != null ? byKey.get(key) : undefined
     const perListCredits = key != null ? (byListKey.get(key) ?? perCredits) : undefined
     if (key != null && perCredits == null && key !== input.model) {
@@ -4604,13 +4636,7 @@ async function sheetConfirmGate(
 ): Promise<OperationResult | null> {
   const inputImages = billsEachInputImage(model) ? await inputImageCount() : 0
   const costKey = imageCostKey(model, defaultImageResolutionFor(model), SHEET_TOOL_GPT_QUALITY, SHEET_TOOL_ASPECT_RATIO, inputImages)
-  const cloud = ctx.cloud()
-  const registry = await cloud.get<ModelRegistryResponse>('/api/agent/models')
-  const entry = registry.models.find((m) => m.model === costKey) ??
-    (await cloud.get<ModelRegistryResponse>(`/api/agent/models?costKey=${encodeURIComponent(costKey)}`)).models[0]
-  if (!entry) throw new Error(`Model not in registry: ${costKey}`)
-  const credits = creditCost(entry)
-  const list = listCredits(entry)
+  const { credits, list } = await priceOf(ctx, costKey, { inProject: true })
   const requested = requestedCredits(ctx, input)
   if (requested != null && list > requested) return toolPriceChanged(`${model} sheet`, requested, { credits: list, costKey })
   if (!asksFirst(ctx, input, credits > CONFIRM_CREDITS || !!input.baseAssetId)) return null
@@ -5370,16 +5396,12 @@ export const generateImage: Operation<{
     const costKey = videoRung
       ? nb3VideoToImageCostKey(videoRung)
       : imageCostKey(imageModel, resolution, input.quality, input.aspectRatio ?? '1:1', referenceAssetIds.length)
-    const cloud = ctx.cloud()
-    const registry = await cloud.get<ModelRegistryResponse>('/api/agent/models')
-    const entry = registry.models.find((m) => m.model === costKey) ??
-      (await cloud.get<ModelRegistryResponse>(`/api/agent/models?costKey=${encodeURIComponent(costKey)}`)).models[0]
-    if (!entry) throw new Error(`Model not in registry: ${costKey}`)
-    const totalCents = creditCost(entry) * (input.count ?? 1)
+    const price = await priceOf(ctx, costKey, { inProject: !!input.projectId })
+    const totalCents = price.credits * (input.count ?? 1)
     // A seat that bills each input picture is held to a ceiling in the desktop's unit (list credits): the quote, or a
     // higher approved figure, which a confirm shows the user first (`toolCeiling`).
     const holdQuote = !!input.projectId && (videoReference || billsEachInputImage(sentModel))
-    const listQuote = listCredits(entry) * (input.count ?? 1)
+    const listQuote = price.list * (input.count ?? 1)
     const ceiling = toolCeiling(listQuote, holdQuote ? requestedCredits(ctx, input) : undefined)
     // A headless purchase is made under an id minted here and named in every reply, so a call whose answer is lost
     // is repeated with it and returns what it bought (`/proxy/generate` keeps one live job per id).
@@ -5547,7 +5569,7 @@ export const generateImage: Operation<{
       const requestedCount = input.count ?? 1
       // Each image is its own billed request and a failed one is refunded, so a partial batch cost the
       // saved images, not the quoted total.
-      const chargedCents = partialFailure ? creditCost(entry) * assetList.length : totalCents
+      const chargedCents = partialFailure ? price.credits * assetList.length : totalCents
       return {
         // The pixels are ALREADY here when the disk read worked, so the
         // review pointer says "look at what you have", not "call another op".
@@ -5604,6 +5626,7 @@ export const generateImage: Operation<{
     // The server keeps the job a submit bought under this id, so an answer lost on the way back is asked for by it
     // (below), and a call that still cannot tell hands the id back to be repeated with, never a fresh one.
     const generationId = pressId as string
+    const cloud = ctx.cloud()
     type ProxySubmit = { success: boolean; data?: { images?: Array<{ url?: string }> }; jobId?: string; error?: string }
     approvedSpend(ctx, input)
     const submitted = await cloud.post<ProxySubmit | null>('/proxy/generate', {
@@ -5878,13 +5901,7 @@ export const editImage: Operation<{
         ? `${imageCostKey(editModel, resolution)}-edit`
         : imageCostKey(editModel, resolution, input.quality, input.aspectRatio, 1 + (input.referenceAssetIds?.length ?? 0))
     const costKey = quote?.costKey ?? legacyKey()
-    const cloud = ctx.cloud()
-    const registry = await cloud.get<ModelRegistryResponse>('/api/agent/models')
-    const entry = registry.models.find((m) => m.model === costKey) ??
-      (await cloud.get<ModelRegistryResponse>(`/api/agent/models?costKey=${encodeURIComponent(costKey)}`)).models[0]
-    if (!entry) throw new Error(`Model not in registry: ${costKey}`)
-    const totalCents = creditCost(entry)
-    const listQuote = listCredits(entry)
+    const { credits: totalCents, list: listQuote } = await priceOf(ctx, costKey, { inProject: true, quoted: quote?.credits })
     const requested = requestedCredits(ctx, input)
     if (requested != null && listQuote > requested) return toolPriceChanged(`${editModel} edit`, requested, { credits: listQuote, costKey })
 
@@ -7420,8 +7437,6 @@ export const generateVideo: Operation<{
       negativePrompt: input.negativePrompt,
       ...folderBody(input.folderId),
     }
-    const cloud = ctx.cloud()
-    const registry = await cloud.get<ModelRegistryResponse>('/api/agent/models')
     // The desktop's quote: the key its handler bills and its credits, which the submission below is
     // held to (`maxCredits`). Null on a desktop before 'video-quote'.
     const quote = desktopQuotes
@@ -7459,19 +7474,12 @@ export const generateVideo: Operation<{
           'Real-person generation needs consent: confirm with the user that they hold the rights/consent to this likeness, then retry with realFaceConsent=true.',
       })
     }
-    const entry = registry.models.find((m) => m.model === costKey) ??
-      (await cloud.get<ModelRegistryResponse>(`/api/agent/models?costKey=${encodeURIComponent(costKey)}`)).models[0]
-    if (!entry) {
-      throw new Error(
-        `Model variant not in registry: ${costKey}. ` +
-          // Prefixes DERIVED from the model list, so a new family cannot be
-          // missing from the hint the way minimax-h3 was on day one.
-          `Available video models: ${registry.models.filter((m) => VIDEO_MODELS.some((v) => m.model.startsWith(v.split('.')[0]))).map((m) => m.model).slice(0, 20).join(', ')}`
-      )
-    }
-    const totalCents = creditCost(entry)
+    const price = await priceOf(ctx, costKey, { inProject: true, quoted: quote?.credits })
+    const totalCents = price.credits
     // What the send is held to, in the desktop's unit (list credits): its own quote, else the registry's list price.
-    const quotedCredits = quote?.credits ?? listCredits(entry)
+    const quotedCredits = quote?.credits ?? price.list
+    // A second size or model named beside this one, for a hint: left out where its price cannot be read.
+    const besides = (key: string): Promise<number | undefined> => priceOf(ctx, key, { inProject: true }).then((p) => p.credits, () => undefined)
     // The price the user approved binds the call that spends: a reference re-measured longer or a
     // character that gained a billed picture since the pre-flight is asked about again, never run.
     const approvedCredits = requestedCredits(ctx, input)
@@ -7530,8 +7538,7 @@ export const generateVideo: Operation<{
             sound: input.sound,
             videoReferenceSecondsEach: referenceClips,
           })
-          const seedanceEntry = registry.models.find((m) => m.model === seedanceKey)
-          if (seedanceEntry) recommendedCredits = creditCost(seedanceEntry)
+          recommendedCredits = await besides(seedanceKey)
         }
         const codes = resolvedVideoRefs
           .map((r) => r?.code ?? r?.label ?? r?.id)
@@ -7630,15 +7637,12 @@ export const generateVideo: Operation<{
         seedanceRealFace: quote?.costKey ? quote.costKey.includes('-realface-') : input.seedanceRealFace,
         referenceImages: minimaxRefImageCount(input),
       })
-      const draftEntry = registry.models.find((m) => m.model === draftKey)
-      if (draftEntry) {
-        const candidate = creditCost(draftEntry)
-        if (candidate < totalCents) {
-          draftCredits = candidate
-          draftHint =
-            `Draft hint: a 480p draft costs ${fmtCredits(candidate)} vs ${fmtCredits(totalCents)} at ${input.videoResolution} (no blocking/motion ref locks motion yet)` +
-            ' — test motion on a draft (seedanceDraft=true) and finish keepers with slates_finish_draft.'
-        }
+      const candidate = await besides(draftKey)
+      if (candidate !== undefined && candidate < totalCents) {
+        draftCredits = candidate
+        draftHint =
+          `Draft hint: a 480p draft costs ${fmtCredits(candidate)} vs ${fmtCredits(totalCents)} at ${input.videoResolution} (no blocking/motion ref locks motion yet)` +
+          ' — test motion on a draft (seedanceDraft=true) and finish keepers with slates_finish_draft.'
       }
     }
 
@@ -7743,19 +7747,10 @@ export const generateVideo: Operation<{
     })
     if (result.quoteExceeded) {
       const exceeded = result.quoteExceeded
-      const isDiscountedTier = entry.list_credits != null && entry.list_credits !== totalCents
-      let exceededDebit: number | undefined
-      if (isDiscountedTier) {
-        if (exceeded.costKey === costKey) {
-          exceededDebit = totalCents
-        } else {
-          const exceededEntry = registry.models.find((m) => m.model === exceeded.costKey) ??
-            (await cloud.get<ModelRegistryResponse>(`/api/agent/models?costKey=${encodeURIComponent(exceeded.costKey)}`).catch(() => ({ models: [] }))).models[0]
-          if (exceededEntry && exceededEntry.list_credits != null) {
-            exceededDebit = creditCost(exceededEntry)
-          }
-        }
-      }
+      const isDiscountedTier = price.list !== totalCents
+      const exceededDebit = !isDiscountedTier ? undefined
+        : exceeded.costKey === costKey ? totalCents
+        : await priceOf(ctx, exceeded.costKey, { inProject: true }).then((p) => p.list !== p.credits ? p.credits : undefined, () => undefined)
       return ok(videoPriceChanged(input.model, exceeded.costKey, exceeded.credits, quotedCredits, {
         debit: exceededDebit,
         fingerprint: exceeded.fingerprint,
@@ -8145,10 +8140,8 @@ export const generateAudio: Operation<{
       }
     }
 
-    // ── Cost — from the CLOUD registry, keyed by the SAME builder the desktop
+    // ── Cost — from the paying account's registry, keyed by the SAME builder the desktop
     //    and the proxy use. Never quote a price from memory. ──
-    const cloud = ctx.cloud()
-    const registry = await cloud.get<ModelRegistryResponse>('/api/agent/models')
     const costKey =
       wireModel === 'seed-audio'
         ? `seed-audio-${clampAudioSeconds(seconds ?? SEED_AUDIO_DEFAULT_SECONDS, SEED_AUDIO_MIN_SECONDS, SEED_AUDIO_MAX_SECONDS, SEED_AUDIO_DEFAULT_SECONDS)}s`
@@ -8158,16 +8151,7 @@ export const generateAudio: Operation<{
             characters: isTtsModel(input.model) ? promptLengthFor(input.model, input.prompt) : undefined,
             cloneMode,
           })
-    const entry = registry.models.find((m) => m.model === costKey) ??
-      (await cloud.get<ModelRegistryResponse>(`/api/agent/models?costKey=${encodeURIComponent(costKey)}`)).models[0]
-    if (!entry) {
-      throw new Error(
-        `Audio variant not in registry: ${costKey}. Available audio models: ${AUDIO_MODELS.join(' | ')}.`
-      )
-    }
-    const totalCents = creditCost(entry)
-
-    const listQuote = listCredits(entry)
+    const { credits: totalCents, list: listQuote } = await priceOf(ctx, costKey, { inProject: true })
     const requested = requestedCredits(ctx, input)
     if (requested != null && listQuote > requested) return toolPriceChanged(`${input.model} audio`, requested, { credits: listQuote, costKey })
 
@@ -8489,14 +8473,8 @@ export const editVideo: Operation<{
         })
       : omniFlashEditCostKey(billedSeconds, (input.videoResolution ?? defaultVideoResolutionFor('omni-flash-1-2-edit')) as VideoResolution)
 
-    const cloud = ctx.cloud()
-    const registry = await cloud.get<ModelRegistryResponse>('/api/agent/models')
-    const entry = registry.models.find((m) => m.model === costKey) ??
-      (await cloud.get<ModelRegistryResponse>(`/api/agent/models?costKey=${encodeURIComponent(costKey)}`)).models[0]
-    if (!entry) throw new Error(`Model variant not in registry: ${costKey}`)
-    const totalCents = creditCost(entry)
-    // What the edit is approved at and sent held to, in the desktop's unit.
-    const quotedCredits = listCredits(entry)
+    // `list` is what the edit is approved at and sent held to, in the desktop's unit.
+    const { credits: totalCents, list: quotedCredits } = await priceOf(ctx, costKey, { inProject: true })
     const requested = requestedCredits(ctx, input)
     if (requested != null && quotedCredits > requested) return toolPriceChanged(`${model} edit`, requested, { credits: quotedCredits, costKey })
 
@@ -9354,13 +9332,6 @@ interface UpscaleQuote {
   credits: number | null; refused?: string
 }
 
-async function studioImagePrice(ctx: OperationContext, costKey: string) {
-  const registry = await ctx.cloud().get<ModelRegistryResponse>(`/api/agent/models?costKey=${encodeURIComponent(costKey)}`)
-  const entry = registry.models.find(model => model.model === costKey)
-  if (!entry || creditCost(entry) <= 0) throw new Error(`Model not in registry: ${costKey}`)
-  return { credits: creditCost(entry), list: listCredits(entry) }
-}
-
 /** The image model Studio runs; its capability row caps the SVG's reference images. */
 const NB3_STUDIO_MODEL = 'nano-banana-3'
 
@@ -9434,7 +9405,7 @@ export const imageStudio: Operation<z.infer<typeof studioImageInput>> = {
     const overCap = referenceCapRefusal(NB3_STUDIO_MODEL, svgImages.size, imageReferenceCap(NB3_STUDIO_MODEL), 'referenceAssetIds')
     if (overCap) return ok(overCap)
     const echo = describeResolvedRefs(refInputs, refs)
-    const price = await studioImagePrice(ctx, costKey)
+    const price = await priceOf(ctx, costKey, { inProject: true })
     const requestId = input.requestId ?? randomUUID()
     const placed = await orderPlaced(desktop, 'studio', input.requestId)
     if (!placed && asksFirst(ctx, input, price.credits > CONFIRM_CREDITS)) {
@@ -9498,7 +9469,7 @@ export const upscaleImage: Operation<{
     const resolution = input.resolution ?? '2k'
     const costKey = input.engine === 'nano-banana-3' ? nb3UpsampleCostKey(resolution) : undefined
     const quote = costKey ? null : await desktop.get<UpscaleQuote>('/agent/generation/upscale-quote', { projectId, assetId: ref.id, factor: String(input.factor) })
-    const price = costKey ? await studioImagePrice(ctx, costKey) : null
+    const price = costKey ? await priceOf(ctx, costKey, { inProject: true }) : null
     const credits = price?.credits ?? quote?.credits
     if (credits == null) throw new Error(quote?.refused ?? 'This picture cannot be upscaled at that size.')
     const list = price?.list ?? credits
@@ -14614,13 +14585,13 @@ interface ShotDetail extends ShotSummary {
 
 /** Fetch a dynamic cloud cost key for the standalone generation estimate. */
 async function loadDynamicPrice(
-  ctx: OperationContext,
+  account: SlatesAccount,
   byKey: Map<string, number>,
   key: string | null,
   byListKey?: Map<string, number>,
 ): Promise<void> {
   if (!key || byKey.has(key)) return
-  const response = await ctx.cloud().get<ModelRegistryResponse>(`/api/agent/models?costKey=${encodeURIComponent(key)}`)
+  const response = await account.get<ModelRegistryResponse>(`/api/agent/models?costKey=${encodeURIComponent(key)}`)
   for (const row of response.models) {
     byKey.set(row.model, creditCost(row))
     byListKey?.set(row.model, listCredits(row))
@@ -16300,8 +16271,7 @@ function memberGuideCatalog(ctx: OperationContext): Promise<{ entries: GuideCata
 
 async function fetchMemberGuideCatalog(ctx: OperationContext): Promise<{ entries: GuideCatalogEntry[]; access: string }> {
   try {
-    // Request first: a missing token throws here, before any timer exists.
-    const request = ctx.cloud().get<{ skills: Array<{ name: string; description: string; tier: string }> }>('/members/manifest.json')
+    const request = new SlatesAccount(ctx).get<{ skills: Array<{ name: string; description: string; tier: string }> }>('/members/manifest.json')
     let timer: ReturnType<typeof setTimeout> | undefined
     const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('Member guide check timed out')), MEMBER_CATALOG_TIMEOUT_MS) })
     const manifest = await Promise.race([request, timeout]).finally(() => clearTimeout(timer))
@@ -16340,7 +16310,7 @@ export const getPromptingGuide: Operation<{ topic?: string; depth?: GuideDepth; 
       const { buildAgentDoctrine } = await import('../prompts/agent-doctrine.js')
       // Its per-model guide line reads the served brain, so the brain is checked first: a signed-in user whose brain
       // is not cached yet is otherwise told to connect.
-      if (ctx?.cloud) await refreshServedBrain(ctx.cloud)
+      if (ctx) await refreshServedBrain(() => new SlatesAccount(ctx))
       const content = buildAgentDoctrine({ surface: 'mcp' })
       return { text: content, data: { topic: WORKING_METHOD_TOPIC, bytes: Buffer.byteLength(content, 'utf8'), guide: content } }
     }
@@ -16357,7 +16327,7 @@ export const getPromptingGuide: Operation<{ topic?: string; depth?: GuideDepth; 
     const hyperframes = await loadHyperframes()
     // The playbooks, rules and model guides come from the account's tier (skills/served.ts): checked against the
     // server at most every ten minutes, the cache when it cannot be reached.
-    if (ctx?.cloud) await refreshServedBrain(ctx.cloud)
+    if (ctx) await refreshServedBrain(() => new SlatesAccount(ctx))
     const served = servedBrain()
     // A playbook past the account's tier: the job still runs, on the general rules, and the user hears once where
     // the playbook lives (the server's own words).
@@ -16427,7 +16397,7 @@ export const getPromptingGuide: Operation<{ topic?: string; depth?: GuideDepth; 
     const privateEntry = member.entries.find(entry => entry.name === topic)
     if (privateEntry) {
       // The feed's 402/404 bodies are purchase pages; the agent needs the fact, not the page.
-      const result = await ctx.cloud().get<{ markdown: string }>(`/members/skills/${encodeURIComponent(privateEntry.name)}.md?format=json`).catch((error: unknown) => {
+      const result = await new SlatesAccount(ctx).get<{ markdown: string }>(`/members/skills/${encodeURIComponent(privateEntry.name)}.md?format=json`).catch((error: unknown) => {
         if (error instanceof SlatesCloudHttpError && error.status === 402) throw new SlatesCloudHttpError(`${privateEntry.name} needs an active skills entitlement; bundled guides remain available.`, 402)
         if (error instanceof SlatesCloudHttpError && error.status === 404) throw new SlatesCloudHttpError(`${privateEntry.name} is no longer in the member feed.`, 404)
         throw error

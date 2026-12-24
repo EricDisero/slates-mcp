@@ -862,7 +862,8 @@ function zodDescriptions(op) {
         if (tag) legacy.set(m[2], tag[1].trim())
       }
     }
-    const opsSrc = readFileSync(join(sharedRoot, 'src', 'operations', 'index.ts'), 'utf8')
+    // The ops, and the one client that asks the app on their behalf (the account's prices, balance and guides).
+    const opsSrc = ['operations/index.ts', 'clients/account.ts'].map((file) => readFileSync(join(sharedRoot, 'src', file), 'utf8')).join('\n')
     const called = new Set()
     for (const m of opsSrc.matchAll(/desktop(?:\(\))?\s*\.\s*(?:get|post|put|delete|request|quote)\s*(?:<[^(]*?>)?\s*\(\s*['"`]([^'"`]+)['"`]/gs)) {
       // A templated path cannot be matched against a static route table; none
@@ -992,7 +993,8 @@ function zodDescriptions(op) {
       }
     }
     // A token an op only asks about (`hasCapability`) must be advertised too, or its newer route is never taken.
-    const asked = [...opsSrc.matchAll(/hasCapability\(\s*'([^']+)'/g)].map((x) => x[1])
+    const accountSrc = readFileSync(join(sharedRoot, 'src', 'clients', 'account.ts'), 'utf8')
+    const asked = [...`${opsSrc}\n${accountSrc}`.matchAll(/hasCapability\(\s*'([^']+)'/g)].map((x) => x[1])
     const unknown = [...new Set([...used, ...asked])].filter((t) => !nowCaps.has(t))
     const doctorSrc = readFileSync(join(repoRoot, 'packages', 'cli', 'src', 'commands', 'doctor.ts'), 'utf8')
     const doctorList = /REQUIRED_CAPABILITIES[^=]*=\s*\[([\s\S]*?)\n\]/.exec(doctorSrc)?.[1] ?? ''

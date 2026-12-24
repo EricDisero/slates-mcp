@@ -21,7 +21,7 @@ import {
   parseSkillMetadata,
   MODEL_CAPABILITIES,
   MODEL_FACTS,
-  SlatesCloudClient,
+  SlatesAccount,
   buildMcpInstructions,
   BRAIN_ROUTER,
   MY_BRAIN_TOPIC,
@@ -51,8 +51,8 @@ import { toolNote } from './tool-note.js'
 // @slatesvideo/shared as an MCP tool. Both the desktop server and the
 // cloud API are reached through env-discovered creds in
 // ~/.slates/agent-connection.json — no env vars to set, no config to
-// fiddle with. The user just runs `slates login` or toggles "Connect
-// Claude Code" in Slates Settings, then adds:
+// fiddle with. The user signs in to the app and connects it in Settings →
+// AI tools (`slates login` is for work without the app), then adds:
 //
 //   { "command": "npx", "args": ["-y", "@slatesvideo/mcp-server"] }
 //
@@ -544,7 +544,7 @@ server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
       // 🚨 READ LIVE, NEVER EMBEDDED. A price baked into the package at build
       // time is wrong on the next rate change, and REAL NUMBERS ONLY exists to
       // stop exactly that number reaching a user.
-      const registry = await new SlatesCloudClient().get<{
+      const registry = await new SlatesAccount(defaultContext()).get<{
         models: Array<{ model: string; cost_credits?: number; cost_cents?: number }>
       }>('/api/agent/models')
       return [
@@ -643,7 +643,7 @@ async function main(): Promise<void> {
   if (!BUNDLED) void refreshLatestVersion(PKG_NAME)
   // The playbooks, rules and model guides by the account's tier (shared skills/served.ts): the cache serves this
   // session at once, and the first guide answer waits for this check if it is still in flight.
-  void refreshServedBrain(() => new SlatesCloudClient()).then((brain) => {
+  void refreshServedBrain(() => new SlatesAccount(defaultContext())).then((brain) => {
     console.error(`[slates-mcp] brain: ${Object.keys(brain.files).length} files from the ${brain.source}${brain.problem ? ` (${brain.problem})` : ''}`)
   })
   // My brain files long unused move to its archive/ (skills/my-brain.ts): at most once a day, and never

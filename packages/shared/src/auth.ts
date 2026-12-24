@@ -153,7 +153,8 @@ export class MissingCloudTokenError extends Error {
   code = 'CLOUD_TOKEN_MISSING'
   constructor() {
     super(
-      'No Slates cloud token found. Run `slates login` to authorize, or open Slates → Settings → AI tools → Send link.'
+      'No Slates account to use here. Open the Slates app and sign in: work in a project (projectId) needs no key. ' +
+        'To work without the app, run `slates login` for a cloud key.'
     )
   }
 }
@@ -162,7 +163,7 @@ export class MissingDesktopServerError extends Error {
   code = 'DESKTOP_SERVER_MISSING'
   constructor() {
     super(
-      'Slates desktop is not running with its local server on. Open Slates → Settings → AI tools and connect (Send link, or Connect without the email link).'
+      'Slates desktop is not running with its local server on. Open Slates → Settings → AI tools and connect (Email authorization link, or Enable local bridge).'
     )
   }
 }

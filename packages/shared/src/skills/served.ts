@@ -130,7 +130,8 @@ export function brainFiles(): Readonly<Record<string, string>> {
 
 interface CloudGet {
   get<T>(path: string): Promise<T>
-  /** The hash of the credential it sends (SlatesCloudClient); without one, the CLI login's is assumed. */
+  /** The hash of the credential it sends (SlatesCloudClient), null for the desktop app's own sign-in (SlatesAccount);
+   *  without one, the CLI login's is assumed. Read after an answer: SlatesAccount learns who answers by asking. */
   readonly credentialKey?: string | null
 }
 
@@ -175,9 +176,11 @@ export function refreshServedBrain(cloud: () => CloudGet, { force = false } = {}
     let key: string | null = null
     try {
       const client = cloud()
-      key = client.credentialKey ?? cliKey()
+      const credential = () => client.credentialKey === undefined ? cliKey() : client.credentialKey
+      key = credential()
       const index = await timeout(client.get<BrainIndexResponse>('/brain'))
       if (stale()) return state
+      key = credential()
       const same = (b: ServedBrain) => index.version === b.version && index.tiers.join() === b.tiers.join() &&
         (index.account ?? null) === (b.account ?? null) &&
         (index.entitledPacks === undefined || index.entitledPacks.join() === b.entitledPacks?.join())

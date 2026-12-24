@@ -22,7 +22,7 @@ import { tmpdir, userInfo } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { desktopSource } from './desktop-source.mjs'
-import { clientCalls } from './desktop-double.mjs'
+import { clientCalls, throughApp } from './desktop-double.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const home = mkdtempSync(join(tmpdir(), 'slates-security-'))
@@ -259,7 +259,7 @@ const fakeHost = (credits, assets = [], { items = [], lacks = [] } = {}) => {
   return {
     quoted,
     posted,
-    ctx: {
+    ctx: throughApp({
       desktop: () => ({
         ...clientCalls, requireCapability: async (cap) => { if (lacks.includes(cap)) throw new Error(`lacks ${cap}`) },
         get: async () => ({ assets, items }),
@@ -273,7 +273,7 @@ const fakeHost = (credits, assets = [], { items = [], lacks = [] } = {}) => {
           return { models: [{ model: costKey, cost_credits: credits }] }
         },
       }),
-    },
+    }),
   }
 }
 const sheets = [
