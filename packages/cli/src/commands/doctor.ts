@@ -115,6 +115,7 @@ const REQUIRED_CAPABILITIES: Array<[token: string, what: string, fallback?: stri
   ['usage', 'usage'],
   ['app-settings', 'app settings'],
   ['agent-host', "choosing who does Slates Director's thinking"],
+  ['agent-host-antigravity', 'putting Slates Director on Antigravity'],
   ['asset-detail', 'reading one asset in full'],
   ['asset-link', 'linking a clip to its picture'],
   ['frame-extract', 'extracting a frame from a clip'],
@@ -217,7 +218,7 @@ export async function runDoctor(): Promise<void> {
     name: 'Connection file',
     ok: existsSync(CONNECTION_FILE),
     detail: existsSync(CONNECTION_FILE) ? CONNECTION_FILE : `not found at ${CONNECTION_FILE}`,
-    fix: 'Run `slates login`, or open Slates → Settings → AI tools → Send link.',
+    fix: 'Run `slates login`, or open Slates → Settings → AI tools → Email authorization link.',
   })
 
   // 2. The cloud token, verified against the API rather than merely present.
@@ -254,7 +255,7 @@ export async function runDoctor(): Promise<void> {
       name: 'Desktop server',
       ok: false,
       detail: 'not enabled in the connection file',
-      fix: 'Open Slates → Settings → AI tools and connect (Send link, or Connect without the email link). Every workspace op needs this.',
+      fix: 'Open Slates → Settings → AI tools and press Email authorization link (with a Slates API key, turn on Enable local bridge for API-key tools instead). Every workspace op needs this.',
     })
   } else {
     try {
@@ -287,7 +288,7 @@ export async function runDoctor(): Promise<void> {
         (missing.length === 0
           ? `${have.size} capabilities, all the ops need present`
           : `missing: ${missing.map(([cap, what]) => `${cap} (${what})`).join(', ')}`) + (advisory ? `; ${advisory}` : ''),
-      fix: 'Update Slates (Settings → Check for Updates). The ops that need these will refuse until you do.',
+      fix: 'Update Slates (Settings → About → Check for updates). The ops that need these will refuse until you do.',
     })
   }
 

@@ -1655,7 +1655,7 @@ export const getUsage: Operation<{ period?: 'week' | 'month' | 'all' }> = {
 export const getAppSettings: Operation<Record<string, never>> = {
   id: 'slates_get_app_settings',
   description:
-    "The app's own settings an agent may read: the app version, the projects folder, which tab a never-opened project lands on (newProjectLens), whether ChatGPT Images and Antigravity Images are enabled, whether vague requests are offered a walkthrough (guidedQuestions), which host runs Slates Director (slates, codex or claude) with each host's model and thinking level ('' is its default), importWithoutCopy (their own drops and picks are used where they are, with no second copy), and makeProxiesAtImport (off by default) with proxies: what the clips' proxies take on disk, per project. Keys and sign-in are private.",
+    "The app's own settings an agent may read: the app version, the projects folder, which tab a never-opened project lands on (newProjectLens), whether ChatGPT Images and Antigravity Images are enabled, whether vague requests are offered a walkthrough (guidedQuestions), which host runs Slates Director (slates, codex, claude or antigravity) with each host's model and thinking level ('' is its default), importWithoutCopy (their own drops and picks are used where they are, with no second copy), and makeProxiesAtImport (off by default) with proxies: what the clips' proxies take on disk, per project. Keys and sign-in are private.",
   input: z.object({}).strict(),
   async run(_input, ctx) {
     await ctx.desktop().requireCapability('app-settings', 'app settings')
@@ -1663,38 +1663,46 @@ export const getAppSettings: Operation<Record<string, never>> = {
   },
 }
 
+/** The desktop's own list (slate `src/shared/studioAgentHosts.ts`). */
+const STUDIO_AGENT_HOSTS = ['slates', 'codex', 'claude', 'antigravity'] as const
+
 type AppSettingsPatch = {
   newProjectLens?: 'media' | 'script' | 'board'
   chatGptImagesEnabled?: boolean
   antigravityImagesEnabled?: boolean
   guidedQuestions?: boolean
-  studioAgentHost?: 'slates' | 'codex' | 'claude'
+  studioAgentHost?: (typeof STUDIO_AGENT_HOSTS)[number]
   studioAgentCodexModel?: string
   studioAgentCodexEffort?: string
   studioAgentClaudeModel?: string
   studioAgentClaudeEffort?: string
+  studioAgentAntigravityModel?: string
+  studioAgentAntigravityEffort?: string
   makeProxiesAtImport?: boolean
   importWithoutCopy?: boolean
   clearProxies?: string
 }
 
 const HOST_KEYS = ['studioAgentHost', 'studioAgentCodexModel', 'studioAgentCodexEffort', 'studioAgentClaudeModel', 'studioAgentClaudeEffort'] as const
+const ANTIGRAVITY_HOST_KEYS = ['studioAgentAntigravityModel', 'studioAgentAntigravityEffort'] as const
 
 export const setAppSettings: Operation<AppSettingsPatch> = {
   id: 'slates_set_app_settings',
   description:
-    "Change an app setting the user asked you to: newProjectLens (the first tab: media, script or board), chatGptImagesEnabled and antigravityImagesEnabled (Settings → AI tools), guidedQuestions (Offer a walkthrough on vague requests), or who runs Slates Director: studioAgentHost (slates, codex on the user's ChatGPT plan, claude on their Claude plan) and each host's model and thinking level, using ids from that host or '' for its default. makeProxiesAtImport starts off. importWithoutCopy is Import without a second copy (Settings → Storage), for the user's own drops and picks. clearProxies ('all', or a project id) deletes those proxies, and clips use their original files until proxies are made again. The projects folder, keys and sign-in are the user's to change.",
+    "Change an app setting the user asked you to: newProjectLens (the first tab: media, script or board), chatGptImagesEnabled and antigravityImagesEnabled (Settings → AI tools), guidedQuestions (Offer a walkthrough on vague requests), or who runs Slates Director: studioAgentHost (slates, codex on the user's ChatGPT plan, claude on their Claude plan, or antigravity on their Google account) and each host's model and thinking level, using ids from that host or '' for its default. makeProxiesAtImport starts off. importWithoutCopy is Import without a second copy (Settings → Storage), for the user's own drops and picks. clearProxies ('all', or a project id) deletes those proxies, and clips use their original files until proxies are made again. The projects folder, keys and sign-in are the user's to change.",
   input: z
     .object({
       newProjectLens: z.enum(['media', 'script', 'board']).optional(),
       chatGptImagesEnabled: z.boolean().optional(),
       antigravityImagesEnabled: z.boolean().optional(),
       guidedQuestions: z.boolean().optional(),
-      studioAgentHost: z.enum(['slates', 'codex', 'claude']).optional(),
+      studioAgentHost: z.enum(STUDIO_AGENT_HOSTS).optional(),
       studioAgentCodexModel: z.string().max(120).optional(),
       studioAgentCodexEffort: z.string().max(120).optional(),
       studioAgentClaudeModel: z.string().max(120).optional(),
       studioAgentClaudeEffort: z.string().max(120).optional(),
+      studioAgentAntigravityModel: z.string().max(120).optional(),
+      studioAgentAntigravityEffort: z.string().max(120).optional(),
       makeProxiesAtImport: z.boolean().optional().describe('Only when the user asked: on, every camera file that needs a proxy gets one at import.'),
       importWithoutCopy: z.boolean().optional().describe('Turn it on only when the user asked.'),
       clearProxies: z.union([z.literal('all'), z.string().uuid()]).optional().describe("'all', or one project's id: deletes its proxies."),
@@ -1710,6 +1718,9 @@ export const setAppSettings: Operation<AppSettingsPatch> = {
     if (input.importWithoutCopy !== undefined) await ctx.desktop().requireCapability('import-without-copy', 'importing without a second copy')
     if (HOST_KEYS.some((key) => input[key] !== undefined)) {
       await ctx.desktop().requireCapability('agent-host', "choosing who does Slates Director's thinking")
+    }
+    if (input.studioAgentHost === 'antigravity' || ANTIGRAVITY_HOST_KEYS.some((key) => input[key] !== undefined)) {
+      await ctx.desktop().requireCapability('agent-host-antigravity', 'putting Slates Director on Antigravity from here (the user can, in Settings → AI tools)')
     }
     if (input.makeProxiesAtImport !== undefined || input.clearProxies !== undefined) {
       await ctx.desktop().requireCapability('proxies', 'proxies')
@@ -4824,7 +4835,7 @@ async function omniFlashSeatFor(
     if (seconds != null && seconds > OMNI_FLASH_11_MAX_SECONDS + 0.05) {
       throw new Error(
         `This Slates desktop runs Gemini Omni Flash 1.1, which stops at ${OMNI_FLASH_11_MAX_SECONDS}s, so ${feature} at ${seconds}s needs 1.2. ` +
-          `Update Slates (Settings → Check for Updates) and retry, or keep it to ${OMNI_FLASH_11_MAX_SECONDS}s or less.`
+          `Update Slates (Settings → About → Check for updates) and retry, or keep it to ${OMNI_FLASH_11_MAX_SECONDS}s or less.`
       )
     }
     return Object.keys(RETIRED_MODELS).find((id) => id.startsWith('omni-flash') && RETIRED_MODELS[id] === model) ?? model
@@ -11099,7 +11110,7 @@ export const updateOverlayClip: Operation<{
 }> = {
   id: 'slates_update_overlay_clip',
   description:
-    "Change a text clip's words or look, or an image overlay's place, size and opacity. Only the fields you name change; null puts one back to the style's or the default. A text clip also takes font, fontSize, pictureAssetId (null takes the picture away), pictureHeight, pictureGap, line and gap, as slates_add_text_clip describes (needs text-fonts); in a line, x and y are read from its first clip. words replaces a text clip's timings, and [] drops them; new text keeps the old timings, so send words with it. When the clip shows does not change here: to move one, remove it (slates_remove_clip) and add it again. A batch lands in one transaction, all or none. Returns the changed clips.",
+    "Change a text clip's words or look, or an image overlay's place, size and opacity. Only the fields you name change; null puts one back to the style's or the default. A text clip also takes font, fontSize, pictureAssetId (null takes the picture away), pictureHeight, pictureGap, line and gap, as slates_add_text_clip describes (needs text-fonts); in a line, x and y are read from its first clip. words replaces a text clip's timings, and [] drops them; new text keeps the old timings, so send words with it. To move it or change how long it shows, use slates_edit_timeline_clips (move, trim). A batch lands in one transaction, all or none. Returns the changed clips.",
   input: z.object({
     projectId: z.string().uuid(),
     items: z
@@ -11467,7 +11478,7 @@ export const addHtmlClip: Operation<{
 export const updateHtmlClip: Operation<{ projectId: string; clipId: string; html?: string; variables?: Record<string, string | number | boolean> | null }> = {
   id: 'slates_update_html_clip',
   description:
-    "Change an HTML clip's composition or its variables. Like slates_add_html_clip, the composition loads the project's own pictures, SVGs, fonts, stylesheets and scripts by their path in the project's folder. Slates' composition check and motion check run again and their findings come back here: fix every error, and look at the frames each motion_ warning names before moving on. Only what you pass changes. To move or retime one, remove it (slates_remove_clip) and add it again.",
+    "Change an HTML clip's composition or its variables. Like slates_add_html_clip, the composition loads the project's own pictures, SVGs, fonts, stylesheets and scripts by their path in the project's folder. Slates' composition check and motion check run again and their findings come back here: fix every error, and look at the frames each motion_ warning names before moving on. Only what you pass changes. To move it or change how long it shows, use slates_edit_timeline_clips (move, trim).",
   input: z
     .object({
       projectId: z.string().uuid(),
@@ -12724,14 +12735,14 @@ export const applyAudioPreset: Operation<{
   id: 'slates_apply_audio_preset',
   billable: false,
   description:
-    "Make a voice or a whole mix sound finished in one call, as the Inspector's audio presets do: it listens to the sound and sets every effect to suit it. Use this first for a voiceover, talking head, VSL, ad or podcast, and pick by the recording, not by the effect. standardize-dialogue (Make voice clear) for any raw talking video: voice isolation on one clip, EQ, the dialogue level, a compressor, a de-esser, and a limiter on the master at -14 LUFS. echoey-room (Phone in an echoey room) for a phone or webcam in a hard, bare room. podcast-dialogue (Podcast or interview) for a long talk: warmer and firmer, no isolation, no limiter. voice-over (Voice-over near the mic) for a dry read close to a good microphone. master-broadcast (Finish the mix, with master: true) last, once every lane sounds right. presetId also takes a saved voice's id or name; one made on this person's own microphone beats any preset (slates_list_saved_voices). Name a lane's trackId for a voice cut from many takes: the chain goes on the lane, and each clip is leveled. It replaces the EQ, voice_enhance, de-esser and compressor there and keeps other effects, each still editable with slates_update_clip, slates_update_timeline_track or slates_update_timeline_settings. Returns the effects written, calibrations (what each was set to, and by what it heard), leveled, and checkpointId, which slates_timeline_restore goes back to. Free. Requires audio-presets; update Slates on capability refusal.",
+    "Make a voice or a whole mix sound finished in one call, as the Inspector's audio presets do: it listens to the sound and sets every effect to suit it. Use this first for a voiceover, talking head, VSL, ad or podcast, and pick by the recording, not by the effect. standardize-dialogue (Make voice clear) for any raw talking video: voice isolation on one clip, EQ, the dialogue level, a compressor, a de-esser, and a limiter on the master at -14 LUFS. echoey-room (Phone in an echoey room) for a phone or webcam in a hard, bare room: voice isolation on one clip, the room turned down between words, and a limiter on the master. podcast-dialogue (Podcast or interview) for a long talk: warmer and firmer, no isolation, no limiter. voice-over for a dry read close to a good microphone, no isolation, no limiter. master-broadcast (Finish the mix, with master: true) last, once every lane sounds right. presetId also takes a saved voice's id or name; one made on this person's own microphone beats any preset (slates_list_saved_voices). Name a lane's trackId for a voice cut from many takes: the chain goes on the lane, and each clip is leveled. It replaces the EQ, voice_enhance, de-esser and compressor there and keeps other effects, each still editable with slates_update_clip, slates_update_timeline_track or slates_update_timeline_settings. Returns the effects written, calibrations (what each was set to, and by what it heard), leveled, and checkpointId, which slates_timeline_restore goes back to. Free. Requires audio-presets; update Slates on capability refusal.",
   input: z.object({
     ...audioTargetInput,
     presetId: z.string().trim().min(1).describe(`${AUDIO_PRESET_IDS.join(', ')}, or a saved voice's id or name.`),
     clipIds: z.array(z.string().uuid()).min(1).optional().describe('A saved voice only, in place of clipId: several clips of one timeline.'),
-    includeVoiceIsolation: z.boolean().optional().describe('Dialogue presets. Default: only standardize-dialogue on one clip. true on a lane isolates every clip.'),
-    includeMasterLimiter: z.boolean().optional().describe('Dialogue presets, never a saved voice: also a limiter on the master. Default: only standardize-dialogue.'),
-    levelerStrength: z.number().min(0.1).max(1).optional().describe('Dialogue presets, never a saved voice: how much of the way each phrase goes to one loudness. Default 0.75, podcast 0.8.'),
+    includeVoiceIsolation: z.boolean().optional().describe('Dialogue presets. Default: standardize-dialogue and echoey-room, on one clip. true on a lane isolates every clip.'),
+    includeMasterLimiter: z.boolean().optional().describe('Dialogue presets, never a saved voice: also a limiter on the master. Default: standardize-dialogue and echoey-room.'),
+    levelerStrength: z.number().min(0.1).max(1).optional().describe('Dialogue presets, never a saved voice: how much of the way each phrase goes to one loudness. Default 0.75, echoey-room 0.85, podcast-dialogue 0.8, voice-over 0.45.'),
   }).strict(),
   async run(input, ctx) {
     await ctx.desktop().requireCapability('audio-presets', AUDIO_PRESETS_CAPABILITY)
@@ -12748,7 +12759,7 @@ export const autoCalibrateEffect: Operation<{
   id: 'slates_auto_calibrate_effect',
   billable: false,
   description:
-    "Set one compressor, de-esser, limiter or hum remover by listening to the sound that plays into it, as its Auto button in the Inspector does. compressor: about 3 dB off the loudest words, and the level given back. de_esser: at the frequency the voice's s is loudest, taking more off the harsher the s stands over the voice (4 to 9 dB, heard.cutDb). limiter: driven to -14 LUFS on the master, -16 on a clip or lane, under a -1 dB true-peak ceiling; a mix already louder is turned down to it. dehum: for a recording that buzzes or hums, whether the mains are 50 or 60 Hz, how far up the buzz goes and how deep to cut, which is safer than guessing the country; 'There is no hum in this sound' is an answer, not a failure: the noise is something else, so try denoise. With no such effect there it adds one, last, and a dehum first. It replaces that effect's values and their keys. Run it again after changing the sound before it. For a whole chain use slates_apply_audio_preset. Returns calibration (params, and what it heard in dB or LUFS) and the effects there now. Free. Requires audio-presets; update Slates on capability refusal.",
+    "Set one compressor, de-esser, limiter or hum remover by listening to the sound that plays into it, as its Auto button in the Inspector does. compressor: about 3 dB off the loudest words, and the level given back. de_esser: at the frequency the voice's s is loudest, taking more off the harsher the s stands over the voice (4 to 9 dB, heard.cutDb). limiter: driven to -14 LUFS on the master, -16 on a clip or lane, under a -1 dB true-peak ceiling; a mix already louder is turned down to it. dehum: for a recording that buzzes or hums, whether the mains are 50 or 60 Hz, how far up the buzz goes and how deep to cut, which is safer than guessing the country; 'There is no hum in this sound' is an answer, not a failure: the noise is something else, so use slates_isolate_voice on a voice. With no such effect there it adds one, last, and a dehum first. It replaces that effect's values and their keys. Run it again after changing the sound before it. For a whole chain use slates_apply_audio_preset. Returns calibration (params, and what it heard in dB or LUFS) and the effects there now. Free. Requires audio-presets; update Slates on capability refusal.",
   input: z.object({
     ...audioTargetInput,
     effectType: z.enum(CALIBRATED_EFFECTS),
@@ -16319,7 +16330,7 @@ export const getPromptingGuide: Operation<{ topic?: string; depth?: GuideDepth; 
   input: z.object({
     query: z.string().min(1).max(1000).optional().describe('Without topic: creative brief or craft need to discover guides. With topic: section keywords, heading or technique ID.'),
     topic: z.string().min(1).optional().describe(`Optional guide name, model id, style name, catalog, app-manual, or ${WORKING_METHOD_TOPIC} (the full working method and hard rules for an MCP client; the app's Slates Director has its own). Omit to search by intent or browse.`),
-    depth: z.enum(['card', 'index', 'section', 'full']).optional().describe('Default card is a short overview; index lists sections; query selects a section; full returns the complete guide.'),
+    depth: z.enum(['card', 'index', 'section', 'full']).optional().describe('Default: playbooks whole, other guides as a card; index lists sections; query picks one; full is the whole guide.'),
     limit: z.number().int().min(1).max(20).optional().describe('Page size for a search (default 8) or a catalog listing (default: the whole catalog); continue with offset from nextOffset. Does not change guide bodies.'),
     offset: z.number().int().min(0).optional().describe('Catalog/search offset from nextOffset in the preceding result.'),
   }),

@@ -778,6 +778,13 @@ try {
     assert.deepEqual(d.sent(antigravityRoute).at(-1).referenceAssetIds, [id(1)])
     assert.equal(d.sent(antigravityRoute).at(-1).requestId, id(9))
     assert.equal((await setAppSettings.run({ antigravityImagesEnabled: false }, ctx)).data.antigravityImagesEnabled, false)
+    // Slates Director on Antigravity: the desktop takes it since the release after 1.6.26, so an older one is refused with the way to do it by hand.
+    const onAntigravity = { studioAgentHost: 'antigravity', studioAgentAntigravityModel: 'gemini-3-pro', studioAgentAntigravityEffort: 'high' }
+    await setAppSettings.run(onAntigravity, ctx)
+    assert.deepEqual(d.sent('POST /agent/app-settings').at(-1), onAntigravity)
+    const before = await desktop({}, { without: ['agent-host-antigravity'] })
+    await assert.rejects(setAppSettings.run({ studioAgentHost: 'antigravity' }, ctxFor(before)), /Antigravity.*Settings → AI tools/)
+    await assert.rejects(setAppSettings.run({ studioAgentAntigravityModel: '' }, ctxFor(before)), /Antigravity/)
     const old = await desktop({}, { without: ['nb3-studio-v1', 'antigravity-images-v1'] })
     await assert.rejects(upscaleImage.run(nb3, ctxFor(old)), /update/i)
     await assert.rejects(generateAntigravityImage.run({ projectId, prompt: 'A lighthouse.' }, ctxFor(old)), /update/i)
