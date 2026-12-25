@@ -3657,9 +3657,14 @@ export const listAssets: Operation<{
     limit: z.number().int().min(1).max(500).optional().describe('Max rows (default 50, newest first)'),
   }),
   async run(input, ctx) {
-    const r = await ctx.desktop().get<{ assets: unknown[] }>('/agent/assets', {
+    const desktop = ctx.desktop()
+    const r = await desktop.get<{ assets: unknown[] }>('/agent/assets', {
       projectId: input.projectId,
     })
+    // A picture still being made is not a row yet, and the newest row there is would be read as it.
+    const making = await desktop
+      .get<{ generations?: Array<{ status?: string }> }>('/agent/generation/list', { projectId: input.projectId, limit: 100 })
+      .then(({ generations }) => (generations ?? []).filter((g) => g.status === 'pending' || g.status === 'processing').length, () => 0)
     const all = (r.assets ?? []).map(compactAsset)
     let rows = all
     if (input.type) rows = rows.filter((a) => a.type === input.type)
@@ -3682,7 +3687,11 @@ export const listAssets: Operation<{
       total_matching: truncated ? undefined : rows.length,
       total_in_project: all.length,
       truncated,
-      assets: rows.map(({ created_at: _drop, ...rest }) => rest),
+      ...(making > 0 ? {
+        still_generating: making,
+        note: `${making} generation${making === 1 ? ' is' : 's are'} still being made and not in this list: no row here is that result. Wait for it with slates_get_generation_status, whose answer names the new asset.`,
+      } : {}),
+      assets: rows,
     })
   },
 }

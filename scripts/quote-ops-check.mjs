@@ -722,7 +722,18 @@ try {
     const listed = await listAssets.run({ projectId, type: 'video' }, ctxFor(d))
     const row = (listed.data.assets ?? []).find((a) => a.id === id(2))
     assert.equal(row?.duration, 14.6, 'slates_list_assets carries each clip\'s measured length')
-    console.log('quote-ops: slates_list_assets shows a clip\'s length')
+    assert.equal('still_generating' in listed.data, false, 'nothing is being made, or the app cannot say: no note')
+    // Six pictures are being made: the newest row there is must not read as one of them.
+    const old = [['IMG-A1', '2026-12-20 09:00:00'], ['IMG-A2', '2026-12-24 22:10:05']].map(([code, createdAt], i) => ({ id: id(300 + i), code, label: code, type: 'image', createdAt }))
+    const busy = await desktop({
+      'GET /agent/assets': () => ({ assets: old }),
+      'GET /agent/generation/list': () => ({ generations: [...Array(5).fill({ status: 'processing' }), { status: 'pending' }, { status: 'completed' }, { status: 'failed' }] }),
+    })
+    const { data } = await listAssets.run({ projectId }, ctxFor(busy))
+    assert.deepEqual(data.assets.map((a) => [a.code, a.created_at]), [['IMG-A2', '2026-12-24 22:10:05'], ['IMG-A1', '2026-12-20 09:00:00']], 'newest first, each with its date')
+    assert.equal(data.still_generating, 6)
+    assert.match(data.note, /6 generations are still being made and not in this list/)
+    console.log('quote-ops: slates_list_assets shows a clip\'s length and each row\'s date, and says what is still being made')
   }
 
   // Studio transport contracts are fixture-tested independently of the next desktop stage.
