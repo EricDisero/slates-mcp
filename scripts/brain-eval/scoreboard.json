@@ -1,17 +1,17 @@
 {
   "about": "The approved brain's slates-mcp commit, slates-api commit and brain hash. brain-review.mjs --approve moves both repos' pins once the free checks pass, --back returns them to `previous`.",
-  "approvedCommit": "ccc3458",
-  "approvedBrainHash": "19af75db634259f2",
-  "approvedApiCommit": "c0b70ebdec2fde0c8f732d96868ab767f25d4730",
+  "approvedCommit": "fcf0d38",
+  "approvedBrainHash": "41ecea117d12a5df",
+  "approvedApiCommit": "21ea36c541464c029d78b09be5f326b9bd10a6c7",
   "approvedOn": "2026-12-25",
   "lastApproval": {
-    "from": "5af8e6e",
-    "why": "Eric rejected the timed-moves draft as fast motion: real people fight at natural speed with no time on a move; timed shots are for anime"
+    "from": "ccc3458",
+    "why": "Photoreal and anime fights are two guides with their own pacing, routed from the Director (Eric, 2026-12-25)"
   },
   "previous": {
-    "approvedCommit": "5af8e6e",
-    "approvedBrainHash": "7f5f6b144e0aa717",
-    "approvedApiCommit": "1d8f48f9d8393e32cf42d23f3cf30e0edb2bc057",
+    "approvedCommit": "ccc3458",
+    "approvedBrainHash": "19af75db634259f2",
+    "approvedApiCommit": "c0b70ebdec2fde0c8f732d96868ab767f25d4730",
     "approvedOn": "2026-12-25"
   }
 }
