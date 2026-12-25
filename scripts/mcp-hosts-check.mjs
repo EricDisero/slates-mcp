@@ -168,7 +168,9 @@ try {
   }
   const closes = [(server) => server.stdin.end()]
   if (process.platform !== 'win32') closes.push((server) => server.kill('SIGTERM')) // Windows ends a process without telling it.
-  const ends = await Promise.all(closes.map((close) => connection(1, close)))
+  // One after the other: every connection writes the one connection file, so two at once meet in the same app.
+  const ends = []
+  for (const close of closes) ends.push(await connection(1, close))
   for (const { sessions, after } of ends) {
     assert.equal(sessions.size, 1)
     assert.deepEqual(after, [['/agent/session/end', [...sessions][0]]], 'a connection that closes tells the app once, as the session that made its calls')
