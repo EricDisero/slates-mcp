@@ -100,6 +100,14 @@ try {
   const mistake = prepareOpCall(op('slates_export_timeline_xml'), ['--timelineId', TIMELINE, '--outputPath', out], () => PROJECT).message
   assert.ok(/\.xml/.test(mistake) && !/exactly one of/.test(mistake), `a real mistake is named without the guessed project: ${mistake}`)
   assert.doesNotMatch(prepareOpCall(op('slates_get_variants'), ['--timelineId', 'not-a-uuid'], () => PROJECT).message, /projectId/, 'and the default project is kept where the op needs one')
+  // A word the shell cut loose, or a flag with one dash, is refused: it was skipped, and the call ran without it.
+  for (const flags of [['--prompt', 'a', 'lamp'], ['-prompt', 'a lamp'], ['--json', 'a lamp']]) {
+    const cut = prepareOpCall(op('slates_generate_image'), flags, () => PROJECT)
+    assert.ok(!cut.ok && cut.message.includes(JSON.stringify(flags.at(-1))), `${flags.join(' ')}: ${cut.message}`)
+  }
+  for (const flags of [['--json'], ['--json', 'true'], ['--save-images', './out'], ['--input', '{"aspectRatio":"16:9"}']]) {
+    assert.ok(prepareOpCall(op('slates_generate_image'), ['--prompt', 'a lamp', ...flags], () => PROJECT).ok, `${flags.join(' ')} is the CLI's own`)
+  }
   const badFps = run('slates_export_video', ['--outputPath', out, '--fps', '45'])
   assert.ok(!badFps.ok && /fps/.test(badFps.message), 'a frame rate outside the union still fails, naming fps')
   for (const word of ['on', 'yes', 'True', '1']) {

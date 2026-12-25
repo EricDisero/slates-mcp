@@ -18,11 +18,10 @@ interface RunOpOptions {
 }
 
 // Run-command flags that are CLI-side controls, not operation inputs.
-// They get filtered out of rawArgs so they don't fail strict schemas
-// like z.object({}).strict() on operations that take no input.
+// They get filtered out of rawArgs, since every op refuses a field it does not have.
 //
 // The value-taking ones are listed separately: `--save-images ./out` must eat
-// its value, or `./out` is parsed as a bare positional and silently ignored.
+// its value, or `./out` is a word that belongs to no flag and the call is refused.
 const RUN_COMMAND_FLAGS = new Set(['--json', '--list', '--full', '--help', '-h'])
 const RUN_COMMAND_VALUE_FLAGS = new Set(['--save-images', '--input', '--input-file'])
 
@@ -40,19 +39,23 @@ const RUN_COMMAND_VALUE_FLAGS = new Set(['--save-images', '--input', '--input-fi
  * could not create a Shot. `--input '<json>'` and `--input-file <path>` carry
  * the whole object; explicit flags still win, so `--input ... --prompt x`
  * overrides the JSON's prompt.
+ *
+ * A word that belongs to no flag (`-prompt "x"`, a prompt the shell split at its
+ * quotes) comes back in `stray`: the call is refused, never run without it.
  */
-function parseArgs(rawArgs: string[]): Record<string, unknown> {
+function parseArgs(rawArgs: string[]): { flags: Record<string, unknown>; stray: string[] } {
   const out: Record<string, unknown> = {}
+  const stray: string[] = []
   for (let i = 0; i < rawArgs.length; i++) {
     const arg = rawArgs[i]
-    if (!arg.startsWith('--')) continue
     const bare = arg.split('=')[0]
     if (RUN_COMMAND_FLAGS.has(bare) || RUN_COMMAND_VALUE_FLAGS.has(bare)) {
-      // Skip the value too if it doesn't start with --
-      if (!arg.includes('=')) {
-        const next = rawArgs[i + 1]
-        if (next != null && !next.startsWith('--')) i++
-      }
+      const next = arg.includes('=') ? undefined : rawArgs[i + 1]
+      if (RUN_COMMAND_VALUE_FLAGS.has(bare) ? next != null && !next.startsWith('--') : next === 'true' || next === 'false') i++
+      continue
+    }
+    if (!arg.startsWith('--')) {
+      stray.push(arg)
       continue
     }
     const eqIdx = arg.indexOf('=')
@@ -71,7 +74,7 @@ function parseArgs(rawArgs: string[]): Record<string, unknown> {
       }
     }
   }
-  return out
+  return { flags: out, stray }
 }
 
 /** The `--input` / `--input-file` payload, merged UNDER the explicit flags. */
@@ -344,7 +347,7 @@ export function buildOpInput(
 ): Record<string, unknown> {
   const { properties } = opFields(op)
   const input: Record<string, unknown> = { ...readInputObject(rawArgs) }
-  for (const [key, value] of Object.entries(parseArgs(rawArgs))) {
+  for (const [key, value] of Object.entries(parseArgs(rawArgs).flags)) {
     const types = typesOf(properties[key])
     if (value === 'null' && types.includes('null')) input[key] = null
     else if (types.includes('array') && !types.includes('string') && !Array.isArray(value)) {
@@ -368,6 +371,11 @@ export function buildOpInput(
  * problems is the one shown (one line each), so the guess is never the complaint.
  */
 export function prepareOpCall(op: Operation<unknown>, rawArgs: string[], defaultProjectId: () => string | null) {
+  const { stray } = parseArgs(rawArgs)
+  if (stray.length) {
+    const words = stray.map((word) => JSON.stringify(word)).join(', ')
+    return { ok: false as const, message: `Nothing ran. ${words} belongs to no --flag. Write each input as --name "value", with quotes around a value that has spaces.` }
+  }
   const input = buildOpInput(op, rawArgs, defaultProjectId)
   const prepared = prepareOperation(op, input)
   if (prepared.ok) return prepared
