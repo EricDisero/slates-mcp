@@ -137,7 +137,7 @@ export const ANALYTICS_EVENTS: readonly AnalyticsEvent[] = [
   { name: 'scroll_90', senders: WEB, kind: 'funnel', what: 'Ninety percent of a marketing or article page scrolled, with active dwell time' },
   { name: 'section_viewed', senders: WEB, kind: 'funnel', what: 'A named sales-page or article section reached viewport threshold (PostHog only)' },
   { name: 'cta_clicked', senders: WEB, kind: 'funnel', what: 'A buy CTA clicked, carrying cta_id, source_page, max_scroll_pct, vsl_watched_pct and active_dwell_sec' },
-  { name: 'film_watch', senders: WEB, kind: 'funnel', what: "A quarter, half, three quarters or all of a guide's film watched, as `percent` (PostHog only; never forwarded to Meta)" },
+  { name: 'film_watch', senders: WEB, kind: 'funnel', what: "A quarter, half, three quarters or all of a guide's or an article's film watched, as `percent` (PostHog only; never forwarded to Meta)" },
   { name: 'packs_loop_watch_25', senders: WEB, kind: 'funnel', what: 'A quarter of the /offer/packs showcase loop watched (PostHog only; never forwarded to Meta)' },
   { name: 'packs_loop_watch_50', senders: WEB, kind: 'funnel', what: 'Half of the /offer/packs showcase loop watched (PostHog only; never forwarded to Meta)' },
   { name: 'packs_loop_watch_75', senders: WEB, kind: 'funnel', what: 'Three quarters of the /offer/packs showcase loop watched (PostHog only; never forwarded to Meta)' },
