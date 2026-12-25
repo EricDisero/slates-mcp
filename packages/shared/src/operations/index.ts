@@ -1615,7 +1615,7 @@ export const setComposer: Operation<{
     const r = await ctx.desktop().post<{ report: ComposerReport | null; reason?: string; skipped?: string[] }>('/agent/composer', { ...input, ...(seat.note ? { model: seat.model } : {}) })
     if (!r.report) return { text: `Nothing was staged (${r.reason ?? 'no answer'}).`, data: { report: null } }
     const skipped = r.skipped?.length ? `\nNot applied:\n- ${r.skipped.join('\n- ')}` : ''
-    return { text: `${describeComposer(r.report)}${skipped}${seat.note ? `\n${seat.note}` : ''}`, data: { report: r.report, skipped: r.skipped ?? [] } }
+    return { text: `${describeComposer(r.report)}${skipped}${seat.note ? `\n${seat.note}` : ''}`, data: { report: r.report, skipped: r.skipped ?? [], ...(seat.note ? { modelNote: seat.note } : {}) } }
   },
 }
 

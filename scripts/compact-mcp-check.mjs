@@ -104,6 +104,14 @@ const isolatedApproval = await mcpFixture()
   ]) assert.equal(toolNote(`${said}\n${JSON.stringify(data)}`, data), said, 'an answer names its file whole')
   assert.equal(toolNote(`Two shots are one size.\n${card}`, { card }), 'Two shots are one size.', 'a card on its own line is not sent twice')
   assert.equal(toolNote(`Read this: ${card}\n\n${card}`, { card: `${card}\n\n${card}` }), 'Read this:', 'nor is a guide of several lines')
+  // A long prompt on the composer's own line left no room for the lines after it.
+  const prompt = 'a lighthouse at dusk, waves over the rocks '.repeat(40).trim(), after = 'Button: Generate\nSeedance is not in this app, so another model is staged.'
+  assert.equal(toolNote(`Model: Kling\nWords (1600/2500): "${prompt}"\n${after}`, { report: { prompt } }), `Model: Kling\nWords (1600/2500): "${prompt.slice(0, 40).trimEnd()}…"\n${after}`, 'a long prompt is named by its first words')
+  assert.equal(toolNote(`It is at ${outputPath}.\n${outputPath}`, { outputPath }), `It is at ${outputPath}.`, 'a path alone on a line goes even when a sentence names it first')
+  const tools = Array.from({ length: 12 }, (_, i) => ({ name: `tool_${i}`, description: `${i} makes one picture from the words you give it, and the sheet of the person in it.`.repeat(2) }))
+  assert.ok(toolNote(tools.map((t) => `${t.name}: ${t.description}`).join('\n'), { tools }).length < 800, 'a list of tools does not repeat what each does')
+  const files = Array.from({ length: 30 }, (_, i) => `${outputPath}.${i}.png`), long = toolNote(`Wrote 30:\n${files.map((f) => `- ${f}`).join('\n')}\nNext: look at them.`, { files })
+  assert.ok(long.length <= 1500 && long.endsWith('Next: look at them.') && long.includes(files[0]), 'a long list loses its middle, not its end')
 }
 const approvalTransport = new StdioClientTransport({command: process.execPath, args: ['--import', isolatedApproval.args[1], '--import', pathToFileURL(fixture).href, serverPath], env: isolatedApproval.env, stderr: 'pipe'})
 const approvalClient = new Client({name: 'approval-shape-check', version: '1.0.0'}, {capabilities: {elicitation: {}}})
