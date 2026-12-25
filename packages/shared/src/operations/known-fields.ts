@@ -2,7 +2,7 @@ import type { z } from 'zod/v3'
 import { lettersApart } from './surface.js'
 
 /**
- * A FIELD THE TOOL DOES NOT HAVE IS REFUSED, NEVER DROPPED.
+ * A FIELD THE TOOL DOES NOT HAVE IS NEVER DROPPED WITHOUT A WORD.
  *
  * Zod drops a field a plain `z.object` does not name, without a word. On 2026-12-24 an image call sent its pictures
  * as `ingredientAssetIds`, the video tool's name for them: the field was dropped, six pictures were made with no
@@ -10,7 +10,8 @@ import { lettersApart } from './surface.js'
  * written that way, while every published tool schema already said `additionalProperties: false`.
  *
  * So the one parse reads each op's own schema through `refusingUnknown`, which makes every object in it strict, at any
- * depth. `.passthrough()` stays open: it is how a schema says it takes rows of a shape it does not own.
+ * depth. `.passthrough()` stays open: it is how a schema says it takes rows of a shape it does not own. A free read
+ * runs without the field and names it in its answer (`parseOperationInput`).
  * `scripts/unknown-fields-check.mjs` sends an unknown field to every object of every tool.
  */
 

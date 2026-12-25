@@ -16,7 +16,12 @@ import { refusingUnknown } from './known-fields.js'
  * fail any direct `.run(` on an operation outside this file.
  */
 
-export type ParsedInput<I> = { ok: true; input: I } | { ok: false; message: string }
+/** `ignored` names the fields a read ran without (`parseOperationInput`). */
+export type ParsedInput<I> = { ok: true; input: I; ignored?: string } | { ok: false; message: string }
+
+/** A field the schema does not have is this issue, or sits inside a union that failed on one. */
+const hasStranger = (issue: z.ZodIssue): boolean =>
+  issue.code === 'unrecognized_keys' || (issue.code === 'invalid_union' && issue.unionErrors.some((branch) => branch.issues.some((i) => i.code === 'unrecognized_keys')))
 
 /** One readable line per Zod issue, for an agent that pays a turn for every unclear error. */
 export function flattenZodError(err: z.ZodError, indent = ''): string {
@@ -28,7 +33,7 @@ export function flattenZodError(err: z.ZodError, indent = ''): string {
       }
       if (issue.code === 'unrecognized_keys') return `${indent}${issue.path.length > 0 ? `${path}: ` : ''}${issue.message}`
       // A union says only "Invalid input". Where a field it lacks is the trouble, the shape the caller was writing says so.
-      if (issue.code === 'invalid_union' && issue.unionErrors.some((branch) => branch.issues.some((i) => i.code === 'unrecognized_keys'))) {
+      if (issue.code === 'invalid_union' && hasStranger(issue)) {
         return flattenZodError(shapeMeant(issue.unionErrors, issue.path.length), indent)
       }
       return `${indent}${path}: ${issue.message}`
@@ -110,7 +115,26 @@ function withOwnId(opId: string, schema: z.ZodTypeAny, raw: unknown): unknown {
   return { ...rest, id }
 }
 
-/** Parse raw arguments against the op's schema, refusing a field it does not have and repairing stringified scalars once. */
+/** The value without the fields a strict parse did not know. */
+function withoutStrangers(value: unknown, err: z.ZodError): unknown {
+  const copy = structuredClone(value)
+  const drop = ({ issues }: z.ZodError): void => {
+    for (const issue of issues) {
+      if (issue.code === 'invalid_union' && hasStranger(issue)) drop(shapeMeant(issue.unionErrors, issue.path.length))
+      if (issue.code !== 'unrecognized_keys') continue
+      const holder = issue.path.reduce<unknown>((at, key) => (at as Record<PropertyKey, unknown> | undefined)?.[key], copy)
+      for (const key of issue.keys) delete (holder as Record<string, unknown> | undefined)?.[key]
+    }
+  }
+  drop(err)
+  return copy
+}
+
+/**
+ * Parse raw arguments against the op's schema, repairing stringified scalars once. A field the op does not have is
+ * refused where the call spends, changes, uploads or deletes. A free read (`readOnlyHint`, off the op's own
+ * annotations) runs without it and names it: an older app or a saved agent call may carry one that never did harm.
+ */
 export function parseOperationInput<I>(op: Operation<I>, raw: unknown): ParsedInput<I> {
   const asked = withOwnId(op.id, op.input, raw ?? {})
   const schema = refusingUnknown(op.input)
@@ -120,8 +144,21 @@ export function parseOperationInput<I>(op: Operation<I>, raw: unknown): ParsedIn
   const second = repaired ? schema.safeParse(repaired) : first
   if (second.success) return { ok: true, input: second.data }
   const { issues } = second.error
+  if (op.annotations?.readOnlyHint && !op.billable && issues.every(hasStranger)) {
+    const rest = schema.safeParse(withoutStrangers(repaired ?? asked, second.error))
+    if (rest.success) return { ok: true, input: rest.data, ignored: `This ran without a field it does not have: ${flattenZodError(second.error)}` }
+  }
   const onlyProject = issues.length === 1 && issues[0].path.join('.') === 'projectId' && issues[0].message === 'Required'
   return { ok: false, message: `Invalid arguments for ${op.id}:\n${flattenZodError(second.error)}${onlyProject ? ". slates_get_workspace_state gives the open project's id." : ''}` }
+}
+
+/** The answer with the fields it ran without: in its data where it has some, and in its words. An answer that is JSON stays JSON. */
+function namingIgnored(result: OperationResult, ignored: string | undefined): OperationResult {
+  if (!ignored) return result
+  const { data, text } = result
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) return { ...result, text: `${text}\n${ignored}` }
+  const named = { ignored_fields: ignored, ...data }
+  return { ...result, data: named, text: text === JSON.stringify(data) ? JSON.stringify(named) : `${text}\n${ignored}` }
 }
 
 /**
@@ -144,7 +181,8 @@ export function prepareOperation<I>(
   const call: PreparedOperation<I> = {
     op,
     input: parsed.input,
-    run: (ctx, patch) => onItsAccount(op, patch ? { ...call.input, ...patch } : call.input, ctx, (input, on) => op.run(input, on)),
+    run: async (ctx, patch) =>
+      namingIgnored(await onItsAccount(op, patch ? { ...call.input, ...patch } : call.input, ctx, (input, on) => op.run(input, on)), parsed.ignored),
   }
   return { ok: true, call }
 }
