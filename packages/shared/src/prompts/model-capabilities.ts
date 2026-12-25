@@ -81,8 +81,8 @@ export const ALL_ASPECT_RATIOS: AspectRatio[] = [
 const FULL_ASPECT_RATIOS: AspectRatio[] = ALL_ASPECT_RATIOS
 
 /**
- * Kling 4.5 Preview (fal `kling/v4.5-preview/text-to-video`, OpenAPI re-checked
- * 2026-12-21): six explicit ratios (`auto` omitted from the picker vocabulary).
+ * Kling 4.5 Preview (fal `kling/v4.5-preview/{text,reference}-to-video`, OpenAPI
+ * 2026-12-25): six explicit ratios (`auto` omitted from the picker vocabulary).
  * Image-to-video has no aspect field: "The output aspect ratio follows the
  * start image, else the end image."
  */
@@ -796,7 +796,7 @@ export const MODEL_CAPABILITIES: Record<string, ModelCapability> = {
     maxRefImages: 10,
   },
 
-  // ── Kling 4.5 Preview (fal `kling/v4.5-preview/{text,image,draft}-to-video`) ──
+  // ── Kling 4.5 Preview (fal `kling/v4.5-preview/{text,image,reference,draft}-to-video`) ──
   //
   // Replaces Kling 3.0 (all 4 generate seats + both O3 Edit seats) and Kling 4.0
   // on 2026-12-21 (Eric). Every value read off fal's live OpenAPI (re-fetched
@@ -805,9 +805,15 @@ export const MODEL_CAPABILITIES: Record<string, ModelCapability> = {
   // ~1 hour in live responses) or 1080p direct, sound always on, start frame /
   // end frame / both (`@image_1` / `@image_2`; prompt required whenever end frame
   // is set, optional with start frame alone), weighted 52k/22k prompt limit, no
-  // reference images/video/audio or edit endpoints in preview.
+  // reference video/audio or edit endpoints in preview.
+  // reference-to-video (OpenAPI 2026-12-25): `image_urls` 1 to 9, cited `@Image1`,
+  // a required prompt, its own aspect_ratio and no frame field, so frames and
+  // reference images never travel together.
   'kling-v4.5': {
     maxPromptLength: 52000,
+    maxIngredientImages: 9,
+    maxReferenceFilesTotal: 9,
+    citationNotation: 'tags',
     standaloneLastFrame: true,
     promptOptionalWithFirstFrame: true,
     promptRequiredWithLastFrame: true,

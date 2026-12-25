@@ -356,7 +356,7 @@ export const MODEL_FACTS: ModelFact[] = [
     label: 'Kling 4.5 Preview',
     kind: 'video',
     ...caps('kling-v4.5'),
-    notes: 'LONG SINGLE-PASS STORY & ANIME ACTION SEAT — extended single takes with native stereo dialogue, music and SFX included, plus a lower-cost draft preview that converts to full HD in the same sitting before its short expiry window. Takes text alone, a start frame, an end frame, or both (cited as @image_1 and @image_2; a prompt is required with an end frame); no separate reference images, video or audio inputs in preview. VIDEO-ONLY.',
+    notes: 'LONG SINGLE-PASS STORY & ANIME ACTION SEAT — extended single takes with native stereo dialogue, music and SFX included, plus a lower-cost draft preview that converts to full HD in the same sitting before its short expiry window. Takes text alone; a start frame, an end frame, or both (cited as @image_1 and @image_2; a prompt is required with an end frame); or reference images of characters, places, props and products (cited as @Image1, @Image2; never beside a frame). No reference video or audio in preview. VIDEO-ONLY.',
   },
   {
     id: 'omni-flash-1-2',

@@ -48,6 +48,51 @@ for (const model of ['seedance-2.5', 'happywan', 'magi-2', 'minimax-h3']) {
   }
 }
 
+// Kling 4.5 Preview: frames or up to nine reference images, never both, and no reference video or audio. The
+// references need a desktop that sends them: an older one leaves them out and bills the clip.
+{
+  const call = (extra) => generateVideo.input.parse({ model: 'kling-v4.5', projectId, prompt: 'The courier from @Image1 crosses the bridge.', aspectRatio: '16:9', duration: 8, ...extra })
+  const says = async (extra) => {
+    try { return (await generateVideo.run(call(extra), noTransport)).data?.message ?? 'answered' } catch (e) {
+      if (/no desktop call expected/.test(e.message)) return 'passed'
+      throw e
+    }
+  }
+  const pictures = (n) => Array.from({ length: n }, (_, i) => `IMG-A${i + 1}`)
+  const cap = MODEL_CAPABILITIES['kling-v4.5'].maxIngredientImages
+  assert.equal(cap, 9)
+  for (const aspectRatio of MODEL_CAPABILITIES['kling-v4.5'].aspectRatios) assert.equal(await says({ aspectRatio, ingredientAssetIds: pictures(1) }), 'passed', `kling-v4.5: one reference at ${aspectRatio}`)
+  assert.equal(await says({ ingredientAssetIds: pictures(cap), videoResolution: '480p' }), 'passed', 'kling-v4.5: nine references on a draft')
+  assert.match(await says({ ingredientAssetIds: pictures(cap + 1) }), /at most 9 reference images/, 'kling-v4.5: the tenth image is refused')
+  assert.match(await says({ ingredientAssetIds: pictures(8), characterAssetIds: ['IMG-B1'], styleAssetIds: ['IMG-B2'] }), /at most 9 reference images/, 'kling-v4.5: every kind of picture counts')
+  assert.match(await says({ aspectRatio: undefined, ingredientAssetIds: pictures(1) }), /aspectRatio/, 'kling-v4.5: references take a ratio')
+  for (const frame of [{ firstFrameAssetId: 'IMG-F1' }, { lastFrameAssetId: 'IMG-F2' }]) {
+    assert.match(await says({ ...frame, ingredientAssetIds: pictures(1) }), /frames OR references/, `kling-v4.5: ${Object.keys(frame)[0]} beside references is refused`)
+    assert.equal(await says({ ...frame, aspectRatio: undefined }), 'passed', `kling-v4.5: ${Object.keys(frame)[0]} alone still passes`)
+  }
+  assert.match(await says({ audioReferenceAssetIds: ['AUD-S1'] }), /reads no reference audio/)
+  assert.match(await says({ videoReferenceAssetIds: ['VID-V1'], videoReferenceSecondsEach: [5] }), /reference video/)
+  for (const videoResolution of ['480p', '1080p']) {
+    assert.equal(videoCostKey({ model: 'kling-v4.5', duration: 8, videoResolution, referenceImages: cap }), videoCostKey({ model: 'kling-v4.5', duration: 8, videoResolution }), 'kling-v4.5: references add nothing to the key')
+  }
+
+  const shotId = '22222222-2222-4222-8222-222222222222'
+  const saved = (extra) => ({ id: shotId, projectId, code: 'SHOT-A', name: 'Bridge', model: 'kling-v4.5', rawPrompt: 'A courier crosses.', referenceCount: 1, references: [], cuts: 1, ...extra })
+  const old = (shot) => ({
+    desktop: () => ({
+      requireCapability: async (token) => { if (token === 'kling-4-5-references') throw new Error('UPDATE SLATES') },
+      get: async (path) => { if (path === '/agent/shots/get') return { shot }; throw new Error('went ahead') },
+      hasCapability: async () => { throw new Error('went ahead') }, post: async () => { throw new Error('went ahead') }, quote: async () => { throw new Error('went ahead') },
+    }),
+    cloud: noTransport.cloud,
+  })
+  await assert.rejects(generateVideo.run(call({ ingredientAssetIds: pictures(1) }), old()), /UPDATE SLATES/)
+  await assert.rejects(generateVideo.run(call({ firstFrameAssetId: 'IMG-F1' }), old()), /went ahead/, 'a start frame still runs on an older desktop')
+  const fire = (shot) => generateFromShots.run(generateFromShots.input.parse({ projectId, shotIds: [shotId] }), old(shot))
+  await assert.rejects(fire(saved()), /UPDATE SLATES/, 'a saved Shot with a reference asks for the update')
+  await assert.rejects(fire(saved({ firstFrameAssetId: 'f' })), /went ahead/, 'a saved Shot with a start frame alone does not')
+}
+
 // An option a model never reads is refused before the price, on generate, edit and a saved Shot: a silent take on a
 // model that always makes sound came back with sound and was billed in full.
 {
@@ -462,6 +507,7 @@ await assert.rejects(seedSpeech('a'.repeat(9999) + '漢'), /10000.*characters/, 
       { model: 'happywan-vref-720p-10s', cost_credits: 22 },
       { model: 'happywan-vref-720p-15s', cost_credits: 33 },
       { model: 'magi-2-1080p-5s', cost_credits: 25 },
+      { model: 'kling-v4.5-480p-5s', cost_credits: 17 },
       { model: 'seedance-2.6-flash-realface-1080p-30s', cost_credits: 613 },
     ]
     const cloud = {
@@ -501,11 +547,13 @@ await assert.rejects(seedSpeech('a'.repeat(9999) + '漢'), /10000.*characters/, 
 
   // A call that waits and runs out of time names the clip still being made, so nobody pays for a second one.
   {
-    const now = new Date().toISOString().slice(0, 19).replace('T', ' ')
-    const rows = [{ id: 'gen-running', outputType: 'video', createdAt: now }, { id: 'gen-picture', outputType: 'image', createdAt: now }, { id: 'gen-older', outputType: 'video', createdAt: '2026-01-01 00:00:00' }]
+    // As the desktop writes it: SQLite's datetime('now','localtime').
+    const local = (ago) => { const t = new Date(Date.now() - ago); return new Date(t - t.getTimezoneOffset() * 60_000).toISOString().slice(0, 19).replace('T', ' ') }
+    const row = (id, ago = 0, outputType = 'video') => ({ id, outputType, createdAt: local(ago) })
+    const rows = [row('gen-running'), row('gen-picture', 0, 'image'), row('gen-voice', 0, 'audio'), row('gen-older', 60_000)]
     const call = { projectId, model: 'happywan', prompt: 'A dancer crosses the room.', aspectRatio: '16:9', duration: 10, videoResolution: '720p',
       videoReferenceAssetIds: ['VID-V2'], videoReferenceSecondsEach: [5], confirm: true, approvedCredits: 9999 }
-    for (const [generations, said] of [[rows, /still being made, not failed: generationId gen-running\. Do not generate it again/], [[], /did not respond in time/]]) {
+    for (const [generations, said] of [[rows, /still being made, not failed: generationId gen-running\. Do not generate it again/], [[row('gen-a'), row('gen-b')], /one of generationIds gen-a, gen-b/], [[], /did not respond in time/]]) {
       const { ctx } = makeMockCtx()
       const desktop = ctx.desktop()
       const slow = { ...desktop, get: async (path, params) => path === '/agent/generation/list' ? { generations } : desktop.get(path, params),
@@ -543,6 +591,21 @@ await assert.rejects(seedSpeech('a'.repeat(9999) + '漢'), /10000.*characters/, 
     assert.equal(res.data?.advisory?.kind, 'wrong-previs-model')
     assert.equal(res.data?.advisory?.recommended_model, 'seedance-2.5')
     assert.equal(calls.posts.length, 0)
+  }
+
+  // A Kling 4.5 take made with references says to look at its first second; every other take does not.
+  {
+    const take = async (extra) => {
+      const { ctx } = makeMockCtx()
+      return (await generateVideo.run(generateVideo.input.parse({
+        model: 'kling-v4.5', projectId, prompt: 'A courier crosses the bridge.', duration: 5, videoResolution: '480p', confirm: true, approvedCredits: 9999, ...extra,
+      }), ctx)).text
+    }
+    for (const background of [false, true]) {
+      assert.match(await take({ background, aspectRatio: '16:9', ingredientAssetIds: ['IMG-A1'] }), /first clean frame/, `references, background ${background}`)
+      assert.doesNotMatch(await take({ background, firstFrameAssetId: 'IMG-A1' }), /first clean frame/, 'a start frame')
+    }
+    assert.doesNotMatch(await take({ model: 'seedance-2.5', aspectRatio: '16:9', ingredientAssetIds: ['IMG-A1'] }), /first clean frame/, 'another model')
   }
 
   // Look-first gate fix: video references attach keyframes when confirm is false.

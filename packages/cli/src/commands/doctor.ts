@@ -99,6 +99,7 @@ const REQUIRED_CAPABILITIES: Array<[token: string, what: string, fallback?: stri
   ['seedance-2-6', 'Seedance 2.6, 2.6 Flash and HappyWan at 4K'],
   ['muse-video-2', 'Muse Video 2 generation, edits and continuations'],
   ['kling-4-5', 'Kling 4.5 Preview video generation and 480p draft finish'],
+  ['kling-4-5-references', 'reference images on Kling 4.5 Preview'],
   ['recipe-lookup', 'what made an exported ad'],
   ['sheet-tool-seats', 'sheet tools on the default image seat'],
   ['image-variations', 'more than 4 images per call'],

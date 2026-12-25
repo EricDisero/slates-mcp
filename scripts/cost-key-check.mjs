@@ -18,6 +18,7 @@ assert.equal(await quotedKey({ model: 'kling-v4.5', duration: 5 }), 'kling-v4.5-
 assert.equal(await quotedKey({ model: 'kling-v4.5', duration: 10, videoResolution: '480p' }), 'kling-v4.5-480p-10s')
 assert.equal(await quotedKey({ model: 'kling-v4.5', duration: 45, videoResolution: '1080p' }), 'kling-v4.5-1080p-45s')
 assert.equal(await quotedKey({ model: 'kling-v4.5-480p-12s' }), 'kling-v4.5-480p-12s')
+assert.equal(await quotedKey({ model: 'kling-v4.5', duration: 10, videoResolution: '1080p', referenceImages: 9 }), 'kling-v4.5-1080p-10s', 'reference images are free')
 
 // Dashes for the point name the same Seedance, never Seedance 2.0, and Flash stays Flash.
 for (const [asked, key] of [

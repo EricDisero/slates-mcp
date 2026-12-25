@@ -2590,7 +2590,8 @@ export const VIDEO_MODELS = [
   'seedance-2.6-flash',
   // Kling 4.5 Preview (2026-12-21, replaces Kling 3.0 & 4.0): 3-45s takes at
   // 480p Draft Mode (convertible to 1080p within its live expiry window) or
-  // 1080p direct, sound always on, start/end/both boundary frames, no refs.
+  // 1080p direct, sound always on, start/end/both boundary frames OR up to 9
+  // reference images (2026-12-25), which do not move the price.
   'kling-v4.5',
   // Gemini Omni Flash 1.2 (2026-11-10), fal's `google/gemini-omni-flash/v1.2/*`.
   // It replaced 1.1 (`omni-flash`, in RETIRED_MODELS) seat for seat; a desktop
@@ -7305,14 +7306,14 @@ export const generateVideo: Operation<{
       }
     }
 
-    // HappyWan's and MAGI-2's SHAPE constraints. The same split as Omni Flash:
-    // image-to-video takes frames (HappyWan allows first, last, or both; MAGI-2
-    // requires a start frame with a last frame), reference-to-video takes images,
-    // videos and audio, and the two never mix (Alibaba: "mutually exclusive";
-    // MAGI-2: references "cannot be added to a frame request"). Caps are read
-    // from the SSOT.
-    if (input.model === 'happywan' || input.model === 'magi-2') {
-      const label = input.model === 'happywan' ? 'HappyWan' : 'MAGI-2'
+    // HappyWan's, MAGI-2's and Kling 4.5 Preview's SHAPE constraints. The same
+    // split as Omni Flash: image-to-video takes frames (first, last, or both;
+    // MAGI-2 requires a start frame with a last frame), reference-to-video takes
+    // references, and the two never mix (Alibaba: "mutually exclusive"; MAGI-2:
+    // references "cannot be added to a frame request"; Kling's reference endpoint
+    // has no frame fields). Caps are read from the SSOT.
+    if (input.model === 'happywan' || input.model === 'magi-2' || input.model === 'kling-v4.5') {
+      const label = getModelFact(input.model)?.label ?? input.model
       const cap = getModelCapability(input.model)
       const imageRefs =
         (input.ingredientAssetIds?.length ?? 0) +
@@ -7334,7 +7335,7 @@ export const generateVideo: Operation<{
       const shapeError =
         refAll > 0 && (input.firstFrameAssetId || input.lastFrameAssetId)
           ? `${label} takes first/last frames OR references, not both: its reference endpoint has no frame slots. Drop one side.`
-          : input.model !== 'happywan' && input.lastFrameAssetId && !input.firstFrameAssetId
+          : input.model === 'magi-2' && input.lastFrameAssetId && !input.firstFrameAssetId
             ? `${label} needs a start frame (firstFrameAssetId) with a last frame.`
             : overCap
               ? `${label} takes at most ${overCap[1]} ${overCap[2]} (you passed ${overCap[0]}).`
@@ -7360,29 +7361,6 @@ export const generateVideo: Operation<{
       referenceAudio: (input.audioReferenceAssetIds?.length ?? 0) + (input.audioReferenceAssetId ? 1 : 0),
     })
     if (framesErr) return ok({ requires_clarification: true, missing: [], message: framesErr })
-
-    // Kling 4.5 Preview's SHAPE constraint: FRAMES, NEVER REFERENCES. Only fal's
-    // `kling/v4.5-preview/{text-to-video,image-to-video,draft-to-video}` exist in
-    // preview; there is no reference-to-video endpoint, so references are refused
-    // rather than dropped. End frame alone IS allowed (start, end, or both).
-    if (input.model === 'kling-v4.5') {
-      const refs =
-        (input.ingredientAssetIds?.length ?? 0) +
-        (input.characterAssetIds?.length ?? 0) +
-        (input.environmentAssetIds?.length ?? 0) +
-        (input.styleAssetIds?.length ?? 0) +
-        (input.videoReferenceAssetIds?.length ?? 0) +
-        (input.audioReferenceAssetIds?.length ?? 0) +
-        (input.videoReferenceAssetId ? 1 : 0) +
-        (input.audioReferenceAssetId ? 1 : 0)
-      if (refs > 0) {
-        return ok({
-          requires_clarification: true,
-          missing: [],
-          message: 'kling-v4.5 takes a prompt and up to two boundary frames (start, end, or both); it reads no separate reference images, video or audio in preview. Drop them, or switch to seedance-2.5 or happywan, which read references.',
-        })
-      }
-    }
 
     // MiniMax H3's SHAPE constraints. Counts and caps are read from the
     // capability SSOT; only the endpoint SHAPE is stated here, because it is
@@ -7489,6 +7467,13 @@ export const generateVideo: Operation<{
       if (overCap) return ok(overCap)
     }
 
+    const klingReferences = input.model === 'kling-v4.5' &&
+      [input.ingredientAssetIds, input.characterAssetIds, input.environmentAssetIds, input.styleAssetIds].some((ids) => ids?.length)
+    // Seen on one 20 s draft, 2026-12-25: frames 0 to 13 were a collage of the references.
+    const openingNote = klingReferences
+      ? 'Look at the first second: the clip can open on a collage of the reference images, so start it on the first clean frame (a trim is free).'
+      : ''
+
     // Seats a desktop runs only from their own release, checked after all offline
     // param/shape guards and before any desktop transport call.
     if (input.model === 'happywan') {
@@ -7502,6 +7487,10 @@ export const generateVideo: Operation<{
     }
     if (input.model === 'kling-v4.5') {
       await ctx.desktop().requireCapability('kling-4-5', 'Kling 4.5 Preview video generation')
+      // An older desktop leaves the pictures out and bills the clip.
+      if (klingReferences) {
+        await ctx.desktop().requireCapability('kling-4-5-references', 'reference images on Kling 4.5 Preview')
+      }
     }
 
     // Resolve every asset reference (UUID or badge code) against the
@@ -7991,7 +7980,7 @@ export const generateVideo: Operation<{
             ...(resolvedRefs.get(ref) ?? { id: ref, code: null, label: null }),
           })),
         },
-        [refEcho, seat.note, ratioNote, ...warnings].filter(Boolean).join(' '),
+        [refEcho, seat.note, ratioNote, openingNote, ...warnings].filter(Boolean).join(' '),
         input.batch
       )
     }
@@ -8008,6 +7997,7 @@ export const generateVideo: Operation<{
         (refEcho ? ` ${refEcho}` : '') +
         (seat.note ? ` ${seat.note}` : '') +
         (ratioNote ? ` ${ratioNote}` : '') +
+        (openingNote ? ` ${openingNote}` : '') +
         (warnings.length ? ` ${warnings.join(' ')}` : '') +
         (draftExpiresAt ? ` Draft expires ${draftExpiresAt}.` : '') +
         LOOK_BEFORE_REPORT,
@@ -8860,10 +8850,11 @@ async function nameRunningVideo(desktop: SlatesDesktopClient, projectId: string 
   const { generations = [] } = await desktop
     .get<{ generations?: Array<{ id: string; outputType?: string; createdAt?: string }> }>('/agent/generation/list', { projectId, status: 'processing', limit: 20 })
     .catch(() => ({ generations: [] }))
-  // SQLite's own time: UTC, to the second.
-  const ids = generations.filter((g) => g.outputType !== 'image' && Date.parse(`${g.createdAt?.replace(' ', 'T')}Z`) >= startedAt - 1000).map((g) => g.id)
+  // The desktop writes this computer's local time, to the second (its `generations.created_at`).
+  const ids = generations.filter((g) => g.outputType === 'video' && Date.parse(g.createdAt?.replace(' ', 'T') ?? '') >= startedAt - 1000).map((g) => g.id)
   if (ids.length) {
-    error.message = `The video is still being made, not failed: generationId ${ids.join(', ')}. Do not generate it again. Call slates_get_generation_status with waitSeconds 45 until it ends, and pass background: true next time.`
+    const which = ids.length === 1 ? `generationId ${ids[0]}` : `it is one of generationIds ${ids.join(', ')}, all started in this project since`
+    error.message = `The video is still being made, not failed: ${which}. Do not generate it again. Call slates_get_generation_status with waitSeconds 45 until it ends, and pass background: true next time.`
   }
   throw error
 }
@@ -14964,6 +14955,8 @@ interface ShotDetail extends ShotSummary {
     filePath?: string | null
     model?: string | null
   }>
+  firstFrameAssetId?: string | null
+  lastFrameAssetId?: string | null
   missing: unknown
   unresolvedTokens: string[]
   generationIds: string[]
@@ -15995,6 +15988,11 @@ export const generateFromShots: Operation<{
     }
     if (!input.draft && details.some((shot) => shot.model === 'kling-v4.5')) {
       await desktop.requireCapability('kling-4-5', 'generating saved Kling 4.5 Preview Shots')
+      // `referenceCount` counts the frames too, and an older desktop runs those.
+      const frames = (shot: ShotDetail): number => new Set([shot.firstFrameAssetId, shot.lastFrameAssetId].filter(Boolean)).size
+      if (details.some((shot) => shot.model === 'kling-v4.5' && shot.referenceCount > frames(shot))) {
+        await desktop.requireCapability('kling-4-5-references', 'reference images on Kling 4.5 Preview Shots')
+      }
     }
     if (!input.draft && details.some((shot) => needsSeedance26Desktop(shot.model, shot.params?.videoResolution))) {
       await desktop.requireCapability('seedance-2-6', 'generating saved Seedance 2.6 or HappyWan 4K Shots')

@@ -286,7 +286,7 @@ const KLING_4_5: PromptingTipsEntry = {
   label: 'Kling 4.5 Preview',
   intro: [
     'Kling 4.5 Preview renders 3–45 second takes in a single pass with native stereo dialogue, music and sound effects included. Start with 480p Draft Mode to test staging and motion cheaply, then finish keepers at 1080p in the same sitting before the draft countdown runs out.',
-    'Text-to-video (six ratios), or image-to-video from a start frame, an end frame, or both (the start frame sets the aspect ratio, else the end frame). No separate reference images, video or audio inputs in preview.',
+    'Text-to-video (six ratios), or image-to-video from a start frame, an end frame, or both (the start frame sets the aspect ratio, else the end frame). Or reference images of your characters, places, props and products, with any of the six ratios. Frames and reference images do not go together. No reference video or audio in preview.',
   ],
   columns: [
     [
@@ -300,6 +300,12 @@ const KLING_4_5: PromptingTipsEntry = {
         heading: 'Cite boundary frames as @image_1 and @image_2',
         example: 'Camera pushes slowly into @image_1 as embers drift across the alley, settling cleanly onto @image_2.',
         note: '@image_1 is the start frame and @image_2 is the end frame. A prompt is optional with a start frame alone, and required whenever an end frame is attached.',
+        critical: true,
+      },
+      {
+        heading: 'Cite reference images as @Image1, @Image2 and say what each one is',
+        example: 'The courier from @Image1 rides the scooter from @Image2 through the night market in @Image3.',
+        note: 'Reference images keep a character, place, prop or product the same across the clip. Give every image one job in the prompt. A prompt is required. The clip can open on a collage of your images: ask for one second more, then trim to the first clean frame. Trimming is free.',
         critical: true,
       },
       {
