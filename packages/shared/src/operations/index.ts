@@ -4171,8 +4171,19 @@ export const unpinReference: Operation<{ projectId: string; assetId: string }> =
   },
 }
 
+/** Asset ids for a move or a copy. An id names its asset in any project; a badge code only inside its own. */
+async function idsInSource(ctx: OperationContext, sourceProjectId: string | undefined, refs: string[]): Promise<string[]> {
+  if (sourceProjectId) {
+    const resolved = await resolveAssetRefs(ctx, sourceProjectId, refs)
+    return refs.map((ref) => resolved.get(ref)?.id ?? ref)
+  }
+  const codes = refs.filter((ref) => !UUID_RE.test(ref.trim()))
+  if (codes.length) throw new Error(`${codes.join(', ')}: a badge code belongs to one project. Pass sourceProjectId, or the asset's id.`)
+  return refs.map((ref) => ref.trim())
+}
+
 export const moveAssetsToProject: Operation<{
-  sourceProjectId: string
+  sourceProjectId?: string
   assetIds: string[]
   targetProjectId: string
 }> = {
@@ -4180,8 +4191,7 @@ export const moveAssetsToProject: Operation<{
   description:
     'Move assets (images, videos, audio) out of one project into another. The media files move on disk into the destination project folder — this is a real re-home, not a copy. Moved assets leave whatever gallery folder they were in and are issued fresh badge codes in the destination.',
   input: z.object({
-    sourceProjectId: z.string().uuid(),
-    // Badge codes ("IMG-A8") resolve against sourceProjectId at call time.
+    sourceProjectId: z.string().uuid().optional().describe('The project they are in now. Needed for badge codes; leave it out when every assetId is an id.'),
     assetIds: z.array(z.string().min(1)).min(1),
     targetProjectId: z.string().uuid(),
   }),
@@ -4189,8 +4199,7 @@ export const moveAssetsToProject: Operation<{
     if (input.sourceProjectId === input.targetProjectId) {
       throw new Error('sourceProjectId and targetProjectId are the same — nothing to move.')
     }
-    const resolved = await resolveAssetRefs(ctx, input.sourceProjectId, input.assetIds)
-    const assetIds = input.assetIds.map((ref) => resolved.get(ref)?.id ?? ref)
+    const assetIds = await idsInSource(ctx, input.sourceProjectId, input.assetIds)
     const result = await ctx.desktop().post<{
       moved?: number
       externalClipRefs?: Array<{ projectId: string; projectName: string; clipCount: number }>
@@ -4224,7 +4233,7 @@ export const moveAssetsToProject: Operation<{
 }
 
 export const copyAssetsToProject: Operation<{
-  sourceProjectId: string
+  sourceProjectId?: string
   assetIds: string[]
   targetProjectId: string
 }> = {
@@ -4232,8 +4241,7 @@ export const copyAssetsToProject: Operation<{
   description:
     'Copy assets (images, videos, audio) from one project into another. The originals stay exactly where they are — new files, new rows, new badge codes in the destination. Use this instead of slates_move_assets_to_project when the asset is already in use where it lives: an image that is a character, location or look picture, or sits in a board frame, CANNOT be moved out (that would leave the other project pointing at a file it no longer owns), but it can always be copied. Lineage is not copied; the copy starts clean.',
   input: z.object({
-    sourceProjectId: z.string().uuid(),
-    // Badge codes ("IMG-A8") resolve against sourceProjectId at call time.
+    sourceProjectId: z.string().uuid().optional().describe('The project they are in now. Needed for badge codes; leave it out when every assetId is an id.'),
     assetIds: z.array(z.string().min(1)).min(1),
     targetProjectId: z.string().uuid(),
   }),
@@ -4241,8 +4249,7 @@ export const copyAssetsToProject: Operation<{
     if (input.sourceProjectId === input.targetProjectId) {
       throw new Error('sourceProjectId and targetProjectId are the same — nothing to copy.')
     }
-    const resolved = await resolveAssetRefs(ctx, input.sourceProjectId, input.assetIds)
-    const assetIds = input.assetIds.map((ref) => resolved.get(ref)?.id ?? ref)
+    const assetIds = await idsInSource(ctx, input.sourceProjectId, input.assetIds)
     return ok(
       await ctx.desktop().post('/agent/assets/copy-to-project', {
         assetIds,
@@ -7931,6 +7938,7 @@ export const generateVideo: Operation<{
       await desktop.requireCapability('background-generation', 'background generation')
     }
     const approved = approvedSpend(ctx, input)
+    const startedAt = Date.now()
     const result = await desktop.post<{
       success: boolean
       background?: boolean
@@ -7947,7 +7955,7 @@ export const generateVideo: Operation<{
       // check above holds at or below the approved credits, for the quote they were approved for.
       ...(quote ? heldBody(quote.credits, approved.quoteFingerprint) : {}),
       background,
-    })
+    }).catch((error: unknown) => nameRunningVideo(desktop, input.projectId, startedAt, error))
     if (result.quoteExceeded) {
       const exceeded = result.quoteExceeded
       const isDiscountedTier = price.list !== totalCents
@@ -8714,6 +8722,7 @@ export const editVideo: Operation<{
     }
 
     const approved = approvedSpend(ctx, input)
+    const startedAt = Date.now()
     const result = await desktop.post<ToolRunAnswer>('/agent/generation/edit-video', {
       projectId: input.projectId,
       model: seat.model,
@@ -8729,7 +8738,7 @@ export const editVideo: Operation<{
       ...folderBody(input.folderId),
       background: input.background,
       ...heldBody(quotedCredits, approved.quoteFingerprint),
-    })
+    }).catch((error: unknown) => nameRunningVideo(desktop, input.projectId, startedAt, error))
     if (result.quoteExceeded) return toolPriceChanged(`${model} edit`, quotedCredits, result.quoteExceeded)
     if (!result.success) throw new Error(result.error ?? 'Video edit failed')
     if (result.background) {
@@ -8840,6 +8849,23 @@ export const trimVideo: Operation<{
       data: { asset: r.asset },
     }
   },
+}
+
+/**
+ * A video call that waits can outlive the connection while the desktop still makes the clip. Its timeout names the clip,
+ * so nobody pays for a second one to find the first.
+ */
+async function nameRunningVideo(desktop: SlatesDesktopClient, projectId: string | undefined, startedAt: number, error: unknown): Promise<never> {
+  if (!(error instanceof DesktopTimeoutError)) throw error
+  const { generations = [] } = await desktop
+    .get<{ generations?: Array<{ id: string; outputType?: string; createdAt?: string }> }>('/agent/generation/list', { projectId, status: 'processing', limit: 20 })
+    .catch(() => ({ generations: [] }))
+  // SQLite's own time: UTC, to the second.
+  const ids = generations.filter((g) => g.outputType !== 'image' && Date.parse(`${g.createdAt?.replace(' ', 'T')}Z`) >= startedAt - 1000).map((g) => g.id)
+  if (ids.length) {
+    error.message = `The video is still being made, not failed: generationId ${ids.join(', ')}. Do not generate it again. Call slates_get_generation_status with waitSeconds 45 until it ends, and pass background: true next time.`
+  }
+  throw error
 }
 
 // ── Generation status (background mode) ─────────────────────────
@@ -11751,11 +11777,13 @@ export const exportCaptions: Operation<{ timelineId: string; outputPath: string;
 type CompositionFinding = { code: string; message: string; selector?: string; fixHint?: string }
 type CompositionFindings = { ok: boolean; errors: CompositionFinding[]; warnings: CompositionFinding[] }
 
+/** Says what the check came to. The findings are in the answer's data, and are not said twice. */
 const describeFindings = (f: CompositionFindings | undefined): string => {
   if (!f) return ''
-  const list = (items: CompositionFinding[]) => items.map((i) => `${i.code}: ${i.message}${i.selector ? ` (${i.selector})` : ''}${i.fixHint ? ` Fix: ${i.fixHint}` : ''}`).join('; ')
-  if (f.errors.length) return `Check found ${f.errors.length} error${f.errors.length === 1 ? '' : 's'}; fix ${f.errors.length === 1 ? 'it' : 'them'} before moving on: ${list(f.errors)}.${f.warnings.length ? ` Warnings: ${list(f.warnings)}.` : ''}`
-  return f.warnings.length ? `Check passed with ${f.warnings.length} warning${f.warnings.length === 1 ? '' : 's'}: ${list(f.warnings)}.` : 'Check passed.'
+  const count = (items: CompositionFinding[], word: string) => `${items.length} ${word}${items.length === 1 ? '' : 's'}`
+  const warnings = f.warnings.length ? count(f.warnings, 'warning') : ''
+  if (f.errors.length) return `Check found ${count(f.errors, 'error')}${warnings && ` and ${warnings}`}, listed in the data: fix the error${f.errors.length === 1 ? '' : 's'} before moving on.`
+  return warnings ? `Check passed with ${warnings}, listed in the data.` : 'Check passed.'
 }
 
 

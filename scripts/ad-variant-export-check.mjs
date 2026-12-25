@@ -149,6 +149,25 @@ async function fastCheck() {
     await assert.rejects(() => byId.get(name).run(byId.get(name).input.parse(input), { ...ctx, desktop: () => refusing }), /Update Slates/)
     assert.equal(calls.length, before, 'refusal must precede transport')
   }
+  // What the check found is said once: the count in the words, the findings in the data.
+  {
+    const findings = { ok: false, errors: [{ code: 'bad-font', message: 'The font is missing.' }], warnings: [{ code: 'slow', message: 'Nothing moves for a second.' }] }
+    const layer = { ...desktop, hasCapability: async () => true, requireCapability: async () => {}, post: async () => ({ clipId: 'c1', trackId: 't1', createdTrack: true, findings }) }
+    const op = byId.get('slates_add_html_clip')
+    const r = await op.run(op.input.parse({ projectId, timelineId, startFrame: 0, html: '<html><body>Hi</body></html>' }), { ...ctx, desktop: () => layer })
+    assert.match(r.text, /Check found 1 error and 1 warning, listed in the data: fix the error before moving on/)
+    assert.equal(r.text.split('The font is missing.').length, 2, 'a finding is said once')
+  }
+  // An id names its asset in any project; a badge code needs the project it belongs to.
+  for (const name of ['slates_copy_assets_to_project', 'slates_move_assets_to_project']) {
+    const op = byId.get(name), sent = [], id = '44444444-4444-4444-8444-444444444444'
+    const app = { ...desktop, post: async (path, body) => { sent.push(body); return {} } }
+    const run = (assetIds) => op.run(op.input.parse({ assetIds, targetProjectId: projectId }), { ...ctx, desktop: () => app })
+    await run([id])
+    assert.deepEqual(sent[0].assetIds, [id])
+    await assert.rejects(run([id, 'IMG-A8']), /IMG-A8: a badge code belongs to one project/)
+    assert.equal(sent.length, 1)
+  }
   // One video's export answers as it starts, and its id says how it stands: a 22-minute one told its agent the app had not answered.
   {
     const exportId = '33333333-3333-4333-8333-333333333333', outputPath = '/fixture/long.mp4'

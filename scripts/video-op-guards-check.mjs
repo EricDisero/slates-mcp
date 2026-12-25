@@ -7,6 +7,7 @@ import {
   MODEL_CAPABILITIES, billedReferenceSeconds, checkReferenceSeconds, checkVideoParams, maxReferenceVideosFor, previsModelIssue, referenceSecondsBounds,
   aspectRatioApplies, audioCopyLineError, capabilityRowErrors, mediaTagError, checkFramesWithReferenceMedia, frameReferenceSlots,
 } from '../packages/shared/dist/prompts/model-capabilities.js'
+import { DesktopTimeoutError } from '../packages/shared/dist/clients/desktop.js'
 import { parseMuseVideo2CostKey } from '../packages/shared/dist/operations/index.js'
 
 const projectId = '11111111-1111-4111-8111-111111111111'
@@ -496,6 +497,21 @@ await assert.rejects(seedSpeech('a'.repeat(9999) + '漢'), /10000.*characters/, 
     assert.equal(result.data.variant, model)
     const [{ body }] = calls.posts
     assert.deepEqual([body.model, body.videoResolution, body.duration], ['happywan', '720p', 10], 'five reference seconds leave ten output seconds')
+  }
+
+  // A call that waits and runs out of time names the clip still being made, so nobody pays for a second one.
+  {
+    const now = new Date().toISOString().slice(0, 19).replace('T', ' ')
+    const rows = [{ id: 'gen-running', outputType: 'video', createdAt: now }, { id: 'gen-picture', outputType: 'image', createdAt: now }, { id: 'gen-older', outputType: 'video', createdAt: '2026-01-01 00:00:00' }]
+    const call = { projectId, model: 'happywan', prompt: 'A dancer crosses the room.', aspectRatio: '16:9', duration: 10, videoResolution: '720p',
+      videoReferenceAssetIds: ['VID-V2'], videoReferenceSecondsEach: [5], confirm: true, approvedCredits: 9999 }
+    for (const [generations, said] of [[rows, /still being made, not failed: generationId gen-running\. Do not generate it again/], [[], /did not respond in time/]]) {
+      const { ctx } = makeMockCtx()
+      const desktop = ctx.desktop()
+      const slow = { ...desktop, get: async (path, params) => path === '/agent/generation/list' ? { generations } : desktop.get(path, params),
+        post: async () => { throw new DesktopTimeoutError('The Slates desktop app did not respond in time') } }
+      await assert.rejects(generateVideo.run(generateVideo.input.parse(call), { ...ctx, desktop: () => slow }), said)
+    }
   }
 
   // Interceptor 1a: bare Blender blocking clip with 0 image refs refused at 0 credits; confirmAdvisory=true allows.
