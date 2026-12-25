@@ -258,6 +258,40 @@ try {
   const stopped = await away(() => { stop.abort(); return new Error('could not be reached') }, Infinity, stop.signal)
   assert.deepEqual([stopped.tries, stopped.got.data.pending], [1, true], 'a call that is taken back sends nothing more, and still names the id')
 
+  // The first try bought the image and its answer was lost; the repeat is refused. The refusal is not the answer.
+  const refusals = [new HttpError('slates-api /proxy/generate failed (429): Rate limit exceeded', 429), new HttpError('slates-api rejected the auth token (401)', 401)]
+  const once = { prompt: 'a lighthouse', aspectRatio: '1:1' }
+  for (const refusal of refusals) {
+    const jobs = new Map()
+    let tries = 0, reads = 0
+    const found = { ...uncertain(null), cloud: () => ({
+      get: async (path) => {
+        if (path.startsWith('/proxy/jobs/')) return { success: true, status: 'completed', data: { images: [{ url }] } }
+        if (path.startsWith('/proxy/generations/')) return reads++, { jobId: jobs.get(path.split('/').at(-1)) }
+        return pricedCloud(1).get(path)
+      },
+      post: async (_path, body) => {
+        if (tries++ > 0) throw refusal
+        jobs.set(body.generationId, 'job-1')
+        throw new Error('slates-api /proxy/generate timed out.')
+      },
+    }) }
+    const got = await call('slates_generate_image', once, found)
+    assert.deepEqual([got.data.urls, jobs.size, tries], [[url], 1, 2], `${refusal.status}: the image the lost try bought is found, and bought once`)
+    // Asked again under its id and refused at the first try: the same image.
+    const again = await call('slates_generate_image', { ...once, requestId: [...jobs.keys()][0] }, found)
+    assert.deepEqual([again.data.urls, jobs.size, tries], [[url], 1, 3], `${refusal.status}: asked again by its id, it is found`)
+    // Not found either: the id is named, and the refusal said.
+    let first = true
+    const lost = await call('slates_generate_image', once, uncertain(async () => { if (first) { first = false; throw new Error('timed out') } throw refusal }))
+    assert.deepEqual([lost.data.pending, lost.data.requestId], [true, submits.at(-1)], `${refusal.status}: the id is handed back`)
+    assert.ok(lost.data.message.includes(refusal.message))
+    // An id with nothing bought under it: the refusal is the answer.
+    const none = await call('slates_generate_image', { ...once, requestId: '11111111-1111-4111-8111-111111111111' }, uncertain(async () => { throw refusal }))
+      .then((r) => JSON.stringify(r), (e) => e.message)
+    assert.ok(none.includes(refusal.message) && !none.includes('cannot tell yet'), none)
+  }
+
   let approved = true
   const withdrawn = await away(() => { approved = false; return new Error('could not be reached') }, Infinity, undefined, { approvedCredits: 1000, approved: () => approved })
   assert.deepEqual([withdrawn.tries, withdrawn.got.data.pending], [1, true], 'an approval withdrawn during the wait sends nothing more')

@@ -5749,9 +5749,18 @@ export const generateImage: Operation<{
       },
     })
     const stillWanted = () => !ctx.signal?.aborted && (ctx.spend?.approved() ?? true)
-    const submitted = await whileServerAway(send, stillWanted).catch((error: unknown) => {
-      // The server answered with a refusal: nothing was bought, and the error says why.
-      if (error instanceof SlatesCloudHttpError && error.status < 500) throw error
+    const bought = async (): Promise<ProxySubmit | null> => {
+      const held = await cloud.get<{ jobId?: string }>(`/proxy/generations/${generationId}`).catch(() => null)
+      return held?.jobId ? { success: true, jobId: held.jobId } : null
+    }
+    const submitted = await whileServerAway(send, stillWanted).catch(async (error: unknown) => {
+      // Refused at the first try: this call bought nothing, and the error says why. One that names an earlier call's id
+      // may be refused for an image that call bought.
+      if (error instanceof SlatesCloudHttpError && error.status < 500) {
+        const earlier = input.requestId ? await bought() : null
+        if (earlier) return earlier
+        throw error
+      }
       return { lost: error instanceof Error ? error.message : String(error) }
     })
     // An answer that never arrived, or arrived unreadable, may still have bought the image: ask for it by its id.
@@ -5759,8 +5768,8 @@ export const generateImage: Operation<{
     if (submitted && typeof submitted === 'object' && !('lost' in submitted)) {
       proxyResult = submitted
     } else {
-      const held = await cloud.get<{ jobId?: string }>(`/proxy/generations/${generationId}`).catch(() => null)
-      if (!held?.jobId) {
+      const held = await bought()
+      if (!held) {
         const why = submitted && 'lost' in submitted ? submitted.lost : 'its answer could not be read'
         return ok({
           pending: true,
@@ -5770,7 +5779,7 @@ export const generateImage: Operation<{
             'if this call bought it, that returns it and charges nothing again; if not, it buys it once. A call without that requestId buys another image.',
         })
       }
-      proxyResult = { success: true, jobId: held.jobId }
+      proxyResult = held
     }
     if (!proxyResult.success) {
       throw new Error(proxyResult.error ?? 'Generation failed')
@@ -5847,7 +5856,8 @@ const SERVER_AWAY_MS = 90_000
 const SERVER_AWAY_WAITS_MS = [1000, 3000, 5000]
 
 /** Sends a purchase that carries its own `generationId` until the server answers: it keeps one job per id, so a repeat
- *  never buys twice. An answer of the server's own, and the last failure, go to the caller. Nothing is sent again once
+ *  never buys twice. An answer of the server's own, and the last failure, go to the caller. A repeat refused (too many a
+ *  minute, a key gone) says nothing about the try whose answer was lost, so it is thrown as one that is not known. Nothing is sent again once
  *  `stillWanted` is false: the call was taken back, or the approval to spend was. */
 async function whileServerAway<T>(send: () => Promise<T>, stillWanted: () => boolean): Promise<T> {
   const from = Date.now()
@@ -5857,6 +5867,7 @@ async function whileServerAway<T>(send: () => Promise<T>, stillWanted: () => boo
     } catch (error) {
       const answered = error instanceof SlatesCloudHttpError && !error.byGateway
       const wait = SERVER_AWAY_WAITS_MS[Math.min(tries, SERVER_AWAY_WAITS_MS.length - 1)]!
+      if (answered && tries > 0) throw new Error(`${error.message}, after a try that got no answer`)
       if (answered || !stillWanted() || Math.max(waited, Date.now() - from) + wait > SERVER_AWAY_MS) throw error
       await new Promise((r) => setTimeout(r, wait))
       waited += wait
