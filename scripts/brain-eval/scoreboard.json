@@ -1,17 +1,17 @@
 {
   "about": "The approved brain's slates-mcp commit, slates-api commit and brain hash. brain-review.mjs --approve moves both repos' pins once the free checks pass, --back returns them to `previous`.",
-  "approvedCommit": "89dc72a",
-  "approvedBrainHash": "d79cb05b33d1a878",
-  "approvedApiCommit": "9904f21d580db58c3f4049661b7ab744dfa2e9e7",
-  "approvedOn": "2026-12-24",
+  "approvedCommit": "5af8e6e",
+  "approvedBrainHash": "7f5f6b144e0aa717",
+  "approvedApiCommit": "1d8f48f9d8393e32cf42d23f3cf30e0edb2bc057",
+  "approvedOn": "2026-12-25",
   "lastApproval": {
-    "from": "c9bbff3",
-    "why": "Eric's Closing Time and quick start notes of 2026-12-24: voices keep their speed, cuts never land in a word, a film is settled in stills before video, fights go one take at a time"
+    "from": "89dc72a",
+    "why": "Kling 4.5 takes one to nine reference pictures: guide, collage at the start, small timed moves; the closing-time and samurai chats findings; film_watch; HappyWan mouth pace; layouts and simpler answers"
   },
   "previous": {
-    "approvedCommit": "c9bbff3",
-    "approvedBrainHash": "340d5f523829668b",
-    "approvedApiCommit": "117d7b12572352c24b78f8e0b34e6cc89e27c71a",
+    "approvedCommit": "89dc72a",
+    "approvedBrainHash": "d79cb05b33d1a878",
+    "approvedApiCommit": "9904f21d580db58c3f4049661b7ab744dfa2e9e7",
     "approvedOn": "2026-12-24"
   }
 }
