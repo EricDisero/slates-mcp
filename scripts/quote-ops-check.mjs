@@ -232,7 +232,7 @@ try {
     assert.ok(gated.length >= 10, `${gated.length} gated ops found`)
     assert.deepEqual(gated.filter((op) => !['approvedCredits', 'maxCredits', 'fingerprint'].some((field) => field in shapeOf(op))).map((op) => op.id), [], 'a confirm that cannot say which price it approves')
 
-    let price = 70
+    let price = 70, notes = []
     const made = () => ({ success: true, background: true, generationId: 'gen-2b' })
     const paid = ['image', 'edit-image', 'extract-cells', 'video', 'audio', 'edit-video', 'image-studio'].map((r) => `POST /agent/generation/${r}`)
     const d = await desktop({
@@ -241,7 +241,7 @@ try {
       'GET /agent/generation/upscale-quote': () => ({ credits: price, factor: 2, width: 10, height: 10, outWidth: 20, outHeight: 20 }),
       'POST /agent/generation/video-quote': () => ({ costKey: 'seedance-2.5-720p-5s', credits: price }),
       'POST /agent/generation/edit-image-quote': () => ({ costKey: 'nano-banana-3-2k', credits: price, aspectRatio: '1:1' }),
-      'POST /agent/generation/extract-quote': () => ({ cells: ['1A'], credits: price, creditsPerCell: price, model: 'nano-banana-3', modelLabel: 'Nano Banana 3', resolution: '2k', aspectRatio: '1:1', notes: [], prompt: 'x' }),
+      'POST /agent/generation/extract-quote': () => ({ cells: ['1A'], credits: price, creditsPerCell: price, model: 'nano-banana-3', modelLabel: 'Nano Banana 3', resolution: '2k', aspectRatio: '1:1', notes, prompt: 'x' }),
     }, { withCaps: ['image-models-v7', 'nb3-studio-v1'] })
     const headless = []
     // One person: the app and the key are the same account, and what this section claims is claimed of it.
@@ -291,6 +291,15 @@ try {
       await run({ confirm: true, approvedCredits: 13 })
       assert.equal(sends(), cheap + ran + 1, `${name}: the approved cheap price runs once`)
     }
+    // Pictures attached to a grid extraction whose model sends only the crop: refused at any price, so a cheap run never bills without them.
+    price = 10
+    notes = ['This model re-renders the cropped cell alone: added pictures are not sent.']
+    const extract = async (extra) => (await operations.extractGridCells.run(operations.extractGridCells.input.parse({ ...calls.extractGridCells, ...extra }), ctx)).data
+    const kept = sends(), left = await extract({ referenceAssetIds: ['IMG-A1'] })
+    assert.deepEqual([left.requires_clarification, left.missing, sends()], [true, ['referenceAssetIds'], kept], 'extractGridCells: pictures it cannot send are refused before the run')
+    assert.match(left.message, /^Nothing ran\. referenceAssetIds: This model re-renders the cropped cell alone: added pictures are not sent\.$/)
+    assert.deepEqual([(await extract({ prompt: 'As @Marcus.' })).notes, sends()], [notes, kept + 1], 'extractGridCells: a name sent as plain words still runs, and the answer says so')
+    notes = []
     // The host that decides for its user approves the call itself, with or without a ceiling of its own.
     const directed = sends()
     await editImage.run({ projectId, sourceAssetId: id(1), prompt: 'Red jacket.', background: true, confirm: true }, { ...ctx, spend: { approved: () => true } })

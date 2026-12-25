@@ -6283,6 +6283,10 @@ export const extractGridCells: Operation<{
     // The desktop prices it: the viewer's own `imageCost`, for this seat, rung and cell count. The desktop also
     // refuses what the viewer would (not a grid, a cell the grid lacks, a seat it does not offer) before any spend.
     const quote = await desktop.quote<ExtractQuote>('/agent/generation/extract-quote', 'request', request)
+    // The desktop notes the pictures a seat leaves out: refused here, since a run that asks no price would bill without them.
+    const notes = quote.notes.map((note) => `${note.replace(/\.$/, '')}.`).join(' ')
+    const dropped = refuseDropped([{ param: 'referenceAssetIds', set: !!input.referenceAssetIds?.length, consumed: !notes, why: notes }])
+    if (dropped) return ok(dropped)
     const gridName = grid.code ?? grid.id
     const requested = requestedCredits(ctx, input)
     if (requested != null && quote.credits > requested) return toolPriceChanged('extraction', requested, { credits: quote.credits })
@@ -6301,7 +6305,7 @@ export const extractGridCells: Operation<{
         ...(quote.notes.length ? { notes: quote.notes } : {}),
         message:
           `Cost: ${fmtCredits(quote.credits)} to extract ${quote.cells.length} cell${quote.cells.length === 1 ? '' : 's'} (${quote.cells.join(', ')}) of ${gridName} with ${quote.modelLabel} at ${quote.resolution}, ${fmtCredits(quote.creditsPerCell)} each. ` +
-          (quote.notes.length ? `${quote.notes.join('. ')}. ` : '') +
+          (notes ? `${notes} ` : '') +
           `Re-call with confirm=true, approvedCredits=${quote.credits} after the user explicitly OKs the spend. When discussing with the user, refer to the grid by its code (matches the gallery badge).`,
       })
     }
@@ -6321,6 +6325,7 @@ export const extractGridCells: Operation<{
         cells: quote.cells,
         model: quote.model,
         cost_credits: quote.credits,
+        ...(notes ? { notes: quote.notes } : {}),
       })
     }
     const assets = result.assets ?? []
@@ -6330,6 +6335,7 @@ export const extractGridCells: Operation<{
     return {
       text:
         `Extracted ${assets.length} cell${assets.length === 1 ? '' : 's'} (${quote.cells.join(', ')}) of ${gridName} as ${codes} via ${quote.modelLabel} at ${quote.resolution}, ${fmtCredits(quote.credits)}.${partial} ` +
+        (notes ? `${notes} ` : '') +
         BACKGROUND_REVIEW_POINTER +
         LOOK_BEFORE_REPORT,
       data: {
