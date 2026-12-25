@@ -11839,11 +11839,14 @@ export const patchHtmlClip: Operation<{
   },
 }
 
-export const checkComposition: Operation<{ html: string }> = {
+export const checkComposition: Operation<{ html: string; projectId?: string }> = {
   id: 'slates_check_composition',
   description:
-    "Check a composition before it lands, with Slates' composition check: its errors and warnings, each with a code, a message and, where it has one, the selector it found. Writes nothing. A file the composition names by its path in the project's folder (a picture, SVG, font, stylesheet or script) is served to it, so name one there instead of a remote address the check flags. slates_add_html_clip and slates_update_html_clip run the same check, and also draw the layer to check how it moves, so use this one while drafting.",
-  input: z.object({ html: htmlCompositionInput }).strict(),
+    "Check a composition before it lands, with Slates' composition check: its errors and warnings, each with a code, a message and, where it has one, the selector it found. Writes nothing. A file the composition names by its path in the project's folder (a picture, SVG, font, stylesheet or script) is served to it, so name one there instead of a remote address the check flags. Pass `projectId` to have the check read the script and style files it names there too. slates_add_html_clip and slates_update_html_clip run the same check, and also draw the layer to check how it moves, so use this one while drafting.",
+  input: z.object({
+    html: htmlCompositionInput,
+    projectId: z.string().uuid().optional().describe('The project whose files the HTML names by path.'),
+  }).strict(),
   async run(input, ctx) {
     await ctx.desktop().requireCapability('html-clips', 'HTML layers')
     const r = await ctx.desktop().post<CompositionFindings>('/agent/compositions/check', input)
