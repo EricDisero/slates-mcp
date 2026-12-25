@@ -501,7 +501,7 @@ export function toolDefinitions(
 }
 
 /** How many letters apart two words are. */
-function lettersApart(a: string, b: string): number {
+export function lettersApart(a: string, b: string): number {
   let row = Array.from({ length: b.length + 1 }, (_, i) => i)
   for (let i = 1; i <= a.length; i++) {
     const next = [i]

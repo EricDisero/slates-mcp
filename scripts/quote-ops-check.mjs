@@ -1260,7 +1260,7 @@ try {
       const priced = async (ctx, account, call, op) => { Object.assign(world, { account, credits: 45 }); return through(op, { ...call, ...(op === generateFromShots ? {} : { confirm: true }) }, ctx) }
       const yesTo = (quote, call, op) => ({ ...call, confirm: true, ...(op === generateFromShots ? { fingerprint: quote.data.fingerprint } : { approvedCredits: 9999 }) })
       const finish = { projectId, assetId: 'VID-V1', resolution: '1080p', confirm: true, maxCredits: 60 }
-      const estimate = (ctx) => through(estimateGenerationCost, { kind: 'image', model: 'nano-banana-3', projectId }, ctx)
+      const estimate = (ctx) => through(estimateGenerationCost, { model: 'nano-banana-3' }, ctx)
       const between = {
         'nothing': () => {},
         'an estimate': estimate,
@@ -1343,7 +1343,7 @@ try {
       const bought = []
       const same = { ...headed, cloud: () => ({ ...headed.cloud(), post: async (path) => { bought.push(path); throw new SlatesCloudHttpError('sent', 402) } }) }
       Object.assign(world, { account: markOf('key'), credits: 45 })
-      const estimated = await through(estimateGenerationCost, { kind: 'image', model: 'nano-banana-3' }, same)
+      const estimated = await through(estimateGenerationCost, { model: 'nano-banana-3' }, same)
       assert.equal(estimated.data.approvedAccount, markOf('key'))
       await through(generateImage, { ...yes, approvedAccount: estimated.data.approvedAccount }, same).then((said) => assert.equal(said.data.account_changed, undefined, 'one person, asked once'), () => {})
       assert.ok(bought.length, 'one person, asked once: the yes is sent')
@@ -1354,7 +1354,7 @@ try {
         Object.assign(world, { account: 'mark-a', credits: 45 })
         const inProject = pricedByServer.generateImage
         const spentBefore = d12.spent()
-        const priced = order === 'app first' ? await through(estimateGenerationCost, { kind: 'image', model: 'nano-banana-3' }, both) : await through(generateImage, headless, both)
+        const priced = order === 'app first' ? await through(estimateGenerationCost, { model: 'nano-banana-3' }, both) : await through(generateImage, headless, both)
         assert.equal(priced.data.approvedAccount, order === 'app first' ? 'mark-a' : markOf('key'))
         const said = await through(generateImage, order === 'app first' ? yes : { ...inProject, confirm: true, approvedCredits: 9999 }, both)
         assert.deepEqual([bought, d12.spent() - spentBefore, said.data.account_changed, said.data.approvedAccount], [[], 0, true, order === 'app first' ? markOf('key') : 'mark-a'], order)
@@ -1368,7 +1368,7 @@ try {
       for (const [how, desktop] of [['closed', () => closed], ['too old', ctxFor(await app({ without: ['account-read', 'approved-account'] })).desktop]]) {
         bought.length = 0
         const alone = { ...same, desktop, guidesRead: connection() }
-        assert.equal((await through(estimateGenerationCost, { kind: 'image', model: 'nano-banana-3' }, alone)).data.approvedAccount, markOf('key'), how)
+        assert.equal((await through(estimateGenerationCost, { model: 'nano-banana-3' }, alone)).data.approvedAccount, markOf('key'), how)
         await through(generateImage, yes, alone).catch(() => {})
         assert.ok(bought.length, `${how}: asked once`)
       }

@@ -1,6 +1,7 @@
 import { z } from 'zod/v3'
 import type { Operation, OperationContext, OperationResult } from './index.js'
 import { onItsAccount } from './approved-account.js'
+import { refusingUnknown } from './known-fields.js'
 
 /**
  * THE ONE PATH FROM A CALLER'S RAW ARGUMENTS TO `op.run`.
@@ -25,12 +26,23 @@ export function flattenZodError(err: z.ZodError, indent = ''): string {
       if (issue.code === 'invalid_enum_value') {
         return `${indent}${path}: ${JSON.stringify(issue.received)} is not allowed. Legal values: ${issue.options.join(', ')}`
       }
-      if (issue.code === 'unrecognized_keys') {
-        return `${indent}${path}: unknown parameter(s) ${issue.keys.join(', ')}. Check the tool schema`
+      if (issue.code === 'unrecognized_keys') return `${indent}${issue.path.length > 0 ? `${path}: ` : ''}${issue.message}`
+      // A union says only "Invalid input". Where a field it lacks is the trouble, the shape the caller was writing says so.
+      if (issue.code === 'invalid_union' && issue.unionErrors.some((branch) => branch.issues.some((i) => i.code === 'unrecognized_keys'))) {
+        return flattenZodError(shapeMeant(issue.unionErrors, issue.path.length), indent)
       }
       return `${indent}${path}: ${issue.message}`
     })
     .join('\n')
+}
+
+/** Of a union's shapes, the one the value was written as: never one of another type, then the one whose first field it lacks is deepest. */
+function shapeMeant(branches: z.ZodError[], depth: number): z.ZodError {
+  const fit = ({ issues }: z.ZodError): number =>
+    issues.some((i) => i.path.length === depth && i.code !== 'unrecognized_keys')
+      ? -1
+      : Math.min(...issues.map((i) => (i.code === 'unrecognized_keys' ? i.path.length : Infinity)))
+  return branches.reduce((a, b) => (fit(b) > fit(a) || (fit(b) === fit(a) && b.issues.length < a.issues.length) ? b : a))
 }
 
 /** A decimal number as a model or a shell types it: '5', '.5', '-.5', '5.', '+5', '1e3'. Never '', 'Infinity' or '0x10'. */
@@ -98,13 +110,14 @@ function withOwnId(opId: string, schema: z.ZodTypeAny, raw: unknown): unknown {
   return { ...rest, id }
 }
 
-/** Parse raw arguments against the op's schema, repairing stringified scalars once. */
+/** Parse raw arguments against the op's schema, refusing a field it does not have and repairing stringified scalars once. */
 export function parseOperationInput<I>(op: Operation<I>, raw: unknown): ParsedInput<I> {
   const asked = withOwnId(op.id, op.input, raw ?? {})
-  const first = op.input.safeParse(asked)
+  const schema = refusingUnknown(op.input)
+  const first = schema.safeParse(asked)
   if (first.success) return { ok: true, input: first.data }
   const repaired = repairScalars(asked, first.error)
-  const second = repaired ? op.input.safeParse(repaired) : first
+  const second = repaired ? schema.safeParse(repaired) : first
   if (second.success) return { ok: true, input: second.data }
   const { issues } = second.error
   const onlyProject = issues.length === 1 && issues[0].path.join('.') === 'projectId' && issues[0].message === 'Required'
