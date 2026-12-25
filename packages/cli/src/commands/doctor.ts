@@ -181,6 +181,7 @@ const REQUIRED_CAPABILITIES: Array<[token: string, what: string, fallback?: stri
   ['retiming-and-headless', 'smooth slow motion, and exports that leave the window alone'],
   ['reorder-linked-sound', 'reordering clips with their linked sound', 'the sound stays behind: put its own track in the same order too'],
   ['export-background', 'a video export that answers as it starts, with its progress to ask for'],
+  ['export-stop', 'stopping one video export'],
   ['frame-repair', 'scanning for and repairing dropped or frozen frames'],
   ['previs-3d', 'built-in 3D previs scenes and their baked blocking clips'],
   ['previs-program', 'programmable 3D scenes and camera animation'],

@@ -90,6 +90,7 @@ async function fastCheck() {
     assert(caps.includes("'ad-variant-export'"), 'desktop capability must land first')
     assert(caps.includes("'recipe-lookup'"), 'the recipe-lookup capability must land first')
     assert(caps.includes("'export-background'"), 'the export-background capability must land first')
+    assert(caps.includes("'export-stop'"), 'the export-stop capability must land first')
   } else {
     console.log(`SKIP: desktop capability declaration and editor-route presence assertions; desktop checkout absent: ${desktopCheckout}`)
   }
@@ -166,6 +167,20 @@ async function fastCheck() {
     const failed = { ...background, get: async () => ({ ...run, status: 'failed', error: 'The disk is full' }) }
     assert.match((await ask('slates_get_export_batch', { projectId, exportId, waitSeconds: 45 }, failed)).text, /The export failed: The disk is full/)
     assert.throws(() => byId.get('slates_get_export_batch').input.parse({ projectId, exportId, batchId: 'check-batch' }), /not both/)
+    // The same id stops it, and the first answer says so where the app can.
+    {
+      const said = [], stops = (end) => ({ ...background, hasCapability: async () => true, requireCapability: async cap => { said.push(cap) },
+        post: async (path, body) => { said.push(path, body); return { ...run, status: 'waiting', ...end } } })
+      assert.doesNotMatch(started.text, /To stop it/)
+      assert.match((await ask('slates_export_video', { timelineId, outputPath }, stops({}))).text, /To stop it, call slates_cancel_export_batch with the same projectId and exportId/)
+      said.length = 0
+      assert.match((await ask('slates_cancel_export_batch', { projectId, exportId }, stops({ status: 'cancelled' }))).text, /^The export is stopped\. No file was written/)
+      assert.deepEqual(said, ['export-stop', '/agent/timeline/export-cuts/cancel', { projectId, exportId }])
+      assert.match((await ask('slates_cancel_export_batch', { projectId, exportId }, stops({ status: 'completed', result: { outputPath } }))).text, /already finished: \/fixture\/long\.mp4/)
+      const parse = input => () => byId.get('slates_cancel_export_batch').input.parse({ projectId, ...input })
+      assert.throws(parse({}), /exactly one/); assert.throws(parse({ exportId, batchId: 'check-batch', mode: 'now' }), /exactly one/)
+      assert.throws(parse({ batchId: 'check-batch' }), /needs mode/); assert.throws(parse({ exportId, mode: 'after-current' }), /nothing after it/)
+    }
     // It ends late in the wait (review 11, Y-5): the answer is "finished", with no check begun, and the next call checks.
     {
       const done = { ...run, status: 'completed', percent: 100, result: { outputPath, durationSec: 396, fileSizeBytes: 1 } }, reads = [], clock = Date.now, wait = globalThis.setTimeout

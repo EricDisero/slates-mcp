@@ -9106,11 +9106,27 @@ export const getExportBatch: Operation<{ projectId: string; batchId?: string; ex
   },
 }
 
-export const cancelExportBatch: Operation<{ projectId: string; batchId: string; mode: 'now' | 'after-current' }> = {
-  id: 'slates_cancel_export_batch', description: 'Stop an ad variant export now, or after the current output finishes. mode now aborts active encoding; after-current preserves the current output before stopping. Completed files and frozen names remain available for retry with slates_export_cuts. Never generates media or spends credits. Requires ad-variant-export; update Slates on capability refusal.',
+export const cancelExportBatch: Operation<{ projectId: string; exportId?: string; batchId?: string; mode?: 'now' | 'after-current' }> = {
+  id: 'slates_cancel_export_batch', description: 'Stop an export. exportId (from slates_export_video) stops that one video at once, waiting or drawing, and answers how it ended: cancelled with no file written, or completed when the file was already in place. batchId (from slates_export_cuts) stops an ad variant batch: mode now stops the output being made, after-current finishes it first; finished files and frozen names stay for a retry with slates_export_cuts. Never generates media or spends credits. Requires export-stop or ad-variant-export; update Slates on capability refusal.',
   billable: false,
-  input: z.object({ projectId: z.string().uuid(), batchId: z.string().min(1), mode: z.enum(['now', 'after-current']) }).strict(),
+  input: z.object({
+    projectId: z.string().uuid(),
+    exportId: z.string().uuid().optional().describe('One video export, from slates_export_video. Takes no mode.'),
+    batchId: z.string().min(1).optional().describe('An ad variant batch, from slates_export_cuts. Needs mode.'),
+    mode: z.enum(['now', 'after-current']).optional(),
+  }).strict()
+    .refine((d) => !d.batchId !== !d.exportId, { message: 'Pass exactly one of exportId or batchId' })
+    .refine((d) => !d.batchId || !!d.mode, { message: 'A batch needs mode: now or after-current' })
+    .refine((d) => !d.exportId || d.mode !== 'after-current', { message: 'One video has nothing after it: leave mode out to stop it now' }),
   async run(input, ctx) {
+    if (input.exportId !== undefined) {
+      await ctx.desktop().requireCapability('export-stop', 'stopping one export')
+      const run = await ctx.desktop().post<ExportRun>('/agent/timeline/export-cuts/cancel', { projectId: input.projectId, exportId: input.exportId })
+      return ok(run, run.status === 'cancelled' ? 'The export is stopped. No file was written.'
+        : run.status === 'completed' ? `The export had already finished: ${run.result?.outputPath ?? run.outputPath}.`
+          : run.status === 'failed' ? `The export had already failed: ${run.error}`
+            : run.status === 'unknown' ? run.note : 'The export is stopping. Ask slates_get_export_batch with this exportId how it ended.')
+    }
     await ctx.desktop().requireCapability('ad-variant-export', 'ad variant export cancellation')
     return ok(await ctx.desktop().post('/agent/timeline/export-cuts/cancel', input))
   },
@@ -12007,7 +12023,7 @@ export const exportVideo: Operation<{
   id: 'slates_export_video',
   billable: false,
   description:
-    "Render the project's timeline to a video file on disk through the desktop app's timeline engine, the renderer its monitor shows, so the file matches the preview (H.264 + AAC by default, every video lane composited with its transitions, fades and keyframes, gaps rendered as black). It renders in the Slates window, opening the timeline's project there first and answering openedProject: true when it did; headless: true renders out of sight instead and leaves the window as it is, for another project's timeline or while the user is working. Camera files (ProRes, DNxHR, 10-bit or 4:2:2) need no converting first: decoded names the ones Slates converted. A graded cut exported as ProRes or 10-bit H.265 keeps 10 bits from the camera file to the finished one, so skies stay smooth (tenBit: true in the answer when it did). No dialogs — pass an absolute outputPath ending in .mp4 (.mov for codec prores). presetId exports for a platform (tiktok, reels, meta-feed, stories, shorts, youtube: its bitrate, frame-rate ceiling and sound); codec, videoBitrateMbps and fps override it, or the cut's own encoding, for this file. A name already taken keeps its file: the export goes beside it under the next free name and outputPath says which (a Slates from before this refuses the name instead); overwrite=true replaces it. It answers as the export starts, with an exportId: ask slates_get_export_batch with it and waitSeconds 45 until it says completed, with the real file size and duration, or failed. A Slates older than export-background answers when the file is done instead; if no answer comes in time, look for the file at outputPath and do not export again. Pass verify: true to self-verify the rendered file (its length, LUFS loudness, silence, A/V drift, unreadable, black or frozen frames; verifyIncludeFrames: true also returns sampled frames inline). After success, consider slates_reveal_file to show the file to the user. Requires at least one video clip on the timeline. The sound is AAC at the timeline's Sound bitrate (slates_update_timeline_settings audioBitrate; default 320 kb/s) unless audioBitrate names one for this file. Pass exactly one of projectId (the project's default timeline) or timelineId (a named cut).",
+    "Render the project's timeline to a video file on disk through the desktop app's timeline engine, the renderer its monitor shows, so the file matches the preview (H.264 + AAC by default, every video lane composited with its transitions, fades and keyframes, gaps rendered as black). It renders in the Slates window, opening the timeline's project there first and answering openedProject: true when it did; headless: true renders out of sight instead and leaves the window as it is, for another project's timeline or while the user is working. Camera files (ProRes, DNxHR, 10-bit or 4:2:2) need no converting first: decoded names the ones Slates converted. A graded cut exported as ProRes or 10-bit H.265 keeps 10 bits from the camera file to the finished one, so skies stay smooth (tenBit: true in the answer when it did). No dialogs — pass an absolute outputPath ending in .mp4 (.mov for codec prores). presetId exports for a platform (tiktok, reels, meta-feed, stories, shorts, youtube: its bitrate, frame-rate ceiling and sound); codec, videoBitrateMbps and fps override it, or the cut's own encoding, for this file. A name already taken keeps its file: the export goes beside it under the next free name and outputPath says which (a Slates from before this refuses the name instead); overwrite=true replaces it. It answers as the export starts, with an exportId: ask slates_get_export_batch with it and waitSeconds 45 until it says completed, with the real file size and duration, or failed; slates_cancel_export_batch with it stops the export. A Slates older than export-background answers when the file is done instead; if no answer comes in time, look for the file at outputPath and do not export again. Pass verify: true to self-verify the rendered file (its length, LUFS loudness, silence, A/V drift, unreadable, black or frozen frames; verifyIncludeFrames: true also returns sampled frames inline). After success, consider slates_reveal_file to show the file to the user. Requires at least one video clip on the timeline. The sound is AAC at the timeline's Sound bitrate (slates_update_timeline_settings audioBitrate; default 320 kb/s) unless audioBitrate names one for this file. Pass exactly one of projectId (the project's default timeline) or timelineId (a named cut).",
   input: z
     .object({
       projectId: z.string().uuid().optional(),
@@ -12068,7 +12084,7 @@ export const exportVideo: Operation<{
       throw error
     })
     if (r.exportId) {
-      return ok(r, `The export has started, exportId ${r.exportId}. It writes ${r.outputPath ?? input.outputPath}, and a long cut takes minutes: ask slates_get_export_batch with projectId ${r.projectId}, that exportId and waitSeconds 45 until it says completed or failed.`)
+      return ok(r, `The export has started, exportId ${r.exportId}. It writes ${r.outputPath ?? input.outputPath}, and a long cut takes minutes: ask slates_get_export_batch with projectId ${r.projectId}, that exportId and waitSeconds 45 until it says completed or failed.${await desktop.hasCapability('export-stop') ? ' To stop it, call slates_cancel_export_batch with the same projectId and exportId.' : ''}`)
     }
     return exportedAnswer(desktop, input, r, input.outputPath, verify === true)
   },
