@@ -1341,7 +1341,7 @@ try {
       assert.equal((await through(generateImage, { ...yes, approvedAccount: markOf('somebody') }, headed)).data.account_changed, true)
       // The person's app and key are one account: the price they approved from an estimate is not asked for again.
       const bought = []
-      const same = { ...headed, cloud: () => ({ ...headed.cloud(), post: async (path) => { bought.push(path); throw new Error('sent') } }) }
+      const same = { ...headed, cloud: () => ({ ...headed.cloud(), post: async (path) => { bought.push(path); throw new SlatesCloudHttpError('sent', 402) } }) }
       Object.assign(world, { account: markOf('key'), credits: 45 })
       const estimated = await through(estimateGenerationCost, { kind: 'image', model: 'nano-banana-3' }, same)
       assert.equal(estimated.data.approvedAccount, markOf('key'))

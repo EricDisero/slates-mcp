@@ -60,7 +60,8 @@ const CLOUD_READ_TIMEOUT_MS = 30_000
 const CLOUD_SUBMIT_TIMEOUT_MS = 120_000
 
 export class SlatesCloudHttpError extends Error {
-  constructor(message: string, readonly status: number) { super(message); this.name = 'SlatesCloudHttpError' }
+  /** `byGateway`: not the server's own answer, but one from what stands in front of it while it is away. */
+  constructor(message: string, readonly status: number, readonly byGateway = false) { super(message); this.name = 'SlatesCloudHttpError' }
 }
 
 export class SlatesCloudClient {
@@ -138,7 +139,7 @@ export class SlatesCloudClient {
         parsed && typeof parsed === 'object' && 'error' in parsed
           ? (parsed as { error: string }).error
           : text || res.statusText
-      throw new SlatesCloudHttpError(`slates-api ${path} failed (${res.status}): ${detail}`, res.status)
+      throw new SlatesCloudHttpError(`slates-api ${path} failed (${res.status}): ${detail}`, res.status, parsed === null && res.status >= 502 && res.status <= 504)
     }
     return parsed as T
   }

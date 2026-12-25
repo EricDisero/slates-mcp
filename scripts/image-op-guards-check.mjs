@@ -223,14 +223,45 @@ try {
     desktop,
     cloud: () => ({ get: async (path) => (path.startsWith('/proxy/generations/') ? lookup(path) : pricedCloud(1).get(path)), post: async (path, body) => (submits.push(body.generationId), post(path, body)) }),
   })
+  // A lost answer is asked for again while the server may be away, so the waits between the tries pass at once here.
+  let waited = 0
+  globalThis.setTimeout = (fn, ms = 0, ...args) => { waited += ms; return realSetTimeout(fn, 0, ...args) }
   const pending = await call('slates_generate_image', { prompt: 'a lighthouse', aspectRatio: '1:1' }, uncertain(async () => { throw new Error('slates-api /proxy/generate timed out.') }))
   assert.deepEqual([pending.data.pending, pending.data.requestId], [true, submits[0]], 'an uncertain purchase is a pending result naming its id, not an error')
   assert.match(pending.data.message, new RegExp(`requestId=${submits[0]}`))
   await call('slates_generate_image', { prompt: 'a lighthouse', aspectRatio: '1:1', requestId: pending.data.requestId }, uncertain(async () => ({ success: true, data: { images: [{ url }] } })))
-  assert.equal(submits[1], submits[0], 'the repeat is sent under the same id, so the server can return what it bought')
+  assert.equal(new Set(submits).size, 1, 'the repeat is sent under the same id, so the server can return what it bought')
   // A success whose body could not be read is the same uncertainty: a null result goes to the lookup.
   const unreadable = await call('slates_generate_image', { prompt: 'a lighthouse', aspectRatio: '1:1' }, uncertain(async () => null))
   assert.equal(unreadable.data.pending, true, 'an unreadable success is never read as nothing bought')
+  // The server is away for a minute, as it is while it is updated: the same purchase is sent until it answers.
+  const { SlatesCloudHttpError: HttpError } = await import(new URL('../packages/shared/dist/clients/cloud.js', import.meta.url))
+  const away = async (none, forMs, signal, spend) => {
+    const from = submits.length
+    waited = 0
+    const got = await call('slates_generate_image', { prompt: 'a lighthouse', aspectRatio: '1:1' }, { signal, ...(spend && { spend }), ...uncertain(async () => {
+      if (waited < forMs) throw none()
+      return { success: true, data: { images: [{ url }] } }
+    }) })
+    return { got, waited, tries: submits.length - from, ids: new Set(submits.slice(from)).size }
+  }
+  for (const none of [() => new Error('slates-api /proxy/generate could not be reached: fetch failed'), () => new HttpError('slates-api /proxy/generate failed (502): Bad Gateway', 502, true)]) {
+    const back = await away(none, 60_000)
+    assert.deepEqual([back.got.data.urls, back.ids], [[url], 1], 'the image is bought once, under one id, when the server is back')
+    assert.ok(back.tries < 20, 'and it does not hammer')
+    const gone = await away(none, Infinity)
+    assert.ok(gone.got.data.pending && gone.waited > 80_000 && gone.waited <= 90_000, `one that stays away hands the id back after ninety seconds (${gone.waited})`)
+  }
+  const refusedThere = await away(() => new HttpError('slates-api /proxy/generate failed (502): Generation failed', 502), Infinity)
+  assert.equal(refusedThere.tries, 1, 'a failure the server itself answered is never sent again')
+  const stop = new AbortController()
+  const stopped = await away(() => { stop.abort(); return new Error('could not be reached') }, Infinity, stop.signal)
+  assert.deepEqual([stopped.tries, stopped.got.data.pending], [1, true], 'a call that is taken back sends nothing more, and still names the id')
+
+  let approved = true
+  const withdrawn = await away(() => { approved = false; return new Error('could not be reached') }, Infinity, undefined, { approvedCredits: 1000, approved: () => approved })
+  assert.deepEqual([withdrawn.tries, withdrawn.got.data.pending], [1, true], 'an approval withdrawn during the wait sends nothing more')
+
   // A refusal the server answered bought nothing: it is the error, with no lookup.
   const { SlatesCloudHttpError } = await import(new URL('../packages/shared/dist/clients/cloud.js', import.meta.url))
   const refusal = new SlatesCloudHttpError('slates-api /proxy/generate failed (402): Insufficient credits', 402)
@@ -241,6 +272,7 @@ try {
   const quoted = await call('slates_generate_image', { prompt: 'a lighthouse', aspectRatio: '1:1' }, ctx)
   assert.match(quoted.data.requestId ?? '', /^[0-9a-f-]{36}$/, 'the headless confirm hands back a requestId')
   assert.ok(refused(await call('slates_generate_image', { prompt: 'a lighthouse', aspectRatio: '1:1', projectId, requestId: quoted.data.requestId }, ctx), 'requestId'), 'a requestId beside a projectId would be dropped, so it is refused')
+  globalThis.setTimeout = realSetTimeout
 } finally {
   globalThis.fetch = realFetch
 }
@@ -253,7 +285,13 @@ try {
   try {
     const client = new SlatesCloudClient('slates_sk_check', `http://127.0.0.1:${server.address().port}`)
     await assert.rejects(client.post('/proxy/generate', {}), /not JSON, so its result is unknown/)
+    // A 502 from in front of the server is told from one of the server's own.
+    globalThis.fetch = async () => new Response('<html>bad gateway</html>', { status: 502 })
+    await assert.rejects(client.post('/proxy/generate', {}), { status: 502, byGateway: true })
+    globalThis.fetch = async () => Response.json({ success: false, error: 'Generation failed' }, { status: 502 })
+    await assert.rejects(client.post('/proxy/generate', {}), { status: 502, byGateway: false })
   } finally {
+    globalThis.fetch = realFetch
     server.close()
   }
 }

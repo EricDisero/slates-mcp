@@ -5720,7 +5720,7 @@ export const generateImage: Operation<{
     const cloud = ctx.cloud()
     type ProxySubmit = { success: boolean; data?: { images?: Array<{ url?: string }> }; jobId?: string; error?: string }
     approvedSpend(ctx, input)
-    const submitted = await cloud.post<ProxySubmit | null>('/proxy/generate', {
+    const send = () => cloud.post<ProxySubmit | null>('/proxy/generate', {
       generationId,
       provider: 'fal',
       type: 'image',
@@ -5747,7 +5747,9 @@ export const generateImage: Operation<{
           ? { image_urls: input.referenceImageUrls }
           : {}),
       },
-    }).catch((error: unknown) => {
+    })
+    const stillWanted = () => !ctx.signal?.aborted && (ctx.spend?.approved() ?? true)
+    const submitted = await whileServerAway(send, stillWanted).catch((error: unknown) => {
       // The server answered with a refusal: nothing was bought, and the error says why.
       if (error instanceof SlatesCloudHttpError && error.status < 500) throw error
       return { lost: error instanceof Error ? error.message : String(error) }
@@ -5837,6 +5839,29 @@ async function inlineResultImage(url: string): Promise<{ data: string; mimeType:
     return { data: Buffer.from(await r.arrayBuffer()).toString('base64'), mimeType }
   } catch {
     return null
+  }
+}
+
+/** An update takes our server away for up to a minute, so a purchase is sent again for this long, as the app does. */
+const SERVER_AWAY_MS = 90_000
+const SERVER_AWAY_WAITS_MS = [1000, 3000, 5000]
+
+/** Sends a purchase that carries its own `generationId` until the server answers: it keeps one job per id, so a repeat
+ *  never buys twice. An answer of the server's own, and the last failure, go to the caller. Nothing is sent again once
+ *  `stillWanted` is false: the call was taken back, or the approval to spend was. */
+async function whileServerAway<T>(send: () => Promise<T>, stillWanted: () => boolean): Promise<T> {
+  const from = Date.now()
+  for (let tries = 0, waited = 0; ; tries++) {
+    try {
+      return await send()
+    } catch (error) {
+      const answered = error instanceof SlatesCloudHttpError && !error.byGateway
+      const wait = SERVER_AWAY_WAITS_MS[Math.min(tries, SERVER_AWAY_WAITS_MS.length - 1)]!
+      if (answered || !stillWanted() || Math.max(waited, Date.now() - from) + wait > SERVER_AWAY_MS) throw error
+      await new Promise((r) => setTimeout(r, wait))
+      waited += wait
+      if (!stillWanted()) throw error
+    }
   }
 }
 
