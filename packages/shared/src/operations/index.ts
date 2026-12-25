@@ -11225,7 +11225,7 @@ const OVERLAY_TEXT_MAX = 2000
 const OVERLAY_WORDS_MAX = 2000
 const OVERLAY_WORD_TEXT_MAX = 200
 const OVERLAY_SIZE_RANGE = { min: 0.25, max: 4 } as const
-const OVERLAY_WIDTH_RANGE = { min: 0.01, max: 1 } as const
+const OVERLAY_WIDTH_RANGE = { min: 0.01, max: 2 } as const
 const OVERLAY_DEFAULT_SECONDS = 3
 const OVERLAY_BATCH_MAX = 500
 
@@ -11248,7 +11248,7 @@ const textSizeInput = z
   .describe(`A multiple of the style's text size, ${OVERLAY_SIZE_RANGE.min} to ${OVERLAY_SIZE_RANGE.max}; 1 is the style's own.`)
 const imageWidthInput = z
   .number().min(OVERLAY_WIDTH_RANGE.min).max(OVERLAY_WIDTH_RANGE.max)
-  .describe(`Its width as a fraction of the frame's width, ${OVERLAY_WIDTH_RANGE.min} to ${OVERLAY_WIDTH_RANGE.max}; the height follows the picture.`)
+  .describe(`Its width as a fraction of the frame's width, ${OVERLAY_WIDTH_RANGE.min} to ${OVERLAY_WIDTH_RANGE.max}; above 1 it runs past the frame's edges. The height follows the picture.`)
 const textLookInput = {
   style: z.enum(TEXT_STYLE_IDS).optional().describe(`Default: ${TEXT_STYLE_DEFAULT}. word-pop lights up the spoken word when the clip has words.`),
   ...overlayPositionInput,

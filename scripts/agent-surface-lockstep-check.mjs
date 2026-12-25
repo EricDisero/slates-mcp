@@ -1101,7 +1101,7 @@ function zodDescriptions(op) {
       ['MAX_WORDS', value(overlayPatch, 'MAX_WORDS'), 'OVERLAY_WORDS_MAX', value(opsSrc, 'OVERLAY_WORDS_MAX')],
       ['MAX_WORD_LENGTH', value(overlayPatch, 'MAX_WORD_LENGTH'), 'OVERLAY_WORD_TEXT_MAX', value(opsSrc, 'OVERLAY_WORD_TEXT_MAX')],
       ["fraction(…, 'size')", deskRange('size'), 'OVERLAY_SIZE_RANGE', myRange('OVERLAY_SIZE_RANGE')],
-      ["fraction(…, 'width')", deskRange('width'), 'OVERLAY_WIDTH_RANGE', myRange('OVERLAY_WIDTH_RANGE')],
+      ['PICTURE_WIDTH', namedRange(sharedOverlays, 'PICTURE_WIDTH'), 'OVERLAY_WIDTH_RANGE', myRange('OVERLAY_WIDTH_RANGE')],
       // A text clip set exactly (slate 1.6.x): the fonts Slates carries, the exact size, the picture and the line.
       ['TextFontId', union(styles, 'TextFontId'), 'TEXT_FONT_IDS', list(opsSrc, 'TEXT_FONT_IDS')],
       ["fraction(…, 'fontSize')", deskRange('fontSize'), 'TEXT_FONT_SIZE_RANGE', myRange('TEXT_FONT_SIZE_RANGE')],
