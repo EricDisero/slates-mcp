@@ -39,7 +39,7 @@ element GSAP moves with `x`, `y`, `scale` or `rotation` is blurred by the distan
 rule, the `motion-blur` component, ghost copies and blur filters on a move: they would blur it twice. Tune with
 `data-motion-blur-shutter` (degrees), and look at the result with `slates_render_timeline_frames`.
 
-The shutter does not reach parts inside an SVG (put a fast one in its own div), a wrapper over half the frame with no opaque background
+The shutter does not reach a wrapper over half the frame with no opaque background
 (give a camera wrapper the scene's background), 3D turns (`rotationX`, `rotationY`), or a canvas. A 3D or canvas scene draws on
 `/_slates/three-stage.js` (guide: `slates-layer-orbit`), never on a three.js from a web address. Each moving element is drawn
 several times a frame, so move a crowd of small parts as a few groups.
