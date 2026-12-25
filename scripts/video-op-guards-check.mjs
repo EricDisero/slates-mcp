@@ -47,6 +47,36 @@ for (const model of ['seedance-2.5', 'happywan', 'magi-2', 'minimax-h3']) {
   }
 }
 
+// An option a model never reads is refused before the price, on generate, edit and a saved Shot: a silent take on a
+// model that always makes sound came back with sound and was billed in full.
+{
+  // The edit asks the desktop what it can do before it reads its input; it still reads and sends nothing here.
+  const capable = { ...noTransport, desktop: () => ({ requireCapability: async () => {}, get: async () => { throw new Error('no desktop call expected') } }) }
+  const refusedFor = async (op, input) => {
+    try { return (await op.run(op.input.parse(input), op === editVideo ? capable : noTransport)).data?.missing ?? [] } catch (e) {
+      if (/no (desktop|cloud) call expected/.test(e.message)) return []
+      throw e
+    }
+  }
+  for (const model of VIDEO_MODELS) {
+    const base = { projectId, model, prompt: 'A runner crosses the bridge.' }
+    const cases = [
+      ['sound', { sound: false }, !!MODEL_CAPABILITIES[model].soundCanBeDisabled],
+      ['sound', { sound: true }, true],
+      ['seedanceFace', { seedanceFace: true }, model.startsWith('seedance')],
+      ['seedanceFace', { seedanceFace: false }, true],
+    ]
+    for (const [field, option, reads] of cases) {
+      const says = `${model} ${JSON.stringify(option)}`
+      assert.equal((await refusedFor(generateVideo, { ...base, aspectRatio: '16:9', duration: 5, ...option })).includes(field), !reads, `generate: ${says}`)
+      assert.equal((await refusedFor(createShot, { ...base, params: option })).includes(field), !reads, `a Shot: ${says}`)
+    }
+    assert.equal((await refusedFor(generateVideo, { ...base, aspectRatio: '16:9', duration: 5, seedanceRealFace: true, realFaceConsent: true })).includes('seedanceRealFace'), !model.startsWith('seedance'), `${model} real face`)
+  }
+  assert.ok((await refusedFor(editVideo, { projectId, sourceVideoAssetId: 'VID-V1', prompt: 'Make it night.', model: 'omni-flash-1-2-edit', seedanceFace: true })).includes('seedanceFace'))
+  assert.deepEqual(await refusedFor(editVideo, { projectId, sourceVideoAssetId: 'VID-V1', prompt: 'Make it night.', model: 'seedance-2.5-edit', seedanceFace: true }), [])
+}
+
 // ── Muse Video 2: one generate seat routed by inputs, an edit seat and a continue seat ──
 {
   // The fields that only mean something together are checked at load; this proves the check bites.
@@ -829,6 +859,22 @@ await assert.rejects(seedSpeech('a'.repeat(9999) + '漢'), /10000.*characters/, 
     const estimate = await estimateGenerationCost.run(estimateGenerationCost.input.parse({ model: 'seedance-2.6-flash', videoResolution: '480p', duration: 5, seedanceRealFace: true }), ctx)
       .then((r) => r.data.message, (e) => e.message)
     assert.match(estimate, /real person needs 720p or 1080p/)
+  }
+
+  // Where the start frame decides the shape, a ratio asked for beside it is said to be unused, before the spend and after it.
+  {
+    const shaped = VIDEO_MODELS.filter((m) => !aspectRatioApplies(m, { firstFrame: true }))
+    assert.ok(shaped.length > 0 && shaped.length < VIDEO_MODELS.length, `both kinds of model exist: ${shaped}`)
+    for (const model of VIDEO_MODELS) {
+      const { ctx, calls, registry } = makeMockCtx()
+      registry.get = async (path) => ({ models: [{ model: new URL(path, 'http://x').searchParams.get('costKey'), cost_credits: 40 }] }) // every model has a price
+      const call = { model, projectId, prompt: 'She turns to the window.', aspectRatio: '16:9', duration: 5, firstFrameAssetId: 'IMG-A1' }
+      const before = await generateVideo.run(generateVideo.input.parse(call), ctx)
+      assert.equal(before.data?.requires_confirm, true, `${model}: ${JSON.stringify(before.data)}`)
+      const after = await generateVideo.run(generateVideo.input.parse({ ...call, confirm: true, approvedCredits: 9999 }), ctx)
+      assert.equal(calls.posts.length, 1, `${model} ran once`)
+      for (const said of [before.text, after.text]) assert.equal(/aspectRatio 16:9 is not used/.test(said), shaped.includes(model), `${model}: ${said.slice(0, 300)}`)
+    }
   }
 
   // Interceptor 3: high-cost 1080p Seedance without video ref attaches 1-line 480p draft hint (non-blocking on confirm=true).

@@ -5,7 +5,7 @@
 //      estimate, edit and a saved Shot refuse exactly what MODEL_CAPABILITIES
 //      refuses (GPT Image rendered a 4:5 ask as 16:9 and billed it);
 //   2. a param a call would drop is refused (reference URLs beside a projectId,
-//      a transparent background on a seat without one, a folder with no project);
+//      a transparent background or a quality tier on a seat without one, a folder with no project);
 //   3. the headless poller names the job and stops on a status that cannot change;
 //   4. a headless result URL that does not answer with an image keeps its link, and a headless
 //      submit carries an id the server keeps the job under, so a lost answer is asked for by it, and one
@@ -154,6 +154,12 @@ assert.ok(refused(await gen({ model: 'nano-banana-3', projectId, referenceImageU
 for (const model of IMAGE_MODELS.filter((m) => !shared.operations.takesBackgroundMode(m))) {
   assert.ok(refused(await gen({ model, projectId, backgroundMode: 'transparent' }), 'backgroundMode'), `${model} transparent`)
   assert.ok(refused(await call('slates_edit_image', { projectId, sourceAssetId: assetId, prompt: 'x', editModel: model, backgroundMode: 'transparent' }, ctx), 'backgroundMode'))
+}
+for (const model of IMAGE_MODELS) {
+  const takes = shared.operations.isGptImageModel(model)
+  const edit = (quality) => call('slates_edit_image', { projectId, sourceAssetId: assetId, prompt: 'x', editModel: model, aspectRatio: '1:1', quality }, ctx)
+  assert.equal(refused(await gen({ model, projectId, quality: 'high' }), 'quality'), !takes, `${model} quality on generate`)
+  assert.equal(refused(await edit('high'), 'quality'), !takes, `${model} quality on edit`)
 }
 assert.ok(refused(await gen({ folderId: assetId }), 'folderId'))
 

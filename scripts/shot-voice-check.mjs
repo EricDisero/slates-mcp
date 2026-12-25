@@ -1,7 +1,8 @@
 // Exercise the published operation functions against a fake desktop transport.
 import assert from 'node:assert/strict'
 import { createShot, updateShot, duplicateShot, generateAudio, getShot, splitShot, mergeShots, generateFromShots, listVoices, TTS_MODEL } from '../packages/shared/dist/operations/index.js'
-import { audioCostKey } from '../packages/shared/dist/operations/index.js'
+import { audioCostKey, AUDIO_MODELS, IMAGE_MODELS, TTS_MODELS, VIDEO_MODELS, isGptImageModel } from '../packages/shared/dist/operations/index.js'
+import { MODEL_CAPABILITIES } from '../packages/shared/dist/prompts/model-capabilities.js'
 import { mergeShotParams } from '../packages/shared/dist/prompts/shot-spec.js'
 import { clientCalls } from './desktop-double.mjs'
 
@@ -136,6 +137,66 @@ for (const run of [
   () => duplicateShot.run({ projectId, shotId: 'SHOT-A1', params: { aspectRatio: '4:5' } }, scoped),
 ]) assert.equal((await run()).data.requires_clarification, true, 'seedance-2.5 refuses 4:5 on create, update and duplicate')
 assert.equal(sent.length, 0, 'a refused recipe is never saved')
+
+// One Shot record holds every kind of model's settings, and one audio tool every audio model's options. One this model
+// never reads is refused, by the name sent, before anything is saved or made; one it reads goes through.
+{
+  const reads = {
+    aspectRatio: ['16:9', (m) => !AUDIO_MODELS.includes(m)],
+    duration: [5, (m) => VIDEO_MODELS.includes(m)],
+    imageQuantity: [2, (m) => IMAGE_MODELS.includes(m)],
+    gridMode: ['2x2', (m) => IMAGE_MODELS.includes(m)],
+    gptQuality: ['high', isGptImageModel],
+    negativePrompt: ['rain', isGptImageModel],
+    sound: [false, (m) => !VIDEO_MODELS.includes(m) || !!MODEL_CAPABILITIES[m].soundCanBeDisabled],
+    audioDurationSeconds: [8, (m) => ['seed-audio-1.5', 'eleven-sfx'].includes(m)],
+    voiceId: ['preset', (m) => TTS_MODELS.includes(m)],
+    voiceDescription: ['A warm, low voice with a slow, even pace and a slight rasp.', (m) => TTS_MODELS.includes(m)],
+    audioLoop: [true, (m) => m === 'eleven-sfx'],
+    audioPromptInfluence: [0.6, (m) => m === 'eleven-sfx'],
+  }
+  let cells = 0
+  for (const model of [...IMAGE_MODELS, ...VIDEO_MODELS, ...AUDIO_MODELS]) {
+    const store = { desktop: () => ({ ...twoProjects, get: async (path, query) => (path === '/agent/shots/get' ? { shot: { ...shotsByProject[projectId], model } } : twoProjects.get(path, query)) }) }
+    for (const [param, [value, takes]] of Object.entries(reads)) {
+      const params = { [param]: value }
+      for (const [how, run] of [['create', () => createShot.run({ projectId, prompt: 'Hello', model, params }, scoped)], ['update', () => updateShot.run({ projectId, shotId: 'SHOT-A1', params }, store)]]) {
+        const saved = sent.length
+        const { data } = await run()
+        assert.equal(data.missing?.includes(param) === true, !takes(model), `${how} ${model} ${param}: ${JSON.stringify(data)}`)
+        if (!takes(model)) assert.equal(sent.length, saved, `${how} ${model} ${param} was saved anyway`)
+        cells++
+      }
+    }
+    // Neutral values ask for nothing, so they are never the reason for a refusal.
+    const neutral = await createShot.run({ projectId, prompt: 'Hello', model, params: { imageQuantity: 1, gridMode: 'off', audioLoop: false, sound: true, seedanceFace: false } }, scoped)
+    assert.equal(neutral.data.requires_clarification, undefined, `${model}: ${JSON.stringify(neutral.data)}`)
+    const attached = await createShot.run({ projectId, prompt: 'Hello', model, refs: { reference: ['IMG-A8'] } }, scoped)
+    assert.equal(attached.data.missing?.includes('refs') === true, AUDIO_MODELS.includes(model), `${model}: an attachment on the Shot`)
+  }
+
+  const clip = { audioReferenceAssetIds: ['AUD-S1'] }
+  const options = {
+    voiceId: ['preset', TTS_MODELS], voiceInstruction: ['Whispering.', ['seed-tts-3']],
+    volume: [0.5, ['seed-audio-1.5', 'seed-tts-3']], pitch: [3, ['seed-audio-1.5', 'seed-tts-3']],
+    loop: [true, ['eleven-sfx']], promptInfluence: [0.8, ['eleven-sfx']],
+    audioReferenceAssetIds: [clip.audioReferenceAssetIds, ['seed-audio-1.5']], imageReferenceAssetId: ['IMG-A1', ['seed-audio-1.5']],
+  }
+  const closed = { desktop: () => { throw new Error('went on to the desktop') } }
+  for (const model of AUDIO_MODELS) {
+    for (const [option, [value, takes]] of Object.entries(options)) {
+      const voice = TTS_MODELS.includes(model) && option !== 'voiceId' ? { voiceId: 'preset' } : {}
+      const answer = await generateAudio.run({ projectId, model, prompt: 'Rain on a tin roof. No voices.', ...voice, [option]: value }, closed).then((r) => r.data, (e) => ({ message: e.message }))
+      assert.equal(answer.missing?.includes(option) === true, !takes.includes(model), `${model} ${option}: ${JSON.stringify(answer)}`)
+      if (takes.includes(model)) assert.match(answer.message, /went on to the desktop/, `${model} ${option} goes on`)
+      cells++
+    }
+    const plain = await generateAudio.run({ projectId, model, prompt: 'Rain. No voices.', ...(TTS_MODELS.includes(model) ? { voiceId: 'preset' } : {}), volume: 1, pitch: 0, speed: 1, loop: false }, closed).catch((e) => e)
+    assert.match(plain.message, /went on to the desktop/, `${model} takes neutral values`)
+  }
+  assert.match((await generateAudio.run({ projectId, model: 'eleven-sfx', prompt: 'A door shuts.', speed: 1.5 }, closed)).data.message, /speed: eleven-sfx does not read it/)
+  console.log(`Settings a model never reads: ${cells} model and setting pairs are refused or taken as the request builder reads them, on a Shot and on audio.`)
+}
 
 // Switching a Seedance draft off returns the Shot to its model's default resolution.
 const drafted = mergeShotParams({}, { seedanceDraft: true })

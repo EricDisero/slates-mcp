@@ -5127,19 +5127,35 @@ function referenceCapRefusal(model: string, count: number, cap: number, param: s
   }
 }
 
+/** An option only some calls read: whether this call asked for it, whether this call reads it, and what to do instead. */
+interface ParamUse { param: string; set: boolean; consumed: boolean; why: string }
+
 /**
- * The image params that only some calls consume, each with the condition under
- * which it reaches the request. A param set where its condition fails was
- * dropped while the generation ran and billed: reference URLs beside a
- * projectId, a transparent background on a seat without one (2026-11-24).
- * Generate and edit both run this table, and `scripts/image-op-guards-check.mjs`
- * proves every row refuses.
+ * An option set where nothing reads it is refused before anything runs. Dropped, the generation runs and
+ * bills without it. Each kind of generation lists its own options below, one row each, and a value that
+ * asks for what happens anyway (`loop: false`) is not `set`.
  */
+function refuseDropped(rows: ParamUse[]): Clarification | null {
+  const dropped = rows.filter((r) => r.set && !r.consumed)
+  if (dropped.length === 0) return null
+  return {
+    requires_clarification: true,
+    missing: dropped.map((r) => r.param),
+    message: `Nothing ran. ${dropped.map((r) => `${r.param}: ${r.why}`).join(' ')}`,
+  }
+}
+
+const gptQualityWhy = (model: string): string =>
+  `${model} has no quality setting; its resolution is the only choice. Models that take one: ${IMAGE_MODELS.filter(isGptImageModel).join(', ')}.`
+const imageBackgroundWhy = (model: string): string =>
+  `${model} has no background control, so the picture would come back opaque. Seats that take it: ${IMAGE_MODELS.filter(takesBackgroundMode).join(', ')}.`
+
+/** The image options only some calls read. Generate and edit both run this; `scripts/image-op-guards-check.mjs` proves every row refuses. */
 function droppedImageParams(
   model: string,
-  input: { projectId?: string; referenceImageUrls?: string[]; backgroundMode?: GptBackgroundId; folderId?: string | null; requestId?: string }
+  input: { projectId?: string; referenceImageUrls?: string[]; backgroundMode?: GptBackgroundId; quality?: GptQualityId; folderId?: string | null; requestId?: string }
 ): Clarification | null {
-  const rows: Array<{ param: string; set: boolean; consumed: boolean; why: string }> = [
+  return refuseDropped([
     {
       param: 'referenceImageUrls',
       set: (input.referenceImageUrls?.length ?? 0) > 0,
@@ -5150,8 +5166,9 @@ function droppedImageParams(
       param: 'backgroundMode',
       set: input.backgroundMode !== undefined && input.backgroundMode !== 'auto',
       consumed: takesBackgroundMode(model),
-      why: `${model} has no background control, so the picture would come back opaque. Seats that take it: ${IMAGE_MODELS.filter(takesBackgroundMode).join(', ')}.`,
+      why: imageBackgroundWhy(model),
     },
+    { param: 'quality', set: input.quality !== undefined, consumed: isGptImageModel(model), why: gptQualityWhy(model) },
     {
       param: 'folderId',
       set: input.folderId !== undefined && input.folderId !== null,
@@ -5164,14 +5181,57 @@ function droppedImageParams(
       consumed: !input.projectId,
       why: 'A requestId resumes a headless image only. With a projectId the desktop keeps the generation: read it with slates_get_generation_status.',
     },
-  ]
-  const dropped = rows.filter((r) => r.set && !r.consumed)
-  if (dropped.length === 0) return null
-  return {
-    requires_clarification: true,
-    missing: dropped.map((r) => r.param),
-    message: `Nothing ran. ${dropped.map((r) => `${r.param}: ${r.why}`).join(' ')}`,
+  ])
+}
+
+const silentVideoModels = (): string => VIDEO_MODELS.filter((m) => getModelCapability(m)?.soundCanBeDisabled).join(' or ')
+
+/** The video options only some models read, on generate, edit and a saved Shot. `scripts/video-op-guards-check.mjs` proves every row refuses. */
+function droppedVideoParams(
+  model: string,
+  input: { sound?: boolean; seedanceFace?: boolean; seedanceRealFace?: boolean }
+): Clarification | null {
+  const seedance = model.startsWith('seedance')
+  const noFaceTier = `${model} has no Face setting: only the Seedance models do. Leave it out, or pick a Seedance model.`
+  return refuseDropped([
+    {
+      param: 'sound',
+      set: input.sound === false,
+      consumed: getModelCapability(model)?.soundCanBeDisabled === true,
+      why: `${model} always makes its own sound, so the clip would not come back silent. Leave sound out and mute the clip on the timeline, or pick ${silentVideoModels()}.`,
+    },
+    { param: 'seedanceFace', set: input.seedanceFace === true, consumed: seedance, why: noFaceTier },
+    { param: 'seedanceRealFace', set: input.seedanceRealFace === true, consumed: seedance, why: noFaceTier },
+  ])
+}
+
+/** The audio options only some models read, as the desktop's `buildAudioRequest` sends them. `scripts/shot-voice-check.mjs` proves every row refuses. */
+function droppedAudioParams(
+  model: AudioModel,
+  input: {
+    voiceId?: string; voiceReferenceAssetId?: string; voiceDescription?: string; voiceInstruction?: string
+    speed?: number; volume?: number; pitch?: number; loop?: boolean; promptInfluence?: number
+    audioReferenceAssetIds?: string[]; imageReferenceAssetId?: string
   }
+): Clarification | null {
+  const row = (param: string, set: boolean, models: readonly string[], instead = ''): ParamUse => ({
+    param, set, consumed: models.includes(model),
+    why: `${model} does not read it; ${models.join(' and ')} ${models.length === 1 ? 'does' : 'do'}.${instead && ` ${instead}`}`,
+  })
+  const describeVoice = 'Describe the voice in the prompt instead, or pick a voice model.'
+  return refuseDropped([
+    row('voiceId', !!input.voiceId, TTS_MODELS, describeVoice),
+    row('voiceReferenceAssetId', !!input.voiceReferenceAssetId, TTS_MODELS, describeVoice),
+    row('voiceDescription', !!input.voiceDescription, TTS_MODELS, describeVoice),
+    row('voiceInstruction', !!input.voiceInstruction?.trim(), ['seed-tts-3'], isTtsModel(model) ? 'Pick a voice that already sounds that way, or use seed-tts-3.' : 'Say it in the prompt instead.'),
+    row('speed', input.speed !== undefined && input.speed !== 1, ['seed-audio-1.5']),
+    row('volume', input.volume !== undefined && input.volume !== 1, ['seed-audio-1.5', 'seed-tts-3'], "Set the clip's level on the timeline instead."),
+    row('pitch', input.pitch !== undefined && input.pitch !== 0, ['seed-audio-1.5', 'seed-tts-3']),
+    row('loop', input.loop === true, ['eleven-sfx']),
+    row('promptInfluence', input.promptInfluence !== undefined, ['eleven-sfx']),
+    row('audioReferenceAssetIds', (input.audioReferenceAssetIds?.length ?? 0) > 0, ['seed-audio-1.5']),
+    row('imageReferenceAssetId', !!input.imageReferenceAssetId, ['seed-audio-1.5']),
+  ])
 }
 
 // Registry cost-key for an image model+resolution. Mirrors imageCreditKey()
@@ -6966,14 +7026,11 @@ export const generateVideo: Operation<{
   audioReferenceAssetIds?: string[]
   audioReferenceSpokenText?: string[]
   sound?: boolean
-  audioLanguage?: 'EN' | 'ZH' | 'JA' | 'KO' | 'ES'
-  generateMusic?: boolean
   seedanceDraft?: boolean
   batch?: boolean
   seedanceFace?: boolean
   seedanceRealFace?: boolean
   realFaceConsent?: boolean
-  negativePrompt?: string
   background?: boolean
   confirm?: boolean
   confirmAdvisory?: boolean
@@ -7061,14 +7118,11 @@ export const generateVideo: Operation<{
       'The exact words in each reference clip — same order and length as audioReferenceAssetIds, "" for a clip with no speech. The model RE-TRANSCRIBES a take rather than using it verbatim, so audio decides voice/accent/timing and only this decides the WORDS. Omit it and the words are a guess.'
     ),
     sound: z.boolean().optional().describe(`Sound on by default. Pass false for a silent take on ${VIDEO_MODELS.filter(id => getModelCapability(id)?.soundCanBeDisabled).join(', ')}.`),
-    audioLanguage: z.enum(['EN', 'ZH', 'JA', 'KO', 'ES']).optional().describe('Legacy optional dialogue-language hint.'),
-    generateMusic: z.boolean().optional().describe('Legacy optional background-music flag.'),
     seedanceDraft: z.boolean().optional().describe('Create a finishable 480p draft preview on Seedance 2.5 or Kling 4.5 Preview.'),
     batch: z.boolean().optional().describe(BATCH_DESCRIBE),
     seedanceFace: z.boolean().optional().describe('Seedance only: a reference shows an AI character\'s face. Without it, faces are blocked; the estimate prices it. A real person fails here with [REAL_FACE_DETECTED]; see seedanceRealFace.'),
     seedanceRealFace: z.boolean().optional().describe('Seedance ONLY: a reference shows a REAL person. The real-person tier, priced above Face: estimate it with the flag set first. REQUIRES realFaceConsent=true.'),
     realFaceConsent: z.boolean().optional().describe('MANDATORY with seedanceRealFace: true ONLY after the user has explicitly confirmed they hold rights/consent to this likeness and it does not impersonate or misrepresent them. Refused without it; public figures fail on every tier.'),
-    negativePrompt: z.string().optional(),
     background: z.boolean().optional().describe(BACKGROUND_DESCRIBE),
     confirm: z.boolean().optional().describe(CONFIRM_PARAM),
     confirmAdvisory: z.boolean().optional().describe('With confirm=true: pass true ONLY after informing the user of a pre-flight quality advisory and getting their explicit OK to proceed as requested.'),
@@ -7182,8 +7236,12 @@ export const generateVideo: Operation<{
     // resolution or duration the chosen model does not take is refused HERE,
     // before the job queues and credits reserve. Runs after normalisation so it
     // sees the resolved model and any params a cost key back-filled.
-    const capErr = assertVideoCapabilities(input)
+    const capErr = assertVideoCapabilities(input) ?? droppedVideoParams(input.model, input)
     if (capErr) return ok(capErr)
+    // A frame decides the clip's shape on these calls, so the ratio is not sent. Said before the spend and after it.
+    const ratioNote = input.aspectRatio && !needsRatio
+      ? `aspectRatio ${input.aspectRatio} is not used: ${input.model} takes the clip's shape from the frame. For another shape, use a frame of that shape.`
+      : ''
     // Every model reads the spoken text, so its pairing is checked before any model's shape block.
     const spokenErr = spokenTextMisalignment(input.audioReferenceAssetIds, input.audioReferenceSpokenText, GENERATE_VIDEO_SPOKEN_FIELDS)
     if (spokenErr) return ok({ requires_clarification: true, missing: [], message: spokenErr })
@@ -7568,14 +7626,11 @@ export const generateVideo: Operation<{
         input.audioReferenceSpokenText
       ),
       sound: input.sound,
-      audioLanguage: input.audioLanguage,
-      generateMusic: input.generateMusic,
       seedanceFace: input.seedanceFace,
       seedanceRealFace: input.seedanceRealFace,
       seedanceDraft: input.seedanceDraft,
       ...(input.batch ? { batch: true } : {}),
       realFaceConsent: input.realFaceConsent,
-      negativePrompt: input.negativePrompt,
       ...folderBody(input.folderId),
     }
     // The desktop's quote: the key its handler bills and its credits, which the submission below is
@@ -7834,6 +7889,7 @@ export const generateVideo: Operation<{
           `Pre-flight for ${input.duration}s ${input.model} (${costKey}): ` +
           `${fmtCredits(totalCents)}.` +
           (quoteWarnings?.length ? `\n${quoteWarnings.join('\n')}` : '') +
+          (ratioNote ? `\n${ratioNote}` : '') +
           (draftHint ? `\n${draftHint}` : '') +
           (bareNonBlockingVideoHint ? `\n${bareNonBlockingVideoHint}` : '') +
           refSummary +
@@ -7921,7 +7977,7 @@ export const generateVideo: Operation<{
             ...(resolvedRefs.get(ref) ?? { id: ref, code: null, label: null }),
           })),
         },
-        [refEcho, seat.note, ...warnings].filter(Boolean).join(' '),
+        [refEcho, seat.note, ratioNote, ...warnings].filter(Boolean).join(' '),
         input.batch
       )
     }
@@ -7937,6 +7993,7 @@ export const generateVideo: Operation<{
         `Prompt: "${input.prompt.slice(0, 60)}${input.prompt.length > 60 ? '...' : ''}"` +
         (refEcho ? ` ${refEcho}` : '') +
         (seat.note ? ` ${seat.note}` : '') +
+        (ratioNote ? ` ${ratioNote}` : '') +
         (warnings.length ? ` ${warnings.join(' ')}` : '') +
         (draftExpiresAt ? ` Draft expires ${draftExpiresAt}.` : '') +
         LOOK_BEFORE_REPORT,
@@ -8141,6 +8198,8 @@ export const generateAudio: Operation<{
   }),
   run: async (input, ctx) => {
     refuseVoiceSpeed(input)
+    const dropped = droppedAudioParams(input.model, input)
+    if (dropped) return ok(dropped)
     if (input.model === 'seed-tts-3' && input.voiceReferenceAssetId) {
       return ok({
         requires_clarification: true,
@@ -8446,7 +8505,6 @@ export const editVideo: Operation<{
   styleAssetIds?: string[]
   audioReferenceAssetIds?: string[]
   duration?: number
-  keepAudio?: boolean
   // Widened to the full VideoResolution union because the Zod enum is GENERATED
   // from MODEL_CAPABILITIES and TypeScript can only see its element type, not
   // the values it actually holds at runtime. The runtime schema is the
@@ -8487,7 +8545,6 @@ export const editVideo: Operation<{
     styleAssetIds: z.array(z.string()).max(EDIT_VIDEO_ELEMENT_CAP).optional().describe(`Style/appearance reference images. Max ${EDIT_VIDEO_ELEMENT_CAP} combined with characterAssetIds. ` + EDIT_VIDEO_ELEMENTS_ONLY),
     audioReferenceAssetIds: z.array(z.string()).max(Math.max(...EDIT_VIDEO_AUDIO_MODELS.map((m) => getModelCapability(m)?.maxReferenceAudio ?? 0))).optional().describe(`Voice or music clips, cited @Audio1, @Audio2… in the order given. ${EDIT_VIDEO_AUDIO_MODELS.join(', ')} only. A clip past the engine's cap or length window is refused, never trimmed.`),
     duration: z.number().int().optional().describe(`Output seconds on ${EDIT_VIDEO_CHOSEN_LENGTH.join(', ')}: ${describeDurations(EDIT_VIDEO_CHOSEN_LENGTH)}. Default: ${EDIT_VIDEO_CHOSEN_LENGTH.map((m) => `${m} ${getModelCapability(m)?.sourceClip?.outputDefaultsToSource ? 'the source length' : `${getModelCapability(m)?.duration?.default}s`}`).join(', ')}. Every other engine follows the source and refuses it.`),
-    keepAudio: z.boolean().optional().describe('Legacy optional audio-preservation hint.'),
     videoResolution: zEnum(EDIT_VIDEO_RESOLUTIONS).optional().describe(
       `seedance-2.5-edit (default ${defaultVideoResolutionFor('seedance-2.5-edit')}) and omni-flash-1-2-edit (default ${defaultVideoResolutionFor('omni-flash-1-2-edit')}; its 1080p and 4K are upscales).`
     ),
@@ -8522,6 +8579,8 @@ export const editVideo: Operation<{
     // The enum is the union of the engines' rows, so each engine's own row decides.
     const resErr = checkVideoResolution(model, input.videoResolution)
     if (resErr) return ok({ requires_clarification: true, missing: ['videoResolution'], message: resErr })
+    const dropped = droppedVideoParams(model, input)
+    if (dropped) return ok(dropped)
     const label = getModelFact(model)?.label ?? model
     // An output length is a choice only where the row says so; elsewhere it follows the source.
     if (input.duration != null) {
@@ -8659,7 +8718,6 @@ export const editVideo: Operation<{
       ...(audioReferenceAssetIds.length ? { audioReferenceAssetIds } : {}),
       // The output length on a `sourceClip` engine, resolved here so the desktop bills the quoted key.
       ...(cap?.sourceClip ? { duration: billedSeconds } : {}),
-      keepAudio: input.keepAudio !== false,
       videoResolution: input.videoResolution,
       seedanceFace: input.seedanceFace,
       ...folderBody(input.folderId),
@@ -14346,9 +14404,11 @@ const SHOT_ASPECT_RATIOS = [...new Set([...VIDEO_ASPECT_RATIOS, ...IMAGE_ASPECT_
 // and the per-model narrowing is enforced by `assertShotCapabilities` at save
 // time — which is stronger than prose, not weaker.
 //
-// 🚨 EVERY `ShotParams` FIELD, OR A COMPILE ERROR. A plain `z.object` strips
-// what it does not declare, so a field missing here was dropped on save while
-// the op reported success; `satisfies` makes the next new param fail to build.
+/** Settings old Shots still hold that no model reads, so a caller is refused them by name like any other unknown field. */
+type UnreadShotParam = 'quality' | 'audioLanguage' | 'audioAccent' | 'generateMusic' | 'audioMultilingual' | 'cameraControls'
+
+// 🚨 EVERY `ShotParams` FIELD A MODEL READS, OR A COMPILE ERROR: `satisfies`
+// makes the next new param fail to build until it is declared here.
 function shotParamsShape(described: boolean): z.ZodRawShape {
   const d = <T extends z.ZodTypeAny>(node: T, text: string): T =>
     (described ? node.describe(text) : node) as T
@@ -14359,7 +14419,7 @@ function shotParamsShape(described: boolean): z.ZodRawShape {
     ),
     duration: d(
       z.number().int().min(1).max(360).optional(),
-      'Seconds for video or duration-based audio; TTS uses text length.'
+      'Seconds, video models only. Audio takes audioDurationSeconds; TTS uses text length.'
     ),
     videoResolution: d(
       zEnum(VIDEO_RESOLUTIONS).optional(),
@@ -14370,8 +14430,8 @@ function shotParamsShape(described: boolean): z.ZodRawShape {
     gptBackground: d(z.enum(GPT_BACKGROUNDS).optional(), 'GPT Image, Nano Banana 3, Seedream 5.5.'),
     detachedVoiceCharacterIds: z.array(z.string()).optional().describe('Character voices removed from this recipe.'),
     imageQuantity: d(z.number().int().min(1).max(10).optional(), 'Image models only.'),
-    negativePrompt: z.string().optional(),
-    sound: d(z.boolean().optional(), 'Video models that co-generate audio.'),
+    negativePrompt: d(z.string().optional(), 'GPT Image only.'),
+    sound: d(z.boolean().optional(), `false = a silent take, on ${silentVideoModels()}.`),
     seedanceDraft: d(z.boolean().optional(), 'Make a finishable 480p preview on Seedance 2.5 or Kling 4.5 Preview.'),
     batch: d(z.boolean().optional(), BATCH_DESCRIBE),
     seedanceFace: d(
@@ -14387,23 +14447,15 @@ function shotParamsShape(described: boolean): z.ZodRawShape {
     voiceId: d(z.string().optional(), `${TTS_MODELS.join(' / ')}: preset voiceId (slates_list_voices).`),
     voiceReferenceAssetId: d(z.string().optional(), 'inworld-tts-2: audio asset to clone.'),
     voiceDescription: d(z.string().optional(), 'inworld-tts-2: the voice in words.'),
-    quality: z.string().optional(),
     gridMode: d(z.enum(['off', '2x2', '3x3']).optional(), 'Image models: a grid of takes in one picture.'),
-    audioLanguage: d(z.enum(['en', 'zh', 'ja', 'ko', 'es']).optional(), 'Legacy dialogue-language field.'),
-    audioAccent: d(z.enum(['american', 'british', 'indian']).optional(), 'Legacy accent field.'),
-    generateMusic: d(z.boolean().optional(), 'Legacy background-music field.'),
     multiShot: d(z.boolean().optional(), 'Legacy multi-shot flag.'),
     multiShotSegments: z
       .array(z.object({ prompt: z.string(), duration: z.number(), camera: z.string(), shotSize: z.string() }))
       .nullable()
       .optional(),
-    cameraControls: z
-      .object({ horizontal: z.number(), vertical: z.number(), pan: z.number(), tilt: z.number(), roll: z.number(), zoom: z.number() })
-      .optional(),
     audioLoop: d(z.boolean().optional(), 'eleven-sfx: seamless loop.'),
     audioPromptInfluence: d(z.number().min(0).max(1).optional(), 'eleven-sfx: how literally the prompt is followed.'),
-    audioMultilingual: d(z.boolean().optional(), 'Legacy flag; ignored on seed-audio-1.5.'),
-  } satisfies Record<keyof ShotParams, z.ZodTypeAny>
+  } satisfies Record<Exclude<keyof ShotParams, UnreadShotParam>, z.ZodTypeAny>
 }
 
 const shotParamsSchema = z.object(shotParamsShape(true)).optional()
@@ -14494,7 +14546,7 @@ interface ShotOpRefs {
   styleIds?: string[]
 }
 
-type ShotOpParams = Omit<ShotParams, 'aspectRatio' | 'videoResolution' | 'imageResolution'>
+type ShotOpParams = Omit<ShotParams, 'aspectRatio' | 'videoResolution' | 'imageResolution' | UnreadShotParam>
   & { aspectRatio?: AspectRatio; videoResolution?: VideoResolution; imageResolution?: ImageResolution }
 
 /**
@@ -14647,6 +14699,45 @@ function namedSpecPatch(
 }
 
 /**
+ * A Shot's settings only some models read. One record holds every model's settings, so a setting of another kind of
+ * model was saved, shown on the Shot and left out when it fired. `scripts/shot-voice-check.mjs` proves every row refuses.
+ */
+function droppedShotParams(model: string, p: ShotOpParams, attachments: number): Clarification | null {
+  const image = (IMAGE_MODELS as readonly string[]).includes(model)
+  const video = (VIDEO_MODELS as readonly string[]).includes(model)
+  const audio = (AUDIO_MODELS as readonly string[]).includes(model)
+  if (!image && !video && !audio) return null
+  const voices = isTtsModel(model)
+  const only = (param: string, set: boolean, consumed: boolean, readers: string): ParamUse =>
+    ({ param, set, consumed, why: `${model} does not read it: it is for ${readers}.` })
+  const seconds = audio && !voices ? ' On this model, pass audioDurationSeconds.' : ''
+  return refuseDropped([
+    only('aspectRatio', p.aspectRatio !== undefined, !audio, 'image and video models'),
+    only('duration', p.duration !== undefined, video, `video models.${seconds}`),
+    only('videoResolution', p.videoResolution !== undefined, video, 'video models'),
+    only('imageResolution', p.imageResolution !== undefined, image, 'image models'),
+    only('imageQuantity', (p.imageQuantity ?? 1) > 1, image, 'image models'),
+    only('gridMode', p.gridMode !== undefined && p.gridMode !== 'off', image, 'image models'),
+    { param: 'gptQuality', set: p.gptQuality !== undefined, consumed: isGptImageModel(model), why: gptQualityWhy(model) },
+    { param: 'gptBackground', set: p.gptBackground !== undefined && p.gptBackground !== 'auto', consumed: takesBackgroundMode(model), why: imageBackgroundWhy(model) },
+    {
+      param: 'negativePrompt', set: !!p.negativePrompt?.trim(), consumed: isGptImageModel(model),
+      why: `${model} has no field for it. Say in the prompt what you do want, or what to leave out.`,
+    },
+    only('audioDurationSeconds', p.audioDurationSeconds !== undefined, audio && !voices, 'seed-audio-1.5 and eleven-sfx'),
+    only('voiceId', !!p.voiceId, voices, TTS_MODELS.join(' and ')),
+    only('voiceReferenceAssetId', !!p.voiceReferenceAssetId, voices, TTS_MODELS.join(' and ')),
+    only('voiceDescription', !!p.voiceDescription, voices, TTS_MODELS.join(' and ')),
+    only('audioLoop', p.audioLoop === true, model === 'eleven-sfx', 'eleven-sfx'),
+    only('audioPromptInfluence', p.audioPromptInfluence !== undefined, model === 'eleven-sfx', 'eleven-sfx'),
+    {
+      param: 'refs', set: attachments > 0, consumed: !audio,
+      why: 'An audio Shot sends its words and settings, never attached files. To use a reference, make it with slates_generate_audio (audioReferenceAssetIds, imageReferenceAssetId).',
+    },
+  ]) ?? (video ? droppedVideoParams(model, p) : null)
+}
+
+/**
  * The capability gate, applied to a SAVED recipe.
  *
  * It enforces exactly what the matching generate op enforces and no more, from
@@ -14658,8 +14749,11 @@ function namedSpecPatch(
 function assertShotCapabilities(
   model: string | undefined,
   params: ShotOpParams | undefined,
-  hasFrame = false
+  hasFrame = false,
+  attachments = 0
 ): OperationResult | null {
+  const dropped = model ? droppedShotParams(model, params ?? {}, attachments) : null
+  if (dropped) return ok(dropped)
   if (params?.seedanceDraft && model) draftResolution(model, params.videoResolution)
   if (params?.batch && model) assertBatch(model, hasFrame)
   if (model && (IMAGE_MODELS as readonly string[]).includes(model)) {
@@ -14705,23 +14799,25 @@ async function shotRowId(ref: string, read: () => Promise<ShotDetail>): Promise<
   return UUID_RE.test(ref.trim()) ? ref : (await read()).id
 }
 
-/** Params whose legality depends on the Shot's model. */
-const MODEL_BOUND_SHOT_PARAMS = ['aspectRatio', 'videoResolution', 'imageResolution', 'duration', 'seedanceDraft', 'batch'] as const
-
 /** An edit that names no model is checked against the stored Shot's, the gate create runs. */
 async function assertStoredShotCapabilities(
   model: string | undefined,
   params: ShotOpParams | undefined,
   read: () => Promise<ShotDetail>,
-  prompt: string | undefined
+  prompt: string | undefined,
+  attachments = 0
 ): Promise<OperationResult | null> {
   if (prompt !== undefined || model !== undefined) {
     const error = promptLengthError(model ?? (await read()).model, prompt ?? (await read()).rawPrompt)
     if (error) throw new Error(error)
   }
-  if (model !== undefined || !MODEL_BOUND_SHOT_PARAMS.some((k) => params?.[k] !== undefined)) return null
-  return assertShotCapabilities((await read()).model ?? undefined, params)
+  if (model !== undefined || (Object.keys(shotParamsPatch(params)).length === 0 && attachments === 0)) return null
+  return assertShotCapabilities((await read()).model ?? undefined, params, false, attachments)
 }
+
+/** How many files this call puts on the Shot. */
+const shotAttachments = (input: ShotOpRefs): number =>
+  Object.values(input.refs ?? {}).reduce((n, ids) => n + (ids?.length ?? 0), 0) + (input.firstFrameAssetId ? 1 : 0) + (input.lastFrameAssetId ? 1 : 0)
 
 async function requireDraftShotDesktop(desktop: SlatesDesktopClient, model: string | undefined, params: ShotOpParams | undefined, read?: () => Promise<ShotDetail>) {
   if (params?.batch) await desktop.requireCapability('video-batch', 'saving a Batch Shot')
@@ -14897,7 +14993,7 @@ export const createShot: Operation<
     if (lengthError) throw new Error(lengthError)
     const sheet = input.confirmAdvisory ? null : sheetAdvisory([{ name: 'This Shot', prompt: input.prompt }], 'save it as written')
     if (sheet) return ok(sheetAdvisoryAnswer(sheet))
-    const capErr = assertShotCapabilities(input.model, input.params, !!(input.firstFrameAssetId || input.lastFrameAssetId))
+    const capErr = assertShotCapabilities(input.model, input.params, !!(input.firstFrameAssetId || input.lastFrameAssetId), shotAttachments(input))
     if (capErr) return capErr
     const alignErr = checkSpokenTextAlignment(input)
     if (alignErr) return alignErr
@@ -15013,14 +15109,14 @@ export const updateShot: Operation<
     ...shotScriptSchemaTerse,
   }),
   async run(input, ctx) {
-    const capErr = assertShotCapabilities(input.model, input.params, !!(input.firstFrameAssetId || input.lastFrameAssetId))
+    const capErr = assertShotCapabilities(input.model, input.params, !!(input.firstFrameAssetId || input.lastFrameAssetId), shotAttachments(input))
     if (capErr) return capErr
     const alignErr = checkSpokenTextAlignment(input)
     if (alignErr) return alignErr
     const desktop = ctx.desktop()
     await desktop.requireCapability('shots', 'saved Shots')
     const read = shotReader(desktop, input.shotId, input.projectId)
-    const storedErr = await assertStoredShotCapabilities(input.model, input.params, read, input.prompt)
+    const storedErr = await assertStoredShotCapabilities(input.model, input.params, read, input.prompt, shotAttachments(input))
     if (storedErr) return storedErr
     await requireDraftShotDesktop(desktop, input.model, input.params, read)
     const { spec, seatNote, posterAssetId } = await buildShotSpecInput(ctx, input.projectId, input)
