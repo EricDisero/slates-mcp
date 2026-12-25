@@ -92,6 +92,19 @@ ALL_OPERATIONS.find(o => o.id === 'slates_generate_from_shots').run = async inpu
   ? {text: 'Completed fixture batch', data: {results: [], total: 0}}
   : {text: 'Approve fixture batch', data: {requires_confirm: true, fingerprint: 'quote-1', total_credits: 30}};`)
 const isolatedApproval = await mcpFixture()
+// Claude Code reads only the note and the data: a file's path of 80 letters or more was cut out of the sentence naming it.
+{
+  const { toolNote } = await import('../packages/mcp/dist/tool-note.js')
+  const outputPath = `C:\\Users\\someone\\Videos\\${'a long folder name '.repeat(4)}\\spring-launch-final.mp4`, card = 'Write the shot as one plain sentence. '.repeat(4).trim()
+  for (const [said, data] of [
+    [`The export has started, exportId 1. It writes ${outputPath}, and a long cut takes minutes.`, { exportId: '1', outputPath }],
+    [`Exported 72.25s MP4 (318.5 MB) to ${outputPath}.`, { outputPath, durationSec: 72.25 }],
+    [`The export failed: The video is finished but could not be put in its place. It is at ${outputPath}`, { error: `The video is finished but could not be put in its place. It is at ${outputPath}` }],
+    [`Wrote 2 stills:\n1. ${outputPath}\n2. ${outputPath}.png`, { files: [{ path: outputPath }, { path: `${outputPath}.png` }] }],
+  ]) assert.equal(toolNote(`${said}\n${JSON.stringify(data)}`, data), said, 'an answer names its file whole')
+  assert.equal(toolNote(`Two shots are one size.\n${card}`, { card }), 'Two shots are one size.', 'a card on its own line is not sent twice')
+  assert.equal(toolNote(`Read this: ${card}\n\n${card}`, { card: `${card}\n\n${card}` }), 'Read this:', 'nor is a guide of several lines')
+}
 const approvalTransport = new StdioClientTransport({command: process.execPath, args: ['--import', isolatedApproval.args[1], '--import', pathToFileURL(fixture).href, serverPath], env: isolatedApproval.env, stderr: 'pipe'})
 const approvalClient = new Client({name: 'approval-shape-check', version: '1.0.0'}, {capabilities: {elicitation: {}}})
 let approvalRequests = 0
