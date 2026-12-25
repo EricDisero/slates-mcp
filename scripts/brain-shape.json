@@ -13,6 +13,8 @@
       "slates-dialogue-blocking",
       "slates-direct-response-ad",
       "slates-edit-and-iterate",
+      "slates-fight-anime",
+      "slates-fight-photoreal",
       "slates-launch-video",
       "slates-layered-effects",
       "slates-matte-transitions",
@@ -81,9 +83,9 @@
       "model": 6500
     },
     "layerWords": {
-      "playbook": 29600,
+      "playbook": 32600,
       "rule": 29000,
-      "model": 43000
+      "model": 41900
     },
     "mine": {
       "fileWords": 800,

@@ -326,8 +326,8 @@ const KLING_4_5: PromptingTipsEntry = {
         note: 'Put spoken lines in quotation marks, name the speaker by role or appearance, and state accent, tone and pace next to the line. Write speech in its target language; keep one speaker at a time.',
       },
       {
-        heading: 'Action & anime fights: real speed + set damage',
-        note: 'Lock the look on line 1 (e.g. "2D hand-drawn TV anime, flat cel shading, clean black ink line art, no 3D render"), write both fighters acting simultaneously (never turn-based), demand real-time speed with no slow motion, and make every heavy hit crack or move the room.',
+        heading: 'Fights: real people move naturally, anime goes ultra fast',
+        note: 'Real people: write the moves as one flowing chain with no times on them, say "natural human speed, never sped up", and keep the camera level. Anime: lock the look on line 1 (e.g. "2D hand-drawn TV anime, flat cel shading, clean black ink line art, no 3D render"), write both fighters acting simultaneously (never turn-based), demand real-time speed with no slow motion, and make every heavy hit crack or move the room.',
       },
     ],
   ],

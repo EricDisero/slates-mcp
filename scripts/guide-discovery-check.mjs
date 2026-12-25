@@ -50,10 +50,10 @@ const everyGuide = Object.keys(SKILLS).length + HYPERFRAMES_SKILL_NAMES.length
 // once slates-ad-variants joined), 14,382 on 2026-10-26, 14,543 once slates-launch-video joined and 15,212 once the
 // four layered and matte playbooks joined (2026-11-01), and 16,077 once the pack's two ad playbooks moved into the
 // brain (2026-11-17), and 16,704 once slates-layer-particles, slates-signature-points-of-light and
-// slates-prompting-happywan joined (2026-12-07), and 17,255 once slates-prompting-muse-video-2 joined (2026-12-17);
-// the ceiling, 17,500, sits a little above it. Raise it only by re-measuring:
+// slates-prompting-happywan joined (2026-12-07), and 17,255 once slates-prompting-muse-video-2 joined (2026-12-17),
+// and 17,624 once the two fight playbooks joined (2026-12-25); the ceiling, 17,900, sits a little above it. Raise it only by re-measuring:
 // a HyperFrames guide's line is the first sentence of its upstream description, capped at 160 characters.
-const CATALOG_CEILING = 17_500
+const CATALOG_CEILING = 17_900
 // The engine's name as prose, or the company behind it in any form (the engine's code forms, `npx hyperframes`, stay).
 const VENDOR_NAMES = /\bHyper[Ff]rames\b|[Hh][Ee][Yy][Gg][Ee][Nn]/
 let catalogChars = 0
@@ -87,6 +87,8 @@ for (const [query, expected] of [
   ['transcribe the founder video and caption it with word highlights', 'slates-captions'],
   ['a lower third and an end card as motion layers on the cut', 'slates-motion'],
   ['remake this winning ad with my product', 'slates-storyboard-from-script'],
+  ['a photoreal fight, one man against a gang in the rain', 'slates-fight-photoreal'],
+  ['an anime fight between two rivals', 'slates-fight-anime'],
 ]) {
   const result = await run({ query })
   assert(names(result).includes(expected), `${query}: expected ${expected}, got ${names(result)}`)
@@ -110,6 +112,10 @@ assert.equal(resolveGuideTopic('video-edit'), 'slates-prompting-seedance-2-5')
 assert.equal(resolveGuideTopic('subtitles'), 'slates-captions')
 assert.equal(resolveGuideTopic('lower third'), 'slates-motion')
 assert.equal(resolveGuideTopic('remake'), 'slates-storyboard-from-script')
+// The two fight styles need opposite pacing, so a fight topic never lands on the general style guide or on the other one.
+for (const topic of ['fight', 'fight scene', 'photoreal fight', 'martial arts']) assert.equal(resolveGuideTopic(topic), 'slates-fight-photoreal', topic)
+for (const topic of ['anime fight', 'anime-fight', '2d fight']) assert.equal(resolveGuideTopic(topic), 'slates-fight-anime', topic)
+assert.equal(resolveGuideTopic('anime'), 'slates-style-prompting')
 // Near-miss names: Haiku named "previs-blocking" and "slaes-direct-response-ad" in the 2026-10-25 routing eval.
 // A missing prefix or a small typo serves the one closest guide; a name as close to two names gets both, not a guess.
 const guideNames = Object.keys(SKILLS)
