@@ -12438,7 +12438,7 @@ export const timelineCheckpoint: Operation<{ projectId?: string; timelineId?: st
   id: 'slates_timeline_checkpoint',
   billable: false,
   description:
-    'Save an immutable snapshot of a timeline (settings, tracks, clips, keyframes, transitions, and markers) before making bold or experimental edits. It stays after Slates closes and the person sees it in Versions, so label it in words they would know ("Before the faster middle"). Slates saves one by itself before your first change. The newest 40 without a name of the person\'s own are kept. Use the returned checkpointId with slates_timeline_restore to roll back atomically or with slates_render_timeline_frames compareCheckpointId to inspect before/after diffs. Free. Requires editor-superpowers; update Slates on capability refusal.',
+    'Save an immutable snapshot of a timeline (settings, tracks, clips, keyframes, transitions, and markers) before making bold or experimental edits. It stays after Slates closes and the person sees it in Versions, so label it in words they would know ("Before the faster middle"). Slates saves one by itself before your first change. The newest 40 without a name of the person\'s own are kept, then the last of each hour, and after two days of each day. Use the returned checkpointId with slates_timeline_restore to roll back atomically or with slates_render_timeline_frames compareCheckpointId to inspect before/after diffs. Free. Requires editor-superpowers; update Slates on capability refusal.',
   input: z.object({
     projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
     timelineId: z.string().min(1).optional().describe("Defaults to the project's default timeline."),
