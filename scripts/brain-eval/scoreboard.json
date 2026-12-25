@@ -1,17 +1,17 @@
 {
   "about": "The approved brain's slates-mcp commit, slates-api commit and brain hash. brain-review.mjs --approve moves both repos' pins once the free checks pass, --back returns them to `previous`.",
-  "approvedCommit": "5af8e6e",
-  "approvedBrainHash": "7f5f6b144e0aa717",
-  "approvedApiCommit": "1d8f48f9d8393e32cf42d23f3cf30e0edb2bc057",
+  "approvedCommit": "ccc3458",
+  "approvedBrainHash": "19af75db634259f2",
+  "approvedApiCommit": "c0b70ebdec2fde0c8f732d96868ab767f25d4730",
   "approvedOn": "2026-12-25",
   "lastApproval": {
-    "from": "89dc72a",
-    "why": "Kling 4.5 takes one to nine reference pictures: guide, collage at the start, small timed moves; the closing-time and samurai chats findings; film_watch; HappyWan mouth pace; layouts and simpler answers"
+    "from": "5af8e6e",
+    "why": "Eric rejected the timed-moves draft as fast motion: real people fight at natural speed with no time on a move; timed shots are for anime"
   },
   "previous": {
-    "approvedCommit": "89dc72a",
-    "approvedBrainHash": "d79cb05b33d1a878",
-    "approvedApiCommit": "9904f21d580db58c3f4049661b7ab744dfa2e9e7",
-    "approvedOn": "2026-12-24"
+    "approvedCommit": "5af8e6e",
+    "approvedBrainHash": "7f5f6b144e0aa717",
+    "approvedApiCommit": "1d8f48f9d8393e32cf42d23f3cf30e0edb2bc057",
+    "approvedOn": "2026-12-25"
   }
 }
