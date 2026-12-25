@@ -16468,9 +16468,13 @@ export function resolveGuideTopic(topic: string): string | null {
   ) {
     return 'slates-previs-blocking'
   }
-  // Fights, above the `anime` style prefix below: an anime fight has its own guide, and a fight with no style named gets the
-  // photoreal one, whose first lines point a drawn fight to the other.
-  if (/\b(fight|fights|fighting|martial[- ]arts|brawl|stunts?)\b/.test(t)) return /\b(anime|cartoon|manga|drawn|2d)\b/.test(t) ? 'slates-fight-anime' : 'slates-fight-photoreal'
+  // Fights, above the `anime` style prefix below: a drawn fight has its own guide, and a fight with no style named gets the
+  // photoreal one, whose first lines point a drawn fight to the other. Asking for real people wins over a drawn word ("not
+  // anime"). A fight's previs, music, sound or captions is not a question about fighting, so it goes on to its own guide.
+  if (/\b(fight|fights|fighting|martial[- ]arts|brawl)\b/.test(t) && !/\b(pre-?vi[sz]|blocking|music|sounds?|sfx|captions?|subtitles?)\b/.test(t)) {
+    if (/\b(photo-?real(istic)?|live[- ]action|real people)\b/.test(t)) return 'slates-fight-photoreal'
+    return /\b(anime|animat(ed|ion)|cartoons?|comics?|manga|manhwa|ghibli|drawn|cel[- ]shaded|2-?d)\b/.test(t) ? 'slates-fight-anime' : 'slates-fight-photoreal'
+  }
   // Timeline craft: placing transitions, and the cutting pass (trim, roll, slip, J- and L-cuts).
   if (t === 'transition' || t === 'transitions' || t === 'dissolve' || t === 'crossfade' || t === 'wipe') return 'slates-transitions'
   // Starting from a finished ad: the breakdown and the remake.

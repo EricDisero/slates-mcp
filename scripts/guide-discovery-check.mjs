@@ -113,8 +113,10 @@ assert.equal(resolveGuideTopic('subtitles'), 'slates-captions')
 assert.equal(resolveGuideTopic('lower third'), 'slates-motion')
 assert.equal(resolveGuideTopic('remake'), 'slates-storyboard-from-script')
 // The two fight styles need opposite pacing, so a fight topic never lands on the general style guide or on the other one.
-for (const topic of ['fight', 'fight scene', 'photoreal fight', 'martial arts']) assert.equal(resolveGuideTopic(topic), 'slates-fight-photoreal', topic)
-for (const topic of ['anime fight', 'anime-fight', '2d fight']) assert.equal(resolveGuideTopic(topic), 'slates-fight-anime', topic)
+for (const topic of ['fight', 'fight scene', 'photoreal fight', 'martial arts', 'photoreal fight, not anime', 'live-action fight, no cartoon look']) assert.equal(resolveGuideTopic(topic), 'slates-fight-photoreal', topic)
+for (const topic of ['anime fight', 'anime-fight', '2d fight', '2-d fight', 'animated fight', 'animation fight scene', 'cel-shaded fight', 'comic book fight', 'cartoons fighting', 'manhwa fight', 'ghibli-style fight']) assert.equal(resolveGuideTopic(topic), 'slates-fight-anime', topic)
+// A fight's blocking, music, sound or captions, or a car stunt, is not a question about fighting.
+for (const topic of ['fight previs', 'fight blocking', 'fight music', 'fight sound effects', 'fight captions', 'car stunt']) assert.ok(!resolveGuideTopic(topic)?.startsWith('slates-fight-'), topic)
 assert.equal(resolveGuideTopic('anime'), 'slates-style-prompting')
 // Near-miss names: Haiku named "previs-blocking" and "slaes-direct-response-ad" in the 2026-10-25 routing eval.
 // A missing prefix or a small typo serves the one closest guide; a name as close to two names gets both, not a guess.
