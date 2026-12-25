@@ -493,6 +493,9 @@ const UPLOAD_EXTENSIONS = {
 const TEMPLATE_EXTENSIONS = ['slatestemplate'] as const
 const hasExtension = (path: string, extensions: readonly string[]): boolean =>
   extensions.some((ext) => path.toLowerCase().endsWith(`.${ext}`))
+/** What a file to import is, by its ending. */
+const uploadKind = (path: string) =>
+  (Object.keys(UPLOAD_EXTENSIONS) as (keyof typeof UPLOAD_EXTENSIONS)[]).find((kind) => hasExtension(path, UPLOAD_EXTENSIONS[kind]))
 const absolutePath = (name: string) =>
   z
     .string()
@@ -3959,7 +3962,7 @@ export const uploadReferenceImage: Operation<{
 }> = {
   id: 'slates_upload_reference_image',
   description:
-    'Import the user\'s own video, sound, music or picture into Media, from a file on this computer. Pass either filePath (absolute path to a local file) or dataUrl (base64 data: URL) — exactly one. Set type:"video" to bring in a clip (the user\'s own footage to edit/relocate/trim) or type:"audio" for music/VO/SFX they already have; both are probed on ingest, so duration (and for video, dimensions) are available immediately, and audio gets its waveform. A camera clip the timeline cannot play smoothly (ProRes, HEVC, 4K, sparse keyframes) answers proxy {state:"needed", reason}: tell the user and offer to make its proxy (slates_update_asset proxy:"make"), a lighter copy the timeline and Viewer play while export and generation read the original; make one only on their yes. With Make proxies automatically at import on, it answers proxy {state:"making", percent} instead (older Slates: playableCopy). Default type is "image". dataUrl is image-only. Pass label to name it and note to record what it is; without them it is "Imported file". A picture derived from a project asset (edited, masked, upscaled or converted outside Slates) belongs in slates_save_external_image with referenceAssetIds, so its source and prompt are recorded.',
+    'Import the user\'s own video, sound, music or picture into Media, from a file on this computer. Pass either filePath (absolute path to a local file) or dataUrl (base64 data: URL) — exactly one. The file\'s ending says whether it is a picture, a clip or sound; a clip and sound are probed on ingest, so duration (and for video, dimensions) are available immediately, and audio gets its waveform. A camera clip the timeline cannot play smoothly (ProRes, HEVC, 4K, sparse keyframes) answers proxy {state:"needed", reason}: tell the user and offer to make its proxy (slates_update_asset proxy:"make"), a lighter copy the timeline and Viewer play while export and generation read the original; make one only on their yes. With Make proxies automatically at import on, it answers proxy {state:"making", percent} instead (older Slates: playableCopy). dataUrl is image-only. Pass label to name it and note to record what it is; without them it is "Imported file". A picture derived from a project asset (edited, masked, upscaled or converted outside Slates) belongs in slates_save_external_image with referenceAssetIds, so its source and prompt are recorded.',
   input: z
     .object({
       projectId: z.string().uuid(),
@@ -3968,7 +3971,7 @@ export const uploadReferenceImage: Operation<{
       type: z
         .enum(['image', 'video', 'audio'])
         .optional()
-        .describe('Asset kind for a filePath import — "image" (default), "video", or "audio". A dataUrl is always an image.'),
+        .describe('Leave it out: the file\'s ending says it. A dataUrl is always an image.'),
       folderId: folderIdField,
       label: assetLabelField.optional(),
       note: assetNoteField.optional(),
@@ -3983,7 +3986,7 @@ export const uploadReferenceImage: Operation<{
     .refine((d) => !d.withoutCopy || !!d.filePath, { message: 'withoutCopy needs filePath', path: ['withoutCopy'] })
     .superRefine((d, issues) => {
       if (!d.filePath) return
-      const parsed = localFile('filePath', UPLOAD_EXTENSIONS[d.type ?? 'image']).safeParse(d.filePath)
+      const parsed = localFile('filePath', d.type ? UPLOAD_EXTENSIONS[d.type] : Object.values(UPLOAD_EXTENSIONS).flat()).safeParse(d.filePath)
       if (!parsed.success) parsed.error.issues.forEach((issue) => issues.addIssue({ ...issue, path: ['filePath'] }))
     }),
   async run(input, ctx) {
@@ -3999,7 +4002,7 @@ export const uploadReferenceImage: Operation<{
       const r = await desktop.post<{ asset: unknown; copied?: boolean }>('/agent/assets/upload', {
         projectId: input.projectId,
         filePath: input.filePath,
-        type: input.type ?? 'image',
+        type: input.type ?? uploadKind(input.filePath),
         ...folderBody(input.folderId),
         ...naming,
         ...(input.withoutCopy ? { withoutCopy: true } : {}),

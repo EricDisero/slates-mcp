@@ -58,7 +58,8 @@ accepts('slates_upload_reference_image', { projectId, dataUrl: 'data:image/png;b
 for (const secret of ['/home/me/.ssh/id_ed25519', 'C:\\Users\\me\\.env', '/home/me/.aws/credentials', 'C:\\Users\\me\\.slates\\agent-connection.json']) {
   refuses('slates_upload_reference_image', upload(secret), /must end in/)
 }
-refuses('slates_upload_reference_image', upload('/Users/me/clip.mp4'), /must end in \.png/)
+accepts('slates_upload_reference_image', upload('/Users/me/clip.mp4'))
+refuses('slates_upload_reference_image', upload('/Users/me/clip.mp4', 'image'), /must end in \.png/)
 for (const relative of ['~/.ssh/key.png', 'ref.png', '..\\..\\x.png']) {
   refuses('slates_upload_reference_image', upload(relative), /absolute path/)
 }

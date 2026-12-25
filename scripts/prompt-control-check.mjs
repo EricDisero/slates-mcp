@@ -42,6 +42,10 @@ const call = (id, input, ctx) => op(id).run(op(id).input.parse(input), ctx)
   await call('upload_reference_image', { projectId, filePath: 'C:/fixture/ordinary.png' }, ctx)
   assert.deepEqual(posts[1], { route: '/agent/assets/upload', body: { projectId, filePath: 'C:/fixture/ordinary.png', type: 'image' } })
   assert.ok(!capabilities.includes('asset-naming'), 'an upload with no name asks for no naming capability')
+  for (const [file, type] of [['clip.MP4', 'video'], ['song.wav', 'audio']]) {
+    await call('upload_reference_image', { projectId, filePath: `C:/fixture/${file}` }, ctx)
+    assert.equal(posts.pop().body.type, type, `${file} is imported as ${type} with no type given`)
+  }
   // A name and a note travel with the upload (trimmed), on a path or a pasted picture, and gate on the desktop that reads them.
   await call('upload_reference_image', { projectId, filePath: 'C:/fixture/shirt.png', label: '  Ref: copper No ', note: 'Pasted shirt' }, ctx)
   assert.deepEqual(posts.at(-1), { route: '/agent/assets/upload', body: { projectId, filePath: 'C:/fixture/shirt.png', type: 'image', label: 'Ref: copper No', note: 'Pasted shirt' } })
