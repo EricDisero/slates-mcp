@@ -7467,10 +7467,11 @@ export const generateVideo: Operation<{
       if (overCap) return ok(overCap)
     }
 
-    const klingReferences = input.model === 'kling-v4.5' &&
+    let libraryLookup: Awaited<ReturnType<typeof fetchProjectLibraryRefs>> | undefined
+    let klingReferences = input.model === 'kling-v4.5' &&
       [input.ingredientAssetIds, input.characterAssetIds, input.environmentAssetIds, input.styleAssetIds].some((ids) => ids?.length)
     // Seen on one 20 s draft, 2026-12-25: frames 0 to 13 were a collage of the references.
-    const openingNote = klingReferences
+    const openingNote = () => klingReferences
       ? 'Look at the first second: the clip can open on a collage of the reference images, so start it on the first clean frame (a trim is free).'
       : ''
 
@@ -7487,6 +7488,11 @@ export const generateVideo: Operation<{
     }
     if (input.model === 'kling-v4.5') {
       await ctx.desktop().requireCapability('kling-4-5', 'Kling 4.5 Preview video generation')
+      // A Library item the prompt mentions is a picture too, unless a frame opens the clip.
+      if (!klingReferences && !input.firstFrameAssetId && !input.lastFrameAssetId && hasRawAnchoredImageMention(input.prompt ?? '')) {
+        libraryLookup = await fetchProjectLibraryRefs(ctx, input.projectId)
+        klingReferences = hasAnchoredImageMention(input.prompt ?? '', libraryLookup.refs, libraryLookup.checked)
+      }
       // An older desktop leaves the pictures out and bills the clip.
       if (klingReferences) {
         await ctx.desktop().requireCapability('kling-4-5-references', 'reference images on Kling 4.5 Preview')
@@ -7706,7 +7712,6 @@ export const generateVideo: Operation<{
       ...(input.videoReferenceAssetIds ?? []),
     ])]
     let bareNonBlockingVideoHint: string | undefined
-    let libraryLookup: Awaited<ReturnType<typeof fetchProjectLibraryRefs>> | undefined
     // A real mention of a Library item that has a picture: not a hex colour, not an `@VID-V1` clip code.
     const promptAnchorsImage = (): boolean =>
       hasAnchoredImageMention(input.prompt ?? '', libraryLookup?.refs, libraryLookup?.checked ?? false)
@@ -7980,7 +7985,7 @@ export const generateVideo: Operation<{
             ...(resolvedRefs.get(ref) ?? { id: ref, code: null, label: null }),
           })),
         },
-        [refEcho, seat.note, ratioNote, openingNote, ...warnings].filter(Boolean).join(' '),
+        [refEcho, seat.note, ratioNote, openingNote(), ...warnings].filter(Boolean).join(' '),
         input.batch
       )
     }
@@ -7997,7 +8002,7 @@ export const generateVideo: Operation<{
         (refEcho ? ` ${refEcho}` : '') +
         (seat.note ? ` ${seat.note}` : '') +
         (ratioNote ? ` ${ratioNote}` : '') +
-        (openingNote ? ` ${openingNote}` : '') +
+        (openingNote() ? ` ${openingNote()}` : '') +
         (warnings.length ? ` ${warnings.join(' ')}` : '') +
         (draftExpiresAt ? ` Draft expires ${draftExpiresAt}.` : '') +
         LOOK_BEFORE_REPORT,
@@ -14957,6 +14962,8 @@ interface ShotDetail extends ShotSummary {
   }>
   firstFrameAssetId?: string | null
   lastFrameAssetId?: string | null
+  /** The Library items its prompt names: characterIds, environmentIds, styleIds. */
+  mentions?: Record<string, string[]>
   missing: unknown
   unresolvedTokens: string[]
   generationIds: string[]
@@ -15990,7 +15997,8 @@ export const generateFromShots: Operation<{
       await desktop.requireCapability('kling-4-5', 'generating saved Kling 4.5 Preview Shots')
       // `referenceCount` counts the frames too, and an older desktop runs those.
       const frames = (shot: ShotDetail): number => new Set([shot.firstFrameAssetId, shot.lastFrameAssetId].filter(Boolean)).size
-      if (details.some((shot) => shot.model === 'kling-v4.5' && shot.referenceCount > frames(shot))) {
+      const mentions = (shot: ShotDetail): boolean => !frames(shot) && Object.values(shot.mentions ?? {}).some((ids) => ids.length > 0)
+      if (details.some((shot) => shot.model === 'kling-v4.5' && (shot.referenceCount > frames(shot) || mentions(shot)))) {
         await desktop.requireCapability('kling-4-5-references', 'reference images on Kling 4.5 Preview Shots')
       }
     }

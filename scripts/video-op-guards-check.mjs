@@ -81,7 +81,11 @@ for (const model of ['seedance-2.5', 'happywan', 'magi-2', 'minimax-h3']) {
   const old = (shot) => ({
     desktop: () => ({
       requireCapability: async (token) => { if (token === 'kling-4-5-references') throw new Error('UPDATE SLATES') },
-      get: async (path) => { if (path === '/agent/shots/get') return { shot }; throw new Error('went ahead') },
+      get: async (path) => {
+        if (path === '/agent/shots/get') return { shot }
+        if (path === '/agent/library') return { items: [{ name: 'Maya', mention: '@maya', canonicalAssetId: 'a' }, { name: 'Rain', mention: '#rain' }] }
+        throw new Error('went ahead')
+      },
       hasCapability: async () => { throw new Error('went ahead') }, post: async () => { throw new Error('went ahead') }, quote: async () => { throw new Error('went ahead') },
     }),
     cloud: noTransport.cloud,
@@ -91,6 +95,14 @@ for (const model of ['seedance-2.5', 'happywan', 'magi-2', 'minimax-h3']) {
   const fire = (shot) => generateFromShots.run(generateFromShots.input.parse({ projectId, shotIds: [shotId] }), old(shot))
   await assert.rejects(fire(saved()), /UPDATE SLATES/, 'a saved Shot with a reference asks for the update')
   await assert.rejects(fire(saved({ firstFrameAssetId: 'f' })), /went ahead/, 'a saved Shot with a start frame alone does not')
+  // A Library item the prompt mentions is a picture too.
+  const say = (prompt, extra) => generateVideo.run(call({ prompt, ...extra }), old())
+  await assert.rejects(say('@Maya crosses the bridge.'), /UPDATE SLATES/, 'a mention in the prompt asks for the update')
+  await assert.rejects(say('She crosses in #rain.'), /went ahead/, 'an item with no picture does not')
+  await assert.rejects(say('@Maya crosses the bridge.', { firstFrameAssetId: 'IMG-F1' }), /went ahead/, 'nor a mention beside a start frame')
+  const named = { referenceCount: 0, mentions: { characterIds: [], environmentIds: ['e'], styleIds: [] } }
+  await assert.rejects(fire(saved(named)), /UPDATE SLATES/, 'a saved Shot that only mentions an item asks for it')
+  await assert.rejects(fire(saved({ ...named, mentions: { characterIds: [], environmentIds: [], styleIds: [] } })), /went ahead/)
 }
 
 // An option a model never reads is refused before the price, on generate, edit and a saved Shot: a silent take on a
