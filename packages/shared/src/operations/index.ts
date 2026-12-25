@@ -12158,28 +12158,33 @@ export const renderTimelineFrames: Operation<{
   aspect?: string
   maxLongSide?: number
   format?: 'jpeg' | 'png'
+  lanes?: string[]
+  transparent?: boolean
   compareCheckpointId?: string
 }> = {
   id: 'slates_render_timeline_frames',
   billable: false,
   description:
-    'Render exact composited frames from the live timeline engine (including colour grading, LUTs, subject masks, 3D panels, blend modes, transitions, text, pictures, and motion layers) with automated exposure scope and horizontal black-band/gap detection (`findings`, `blackBands`). Select frames with `frames`, `timesSec`, `range: {from, to, step}`, or `around: {frame, before, after, step}` (up to 16 inline, or up to 64 with `output: "files"`). Set `sheet: true` for a labelled contact sheet. Pass `compareCheckpointId` from slates_timeline_checkpoint for side-by-side before/after diffs. Free. Requires editor-superpowers; update Slates on capability refusal.',
+    'Render exact composited frames from the live timeline engine (including colour grading, LUTs, subject masks, 3D panels, blend modes, transitions, text, pictures, and motion layers) with automated exposure scope and horizontal black-band/gap detection (`findings`, `blackBands`). Select frames with `frames`, `timesSec`, `range: {from, to, step}`, or `around: {frame, before, after, step}` (up to 16 inline, or up to 240 with `output: "files"`, each at the full size asked for). Set `sheet: true` for a labelled contact sheet. `lanes` draws only the picture lanes named, and `transparent: true` gives PNGs see-through where nothing is drawn (both need lane-stills). Pass `compareCheckpointId` from slates_timeline_checkpoint for side-by-side before/after diffs. Free. Requires editor-superpowers; update Slates on capability refusal.',
   input: z.object({
     projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
     timelineId: z.string().min(1).optional().describe("Defaults to the project's default timeline."),
-    frames: z.array(z.number().int().min(0)).min(1).max(64).optional().describe('Timeline frame numbers to render (up to 16 inline, 64 with output:"files").'),
-    timesSec: z.array(z.number().min(0)).min(1).max(64).optional().describe('Timeline timestamps in seconds to render.'),
+    frames: z.array(z.number().int().min(0)).min(1).max(240).optional().describe('Timeline frame numbers to render (up to 16 inline, 240 with output:"files").'),
+    timesSec: z.array(z.number().min(0)).min(1).max(240).optional().describe('Timeline timestamps in seconds to render.'),
     range: z.object({ from: z.number().int().min(0), to: z.number().int().min(0), step: z.number().int().min(1).optional() }).optional().describe('Render a frame range {from, to, step}.'),
     around: z.object({ frame: z.number().int().min(0), before: z.number().int().min(0).optional(), after: z.number().int().min(0).optional(), step: z.number().int().min(1).optional() }).optional().describe('Render frames around a transition/cut frame.'),
-    output: z.enum(['inline', 'files']).optional().describe('inline (default) returns images directly; files writes PNGs under the OS temp folder (slates-agent-frames) and allows up to 64 frames.'),
+    output: z.enum(['inline', 'files']).optional().describe('inline (default) returns images directly; files writes PNGs under the OS temp folder (slates-agent-frames) and allows up to 240 frames.'),
     sheet: z.boolean().optional().describe('When true, builds a labelled contact sheet of all rendered frames.'),
     aspect: deliveryAspectInput.optional().describe('Optional delivery aspect to preview.'),
     maxLongSide: z.number().int().min(160).max(1920).optional().describe('Longest output edge in pixels (default 960, max 1920).'),
     format: z.enum(['jpeg', 'png']).optional().describe('Image encoding (default jpeg).'),
+    lanes: z.array(z.string().min(1)).min(1).optional().describe('Track ids of the only picture lanes to draw, a hidden one too. Not with compareCheckpointId.'),
+    transparent: z.boolean().optional().describe('true: PNGs with a see-through background instead of black. Not with compareCheckpointId.'),
     compareCheckpointId: z.string().min(1).optional().describe('Optional checkpointId from slates_timeline_checkpoint for side-by-side before/after diff.'),
   }).strict(),
   async run(input, ctx) {
     await ctx.desktop().requireCapability('editor-superpowers', SUPERPOWERS)
+    if (input.lanes || input.transparent) await ctx.desktop().requireCapability('lane-stills', 'pictures of some lanes on their own, or see-through')
     const r = await ctx.desktop().post<{
       timelineId: string
       fps: number

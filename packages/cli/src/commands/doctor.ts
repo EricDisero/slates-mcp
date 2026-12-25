@@ -179,6 +179,7 @@ const REQUIRED_CAPABILITIES: Array<[token: string, what: string, fallback?: stri
   ['clip-anchors', 'clips attached to other clips'],
   ['layered-editing', 'atomic layered timeline apply, exact output-space box placement, and geometry probing'],
   ['retiming-and-headless', 'smooth slow motion, and exports that leave the window alone'],
+  ['lane-stills', 'pictures of some lanes on their own, or see-through'],
   ['reorder-linked-sound', 'reordering clips with their linked sound', 'the sound stays behind: put its own track in the same order too'],
   ['export-background', 'a video export that answers as it starts, with its progress to ask for'],
   ['export-stop', 'stopping one video export'],
