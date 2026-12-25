@@ -11094,7 +11094,7 @@ export const updateClip: Operation<{
       maskId: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/).optional().describe('A subject mask of the clip: only what is around the subject blurs.'),
     }).strict().nullable().optional().describe('A lens blur with bright soft highlights; null takes it off.'),
     effects: audioEffectList.nullable().optional().describe("A clip with sound: its effect list, sent whole; null clears it. A split picture's go to its sound clip."),
-    speedRamp: keyframeKeys.max(4000).nullable().optional().describe("Speeds (0.05 to 20) keyed in frames from the clip's start; null goes back to one speed. Its linked sound follows. Refused where somebody talks, as speed is."),
+    speedRamp: keyframeKeys.max(4000).nullable().optional().describe("Speeds (0.1 to 16) keyed in frames from the clip's start; null goes back to one speed. Its linked sound follows. Refused where somebody talks, as speed is."),
     speedSound: z.enum(['tape', 'keep-pitch']).nullable().optional().describe("How a constant speed's sound plays: tape moves pitch with speed; keep-pitch (or null) holds it. A ramp's is always tape."),
     ripple: z.boolean().optional().describe("With speed, speedRamp or a sound clip's new media out: move the lane's later clips instead of covering them."),
     ...soundEdgesInput,
@@ -11139,7 +11139,7 @@ export const manageTimelineMarker: Operation<{
 }> = {
   id: 'slates_manage_timeline_marker',
   description:
-    "Add, change or delete a marker on the timeline, as the timeline's ruler and marker menus do (slates_get_timeline lists them under timeline.markers). create: frame, optional name and color. update: markerId plus any of frame, name, color. delete: markerId. The color is one of the app's marker colours by name (e.g. Red); any other is refused with the list. The open timeline shows the change.",
+    "Add, change or delete a marker on the timeline, as the timeline's ruler and marker menus do (slates_get_timeline lists them under timeline.markers). create: frame, optional name and color; the same frame, name and color again answers the marker already there. update: markerId plus any of frame, name, color. delete: markerId. The color is one of the app's marker colours by name (e.g. Red); any other is refused with the list. The open timeline shows the change.",
   input: z.object({
     action: z.enum(['create', 'update', 'delete']),
     projectId: z.string().uuid(),
@@ -12258,7 +12258,7 @@ export const applyTimeline: Operation<{
     projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
     timelineId: z.string().min(1).optional().describe('Existing timeline ID to replace or merge into.'),
     name: z.string().min(1).optional().describe('Timeline name (finds existing by name or creates new).'),
-    mode: z.enum(['replace', 'merge']).optional().describe('replace (default) replaces all tracks after saving a checkpoint; merge prepends picture tracks above existing tracks and appends audio tracks.'),
+    mode: z.enum(['replace', 'merge']).optional().describe('replace (default) replaces all tracks after saving a checkpoint and keeps the markers (markersKept in the answer); merge prepends picture tracks above existing tracks and appends audio tracks.'),
     dryRun: z.boolean().optional().describe('Validate specs and HTML compositions without writing.'),
     allowHtmlErrors: z.boolean().optional().describe('When true, write HTML clips even if lint reports errors (default false: errors reject).'),
     setDefault: z.boolean().optional().describe('Make this the project default timeline.'),
