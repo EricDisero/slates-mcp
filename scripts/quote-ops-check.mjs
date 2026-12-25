@@ -35,7 +35,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { accountRead, connection, noKey } from './desktop-double.mjs'
 import { desktopSource } from './desktop-source.mjs'
 import { SlatesCloudHttpError } from '../packages/shared/dist/clients/cloud.js'
@@ -65,10 +65,10 @@ if (existsSync(serverPath)) {
   }
 } else {
   console.warn(`quote-ops: sibling repo ../slate is not on disk — reading checked capabilities from shared sources instead of ${serverPath}`)
-  const sharedSrc = [
-    '../packages/shared/src/operations/index.ts',
-    '../packages/shared/src/clients/desktop.ts',
-  ].map((p) => readFileSync(new URL(p, import.meta.url), 'utf8')).join('\n')
+  // Every file of it: a capability asked for in a file nobody listed here failed this check on GitHub alone.
+  const shared = new URL('../packages/shared/src/', import.meta.url)
+  const sharedSrc = readdirSync(shared, { recursive: true }).filter((p) => p.endsWith('.ts'))
+    .map((p) => readFileSync(new URL(p.replaceAll('\\', '/'), shared), 'utf8')).join('\n')
   ALL_CAPS = [...new Set([...sharedSrc.matchAll(/(?:require|has)Capability\(\s*'([^']+)'/g)].map((m) => m[1]))]
   for (const cap of ['quote-post', 'video-quote', 'edit-image-quote', 'kling-4-5']) {
     assert.ok(ALL_CAPS.includes(cap), `shared sources check ${cap}`)
