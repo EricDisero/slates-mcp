@@ -143,6 +143,16 @@ export async function refuseHeardSpeed(desktop: Desktop, input: { projectId?: st
   }
 }
 
+/** The same for a clip stretched by one edge, whose new speed is what makes its media fill the new length. */
+export async function refuseHeardStretch(desktop: Desktop, input: { projectId?: string; clipId: string; edge?: 'start' | 'end'; frame?: number; sec?: number }): Promise<void> {
+  const [place] = await placesOf(desktop, input.projectId, [input.clipId])
+  if (!place) throw new Error('Nothing was changed: this clip is not on any timeline of the project, so Slates cannot tell whether it is a voice. slates_get_timeline lists the clips.')
+  const { clip, timeline } = place, at = input.frame ?? Math.round((input.sec ?? 0) * timeline.frameRate)
+  const length = input.edge === 'start' ? clip.endFrame - at : at - clip.startFrame, now = rateOf(clip, timeline.frameRate)
+  if (length < 1) return
+  await refuseHeardSpeed(desktop, { projectId: input.projectId, clipIds: [clip.id], change: now === 'ramp' ? { speedRamp: clip.speedRamp } : { speed: (now * (clip.endFrame - clip.startFrame)) / length } })
+}
+
 /** Refuses to paste a speed, or a level, that would play a voice at a changed speed on the clips that get it. */
 export async function refusePastedSpeed(desktop: Desktop, input: { projectId?: string; fromClipId: string; toClipIds: readonly string[]; parts: readonly string[] }): Promise<void> {
   const [from] = await placesOf(desktop, input.projectId, [input.fromClipId])

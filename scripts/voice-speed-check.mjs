@@ -227,6 +227,13 @@ assert.doesNotMatch((await setSpeed(...Object.values(onLane('tts')), { speed: 0.
   assert.match(long.error, /slates_transcribe_asset/, 'a long file nobody has heard is let through'); assert.equal(long.sent.length, 0)
 }
 {
+  // Stretched to fit, a voice would change speed too; a plain picture stretches, and a slowed voice may go back to its own.
+  const voice = clip('recorded', 0, 0, 4), river = clip('river', 5, 0, 4), slowed = clip('recorded', 20, 0, 4, { speed: 0.5 })
+  const t = [cut([lane('audio', [voice, slowed]), lane('video', [river])])], stretch = (c, at) => run('stretch_clip', { projectId, clipId: c.id, ...at }, t)
+  refused(await stretch(voice, { frame: 120 }), 'a voice stretched by its end'); refused(await stretch(voice, { edge: 'start', sec: 1 }), 'a voice stretched by its start')
+  passes(await stretch(river, { frame: 240 }), 'a silent picture stretched'); passes(await stretch(slowed, { frame: 480 + 96 }), 'a slowed voice stretched back to its own speed')
+}
+{
   // Slow it silent, then turn the sound on; or put a voice in a slowed clip's place; or paste a slowed clip's speed.
   const slow = clip('talk', 0, 0, 6, { speed: 0.5, muted: true }), t = [cut([lane('video', [slow])])]
   refused(await run('mute_clips', { projectId, clipIds: [slow.id], muted: false }, t), 'unmuting a slowed voice')

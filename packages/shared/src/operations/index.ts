@@ -28,7 +28,7 @@ import { creditCost, listCredits, priceOf } from './price.js'
 import { JOINS_ASKED_FOR, JOINS_SENT_ALONG, joinPictures } from './join-pictures.js'
 import { agreedPauses, CUT_AIR_SEC, describeSpeech, doubtfulPauses, Pauses, type Doubt, rangesInsideWords, speechAround, speechOf } from './speech-cuts.js'
 import { placesOf, type Word } from './speech.js'
-import { refuseAppliedVoiceSpeed, refuseHeardSpeed, refusePastedSpeed, refuseVoiceInSlowedPlace, refuseVoiceSpeed, refuseWakingLane } from './voice-speed.js'
+import { refuseAppliedVoiceSpeed, refuseHeardSpeed, refuseHeardStretch, refusePastedSpeed, refuseVoiceInSlowedPlace, refuseVoiceSpeed, refuseWakingLane } from './voice-speed.js'
 import { DesktopTimeoutError, SlatesDesktopClient } from '../clients/desktop.js'
 import { DesktopUnreachableError } from '../auth.js'
 import { BlenderBridgeClient, BLENDER_SETUP_HINT, RENDER_TIMEOUT_MS } from '../clients/blender.js'
@@ -965,7 +965,9 @@ const VIEW_SHAPE_SETTINGS = ['auto', 'landscape', 'vertical'] as const
 const VIEW_BOARD_LEVELS = ['film', 'scenes', 'shot'] as const
 const VIEW_BOARD_FILTERS = ['all', 'with-clip', 'without-clip'] as const
 const VIEW_MEDIA_TABS = ['all', 'images', 'videos', 'audio'] as const
-const VIEW_SETTINGS_PANES = ['account', 'ai', 'storage', 'logs', 'general', 'keys'] as const
+const VIEW_SETTINGS_PANES = ['account', 'ai', 'storage', 'logs', 'general', 'shortcuts', 'about', 'keys'] as const
+const PLAY_RATES = [-8, -4, -2, -1, 1, 2, 4, 8] as const
+const OWN_SHORTCUTS = 'keyboard shortcuts of your own'
 type DockSection = (typeof VIEW_DOCK_SECTIONS)[number]
 /** What each dock section is called on screen. */
 const DOCK_SECTION_NAMES: Record<DockSection, string> = { storyboards: 'Boards', library: 'Library', folders: 'Folders', pinned: 'Pinned' }
@@ -1178,7 +1180,7 @@ export const getView: Operation<Record<string, never>> = {
 export const setView: Operation<{
   projectId?: string | null
   lens?: (typeof VIEW_LENSES)[number]
-  cut?: { open?: boolean; full?: boolean; side?: (typeof VIEW_CUT_SIDES)[number]; height?: number; width?: number; timelineId?: string; format?: string; gridSelection?: z.infer<typeof gridSelectionInput>; automation?: Array<{ trackId: string; line?: string }> }
+  cut?: { open?: boolean; full?: boolean; side?: (typeof VIEW_CUT_SIDES)[number]; height?: number; width?: number; timelineId?: string; format?: string; gridSelection?: z.infer<typeof gridSelectionInput>; playRate?: number; automation?: Array<{ trackId: string; line?: string }> }
   soundRoom?: { open?: boolean; strip?: string; soloLanes?: string[] }
   colourRoom?: { open?: boolean }
   leftDock?: { open?: boolean; width?: number; folded?: DockSection[] }
@@ -1192,7 +1194,7 @@ export const setView: Operation<{
   review?: boolean
   reviewAssetIds?: string[] | null
   animatic?: { open: boolean; fromShotId?: string }
-  settings?: { open: boolean; pane?: (typeof VIEW_SETTINGS_PANES)[number] }
+  settings?: { open?: boolean; pane?: (typeof VIEW_SETTINGS_PANES)[number]; shortcuts?: Record<string, string | null> }
   composer?: { open: boolean }
   window?: {
     layout?: (typeof VIEW_WINDOW_LAYOUTS)[number]
@@ -1226,6 +1228,7 @@ export const setView: Operation<{
           gridSelection: gridSelectionInput.optional().describe('Selected existing grid rows and delivery formats; requires ad-variant-export. Does not export.'),
           playheadFrame: z.number().int().min(0).optional().describe('Move the open timeline playhead to this frame.'),
           play: z.boolean().optional().describe('Start (true) or pause (false) timeline playback.'),
+          playRate: z.number().refine((v) => (PLAY_RATES as readonly number[]).includes(v), { message: `playRate is one of ${PLAY_RATES.join(', ')}` }).optional().describe(`Play at this rate: ${PLAY_RATES.join(', ')}. 1 is ordinary play; below 0 runs backward. Every other rate has no sound. Only watching: no clip changes.`),
           automation: z
             .array(z.object({ trackId: z.string(), line: z.string().optional().describe('volume (default), pan or <effect id>/<parameter>.') }).strict())
             .optional()
@@ -1319,7 +1322,13 @@ export const setView: Operation<{
       review: z.boolean().optional().describe("Review mode on or off, as the Viewer's Review button: on shows the Viewer with the Notes view in its drawer, where the person marks, rates and sends notes."),
       reviewAssetIds: z.array(z.string()).nullable().optional().describe('With review on: the pictures and clips the arrow keys step through (a round to review); null steps through what is on screen. Turns review on.'),
       animatic: z.object({ open: z.boolean(), fromShotId: z.string().optional() }).strict().optional().describe('Play the board as a rough cut from a Shot (the Board or Script tab must be showing).'),
-      settings: z.object({ open: z.boolean(), pane: z.enum(VIEW_SETTINGS_PANES).optional() }).strict().optional().describe('Open Settings, on a pane (ai is AI tools, keys is API keys).'),
+      settings: z.object({
+        open: z.boolean().optional(),
+        pane: z.enum(VIEW_SETTINGS_PANES).optional().describe('With open: true.'),
+        shortcuts: z.record(z.string().nullable()).optional().describe("The person's own keys, only when they ask: a command id to a key ('Ctrl+Shift+K', 'F9'), null to take its key away, 'default' to put its own back. A key that is taken or needed comes back in the notes, and so does an id that is not there, with the nearest ones."),
+      }).strict()
+        .refine((s) => s.open !== undefined || (s.shortcuts !== undefined && s.pane === undefined), { message: 'settings: say open, or give shortcuts alone' })
+        .optional().describe('Open Settings, on a pane (ai is AI tools, keys is API keys, shortcuts is the keyboard), or change the keyboard shortcuts.'),
       composer: z.object({ open: z.boolean() }).strict().optional().describe('Show or hide the prompt box.'),
       window: z
         .object({
@@ -1364,6 +1373,8 @@ export const setView: Operation<{
     }
     if (input.review !== undefined || input.reviewAssetIds !== undefined) await ctx.desktop().requireCapability('view-review', 'Review mode')
     if (input.colourRoom !== undefined) await ctx.desktop().requireCapability('colour-grade', COLOUR_GRADE)
+    if (input.cut?.playRate !== undefined) await ctx.desktop().requireCapability('play-rate', 'playing backward and faster')
+    if (input.settings?.shortcuts !== undefined || input.settings?.pane === 'shortcuts') await ctx.desktop().requireCapability('own-shortcuts', OWN_SHORTCUTS)
     // `window`, `soundRoom` and `cut.automation` have no capability token. An older desktop's view report leaves them
     // out, and it refuses a patch of nothing else as empty or drops them without a word, so read the report first.
     const onlyWindow = input.window !== undefined && Object.entries(input).every(([k, v]) => k === 'window' || v === undefined)
@@ -9254,6 +9265,95 @@ export const slideClip: Operation<{ projectId: string; clipId: string; deltaFram
     const desktop = ctx.desktop()
     await desktop.requireCapability('slide-edit', 'slide edit')
     return ok(await desktop.post('/agent/timeline/slide-clip', input))
+  },
+}
+
+// ── Hand edits (slate's routes-timeline-hand.ts): the menus' Close gap, Repeat, stretch and Movement ─
+
+/** Mirrors slate's `MOVEMENTS` (`src/shared/clipMovement.ts`, lockstep check 12). */
+const MOVEMENT_NAMES = ['slide-in-left', 'slide-in-right', 'slide-in-top', 'slide-in-bottom', 'pop-in', 'fade-up', 'slide-out-left', 'slide-out-right', 'slide-out-top', 'slide-out-bottom',
+  'push-in', 'pull-out', 'pan-left', 'pan-right', 'pan-up', 'pan-down', 'pulse', 'wobble'] as const
+const handTarget = {
+  projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
+  timelineId: z.string().uuid().optional().describe("A named cut; omit for the project's timeline."),
+}
+const handLinked = z.boolean().optional().describe('false leaves linked clips (a picture and its sound) where they are. Default true.')
+
+export const closeTimelineGaps: Operation<{ projectId?: string; timelineId?: string; trackId: string; frame?: number; sec?: number; linked?: boolean }> = {
+  id: 'slates_close_timeline_gaps',
+  billable: false,
+  description:
+    "Close the empty spaces between clips on a track, so the edit plays with no black or silent holes. Every gap on the track, the one before its first clip included, or only the one at frame or sec. Later clips move left with their linked clips and what is attached to them; a sound that belongs to a picture stays under it, so close that gap on the picture's track. Returns the changed clips and closedFrames. Free. Requires close-gaps; update Slates on capability refusal.",
+  input: z.object({
+    ...handTarget,
+    trackId: z.string().min(1).describe('A track of that timeline (slates_get_timeline).'),
+    frame: z.number().int().min(0).optional().describe('Only the gap at this timeline frame. Or sec.'),
+    sec: z.number().min(0).optional().describe('Only the gap at this time, in seconds. Or frame.'),
+    linked: handLinked,
+  }).strict().refine((d) => d.frame === undefined || d.sec === undefined, { message: 'Pass frame or sec, not both' }),
+  async run(input, ctx) {
+    await ctx.desktop().requireCapability('close-gaps', 'closing gaps')
+    return ok(await ctx.desktop().post('/agent/timeline/close-gaps', input))
+  },
+}
+
+export const repeatTimelineClip: Operation<{ projectId?: string; timelineId?: string; clipId: string; times?: number; lengthFrames?: number; lengthSec?: number; backAndForth?: boolean; linked?: boolean }> = {
+  id: 'slates_repeat_clip',
+  billable: false,
+  description:
+    "Loop a clip: play it again right after itself, so a short background, texture or sound bed lasts as long as you need. Give times (plays in all) or a length to fill, where the last play is cut. backAndForth turns every second play backward, which hides the jump in a looping background. Its linked sound repeats too; captions do not. Later clips move along when there is no room, so nothing is covered. Up to 200 plays. Returns the changed clips and clipIds, the new ones. Free. Requires repeat-clip; update Slates on capability refusal.",
+  input: z.object({
+    ...handTarget,
+    clipId: z.string().uuid(),
+    times: z.number().int().min(2).max(200).optional().describe('Plays in all, this one counted. Or a length.'),
+    lengthFrames: z.number().int().min(1).optional().describe("From the clip's start, in timeline frames; longer than the clip."),
+    lengthSec: z.number().positive().optional().describe("From the clip's start, in seconds; longer than the clip."),
+    backAndForth: z.boolean().optional().describe('Every second play runs backward. Video and sound clips only.'),
+    linked: handLinked,
+  }).strict().refine((d) => [d.times, d.lengthFrames, d.lengthSec].filter((v) => v !== undefined).length === 1, { message: 'Pass exactly one of times, lengthFrames or lengthSec' }),
+  async run(input, ctx) {
+    await ctx.desktop().requireCapability('repeat-clip', 'repeating a clip')
+    return ok(await ctx.desktop().post('/agent/timeline/repeat', input))
+  },
+}
+
+export const stretchTimelineClip: Operation<{ projectId?: string; timelineId?: string; clipId: string; edge?: 'start' | 'end'; frame?: number; sec?: number; ripple?: boolean; linked?: boolean }> = {
+  id: 'slates_stretch_clip',
+  billable: false,
+  description:
+    "Fit a clip to a space by changing its speed: one edge moves to frame or sec and the same footage fills the new length, slower when longer, faster when shorter. For b-roll, music and effects; refused where somebody talks, because a voice keeps its own speed. The other edge stays and what it grows over is covered; ripple moves the later clips instead. To cut footage off, trim with slates_edit_timeline_clips. Returns the changed clips and the speed it got (null for a speed that changes over the clip). Free. Requires stretch-clip; update Slates on capability refusal.",
+  input: z.object({
+    ...handTarget,
+    clipId: z.string().uuid().describe('A video or sound clip, not a still, words or a layer.'),
+    edge: z.enum(['start', 'end']).optional().describe('Which edge moves. Default end.'),
+    frame: z.number().int().min(0).optional().describe('Where the edge goes, as a timeline frame. Or sec.'),
+    sec: z.number().min(0).optional().describe('Where the edge goes, in seconds. Or frame.'),
+    ripple: z.boolean().optional().describe('true keeps the start and moves later clips by the change.'),
+    linked: handLinked,
+  }).strict().refine((d) => (d.frame === undefined) !== (d.sec === undefined), { message: 'Pass exactly one of frame or sec' }),
+  async run(input, ctx) {
+    const desktop = ctx.desktop()
+    await desktop.requireCapability('stretch-clip', 'stretching a clip to fit')
+    await refuseHeardStretch(desktop, input)
+    return ok(await desktop.post('/agent/timeline/stretch', input))
+  },
+}
+
+export const addMovement: Operation<{ projectId?: string; timelineId?: string; clipId: string; preset: (typeof MOVEMENT_NAMES)[number]; amount?: number; lengthSec?: number }> = {
+  id: 'slates_add_movement',
+  billable: false,
+  description:
+    "Make a picture or video clip move with one ready-made movement: slide or pop in, fade up, slide out, a slow push in or pull out, a pan, a pulse or a wobble. A still photo comes alive with push-in or a pan. One way in, one way out and one move over the clip can be on together; it writes ordinary keys, which slates_set_clip_keyframes edits and [] clears. Not for text or sound. Returns what changed and the clip's keys. Free. Requires movement-presets; update Slates on capability refusal.",
+  input: z.object({
+    ...handTarget,
+    clipId: z.string().uuid(),
+    preset: z.enum(MOVEMENT_NAMES),
+    amount: z.number().min(0).max(45).optional().describe('How strong. Slides: how far, in frames, 0.05 to 2 (default 1). pop-in: past its size, 0 to 0.5 (0.1). fade-up: how far below, 0 to 0.5 (0.08). push-in, pull-out: 0.02 to 1 (0.15). Pans: share of the frame, 0.02 to 0.5 (0.1). pulse: 0.01 to 0.5 (0.06). wobble: degrees, 0.5 to 45 (4).'),
+    lengthSec: z.number().min(0.1).optional().describe('How long it takes. Default: 0.4 to 0.6 for a way in or out, the whole clip for a push, pull or pan, and one beat of a pulse (1) or wobble (0.8), which repeat to the end.'),
+  }).strict(),
+  async run(input, ctx) {
+    await ctx.desktop().requireCapability('movement-presets', 'ready-made movements')
+    return ok(await ctx.desktop().post('/agent/timeline/movement', input))
   },
 }
 
@@ -17310,6 +17410,10 @@ export const ALL_OPERATIONS: ReadonlyArray<Operation<unknown>> = [
   freezeFrame as unknown as Operation<unknown>,
   stabilizeClip as unknown as Operation<unknown>,
   slideClip as unknown as Operation<unknown>,
+  closeTimelineGaps as unknown as Operation<unknown>,
+  repeatTimelineClip as unknown as Operation<unknown>,
+  stretchTimelineClip as unknown as Operation<unknown>,
+  addMovement as unknown as Operation<unknown>,
   punchIn as unknown as Operation<unknown>,
   cleanUpDialogue as unknown as Operation<unknown>,
   autoColourClip as unknown as Operation<unknown>,
