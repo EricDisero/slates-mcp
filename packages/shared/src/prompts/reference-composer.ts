@@ -130,7 +130,7 @@ function normToken(s: string): string {
 // their own dedicated slots (start/last frame) by the per-model adapter and are
 // NOT part of the free-reference numbering — see the reference-rules note that
 // first/last-frame can't mix with free refs on models like Seedance.
-function isFreeRefImageKind(kind: ReferenceKind): boolean {
+export function isFreeRefImageKind(kind: ReferenceKind): boolean {
   return kind === 'character' || kind === 'environment' || kind === 'style' || kind === 'pinned'
 }
 

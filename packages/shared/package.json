@@ -27,6 +27,14 @@
       "types": "./dist/prompts/shot-grammar.d.ts",
       "default": "./dist/prompts/shot-grammar.js"
     },
+    "./shot-spec": {
+      "types": "./dist/prompts/shot-spec.d.ts",
+      "default": "./dist/prompts/shot-spec.js"
+    },
+    "./reference-composer": {
+      "types": "./dist/prompts/reference-composer.d.ts",
+      "default": "./dist/prompts/reference-composer.js"
+    },
     "./asset-label": {
       "types": "./dist/prompts/asset-label.d.ts",
       "default": "./dist/prompts/asset-label.js"
