@@ -1,17 +1,17 @@
 {
   "about": "The approved brain's slates-mcp commit, slates-api commit and brain hash. brain-review.mjs --approve moves both repos' pins once the free checks pass, --back returns them to `previous`.",
-  "approvedCommit": "b7fe51d",
-  "approvedBrainHash": "e71bfc6efb6c44b7",
-  "approvedApiCommit": "99241d6c716f4db94b0aed871405e9adb2cb9997",
+  "approvedCommit": "9997c48",
+  "approvedBrainHash": "55cf1ccc8a743d86",
+  "approvedApiCommit": "d618ad37dacae9fd1c07e11bd2d6b3a035a27f9c",
   "approvedOn": "2026-12-25",
   "lastApproval": {
-    "from": "fcf0d38",
-    "why": "Two model families read every guide: a call that spent where it said quote is fixed, clashes settled, lost tips back; Kling 4.5 named for real-looking fights"
+    "from": "b7fe51d",
+    "why": "The 1.6.28 tools: 24 duplicate tools folded, old names still work, named loads add up; read twice by the second model family"
   },
   "previous": {
-    "approvedCommit": "fcf0d38",
-    "approvedBrainHash": "41ecea117d12a5df",
-    "approvedApiCommit": "21ea36c541464c029d78b09be5f326b9bd10a6c7",
+    "approvedCommit": "b7fe51d",
+    "approvedBrainHash": "e71bfc6efb6c44b7",
+    "approvedApiCommit": "99241d6c716f4db94b0aed871405e9adb2cb9997",
     "approvedOn": "2026-12-25"
   }
 }
