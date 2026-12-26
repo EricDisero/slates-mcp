@@ -45,7 +45,6 @@ async function call(name, input, { without, answers = {} } = {}) {
   for (const [name, extension, path] of [
     ['export_video', 'mp4', '/agent/timeline/export-video'],
     ['export_timeline_xml', 'xml', '/agent/timeline/export-xml'],
-    ['export_timeline_edl', 'edl', '/agent/timeline/export-edl'],
     ['export_sound', 'wav', '/agent/timeline/export-sound'],
   ]) {
     const input = { projectId, timelineId, outputPath: `C:\\exports\\cut.${extension}` }
@@ -167,10 +166,9 @@ for (const [name, input, method, path, token, body = input] of [
   ['export_sound', { projectId, outputPath: 'C:\\exports\\mix.mp3', audioBitrate: 192, range: { from: 24, to: 96 } }, 'POST', '/agent/timeline/export-sound', 'export-sound', { projectId, outputPath: 'C:\\exports\\mix.mp3', audioBitrate: 192, range: { from: 24, to: 96 }, background: true }],
   ['export_sound', { projectId, outputPath: 'C:\\exports\\mix.wav', range: { from: 0, to: 9 } }, 'POST', '/agent/timeline/export-sound', 'export-range', { projectId, outputPath: 'C:\\exports\\mix.wav', range: { from: 0, to: 9 }, background: true }],
   ['import_timeline', { projectId, path: 'C:\\cuts\\ad.xml', sequence: 'Main' }, 'POST', '/agent/timeline/import', 'timeline-import'],
-  ['export_timeline_edl', { projectId, outputPath: 'C:\\cuts\\ad.edl', overwrite: true }, 'POST', '/agent/timeline/export-edl', 'timeline-import'],
   ['find_missing_files', { projectId }, 'POST', '/agent/timeline/find-missing', 'find-missing'],
   ['find_missing_files', { projectId, foundAt: 'D:\\footage', apply: true }, 'POST', '/agent/timeline/find-missing', 'find-missing'],
-  ['start_recording', { projectId, screen: 'screen:1:0', microphone: true, countIn: 3, fps: 30, startFrame: 24 }, 'POST', '/agent/recorder/start', 'recorder'],
+  ['start_recording', { projectId, screen: 'screen:1:0', microphone: true, startFrame: 24 }, 'POST', '/agent/recorder/start', 'recorder'],
   ['control_recording', { action: 'resume' }, 'POST', '/agent/recorder/pause', 'recorder', { paused: false }],
   ['control_recording', { action: 'stop' }, 'POST', '/agent/recorder/stop', 'recorder', {}],
   ['fix_sound_sides', { projectId, trackId, fix: true }, 'POST', '/agent/timeline/sound-sides', 'audio-channels'],
@@ -272,11 +270,14 @@ for (const [name, input, why] of [
   ['fix_sound_sides', { projectId, clipId, trackId }, /not both/],
   ['start_recording', { projectId, camera: false }, /at least one of screen/],
   ['start_recording', { projectId, screen: 'Desktop' }, /screen/],
-  ['start_recording', { projectId, camera: true, fps: 25 }, /fps/],
+  ['start_recording', { projectId, camera: true, fps: 30 }, /fps/],
+  ['start_recording', { projectId, camera: true, countIn: 3 }, /countIn/],
   ['export_sound', { projectId, outputPath: 'C:\\exports\\mix.mp4' }, /\.wav, \.mp3/],
   ['export_sound', { projectId, outputPath: 'C:\\exports\\mix.wav', audioBitrate: 192 }, /for an MP3/],
   ['export_video', { projectId, outputPath: 'C:\\exports\\a.mp4', range: { from: 9, to: 9 } }, /after from/],
-  ['import_timeline', { projectId, path: 'C:\\cuts\\ad.prproj' }, /\.xml, \.edl/],
+  ['import_timeline', { projectId, path: 'C:\\cuts\\ad.prproj' }, /\.xml/],
+  ['import_timeline', { projectId, path: 'C:\\cuts\\ad.edl' }, /\.xml/],
+  ['import_timeline', { projectId, path: 'C:\\cuts\\ad.xml', frameRate: 25 }, /frameRate/],
   ['find_missing_files', { projectId, apply: true }, /Give foundAt/],
   ['close_timeline_gaps', { projectId, trackId, sec: 2, frame: 4 }, /not both/],
   ['repeat_clip', { projectId, clipId }, /exactly one of times/],
@@ -323,17 +324,21 @@ assert.match((await call('edit_voice', { action: 'rename', voice: 'x' })).error.
 }
 // A cut that hides a face is refused by the app for another editor: its words reach the agent whole, through the real client.
 {
-  const why = 'This timeline hides part of a picture, and another editor would show it: these files point at your original footage. Export a video instead, or turn Hide off first'
+  let why = 'This timeline hides part of a picture, and another editor would show it: these files point at your original footage. Export a video instead, or turn Hide off first'
   const server = createServer((req, res) => {
     const healthy = req.url.startsWith('/agent/healthz')
     res.writeHead(healthy ? 200 : 400, { 'Content-Type': 'application/json' })
-    res.end(JSON.stringify(healthy ? { ok: true, service: 'slates', agentApiVersion: 2, capabilities: ['export', 'timeline-import'] } : { error: why }))
+    res.end(JSON.stringify(healthy ? { ok: true, service: 'slates', agentApiVersion: 2, capabilities: ['export', 'recorder'] } : { error: why }))
   })
   await new Promise((done) => server.listen(0, '127.0.0.1', done))
   const client = new SlatesDesktopClient({ port: server.address().port, token: 'test' })
-  for (const [name, extension] of [['export_timeline_xml', 'xml'], ['export_timeline_edl', 'edl']]) {
-    const error = await opOf(name).run(parse(name, { projectId, outputPath: `C:\\cuts\\ad.${extension}` }), { desktop: () => client }).then(() => null, (e) => e)
-    assert.ok(error?.message.includes(why), `${name} passes the refusal through in full: ${error?.message}`)
+  const refusal = (name, input) => opOf(name).run(parse(name, input), { desktop: () => client }).then(() => null, (e) => e)
+  const error = await refusal('export_timeline_xml', { projectId, outputPath: 'C:\\cuts\\ad.xml' })
+  assert.ok(error?.message.includes(why), `the refusal passes through in full: ${error?.message}`)
+  // Why a recording cannot start, in the app's words: an open recorder is never told as one that records.
+  for (why of ['The recorder is already open, waiting for the person to press Start recording. Nothing is being recorded yet', 'Slates is still saving the last recording', 'Slates is already recording']) {
+    const told = await refusal('start_recording', { projectId, microphone: true })
+    assert.ok(told?.message.includes(why), `start_recording passes it through: ${told?.message}`)
   }
   server.close()
 }

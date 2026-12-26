@@ -12246,8 +12246,6 @@ export const exportSound: Operation<{
 // ── The recorder (slate's routes-recorder.ts and src/shared/recorder.ts, lockstep check 12) ─
 
 const RECORDER = 'the recorder'
-const RECORDER_RATES = [24, 30, 60] as const
-const RECORDER_COUNT_INS = [0, 3, 5] as const
 interface RecorderAnswer {
   phase: 'off' | 'waiting' | 'starting' | 'counting' | 'recording' | 'paused' | 'saving'
   seconds: number
@@ -12285,20 +12283,18 @@ export const getRecorder: Operation<{ sources?: boolean }> = {
 
 export const startRecording: Operation<{
   projectId: string; screen?: string; camera?: boolean | string; microphone?: boolean | string; computerSound?: boolean
-  countIn?: (typeof RECORDER_COUNT_INS)[number]; fps?: (typeof RECORDER_RATES)[number]; playTimeline?: boolean; hideSlates?: boolean; startFrame?: number
+  playTimeline?: boolean; hideSlates?: boolean; startFrame?: number
 }> = {
   id: 'slates_start_recording',
   billable: false,
   description:
-    "Record the person's screen, a window, their camera, microphone and computer sound together; each lands on the timeline as its own clip, in sync. Only when the person asked to record, and only the kinds they asked for: it captures them and what is on their screen. Name at least one. The first time in a session each kind is asked for, Slates opens the recorder filled in and answers phase waiting: nothing records until the person presses Start recording, so tell them to. After that it starts with a count-in. For a voiceover, microphone with playTimeline plays the timeline as they speak; they should wear headphones. Stop it with slates_control_recording. Free and local. Requires recorder; update Slates on capability refusal.",
+    "Record the person's screen, a window, their camera, microphone and computer sound together; each lands on the timeline as its own clip, in sync. Only when the person asked to record, and only the kinds they asked for: it captures them and what is on their screen. Name at least one. The first time in a session each kind is asked for, Slates opens the recorder filled in and answers phase waiting: nothing records until the person presses Start recording, so tell them to. After that it counts down 3 seconds and starts, at the timeline's frame rate. If the recorder already waits for the person, records or saves, it says so and starts nothing. For a voiceover, microphone with playTimeline plays the timeline as they speak; they should wear headphones. Stop it with slates_control_recording. Free and local. Requires recorder; update Slates on capability refusal.",
   input: z.object({
     projectId: z.string().uuid().describe('Slates shows this project, and the clips go on its timeline.'),
     screen: z.string().regex(/^(screen|window):/).optional().describe('A screen or window id from slates_get_recorder with sources: true.'),
     camera: z.union([z.boolean(), z.string().min(1)]).optional().describe("true for the computer's own default, or a camera's id."),
     microphone: z.union([z.boolean(), z.string().min(1)]).optional().describe("true for the computer's own default, or a microphone's id."),
     computerSound: z.boolean().optional().describe('What the computer plays.'),
-    countIn: z.union([z.literal(0), z.literal(3), z.literal(5)]).optional().describe('Seconds counted down first.'),
-    fps: z.union([z.literal(24), z.literal(30), z.literal(60)]).optional().describe('Pictures a second for the screen and camera.'),
     playTimeline: z.boolean().optional().describe('Plays the timeline from the playhead while it records, for a voiceover.'),
     hideSlates: z.boolean().optional().describe("true leaves Slates' own window out of a recorded screen."),
     startFrame: z.number().int().min(0).optional().describe('The timeline frame the clips start at.'),
@@ -12340,39 +12336,19 @@ export const deleteRecording: Operation<Record<string, never>> = {
   },
 }
 
-export const importTimeline: Operation<{ projectId: string; path: string; sequence?: string; frameRate?: number }> = {
+export const importTimeline: Operation<{ projectId: string; path: string; sequence?: string }> = {
   id: 'slates_import_timeline',
   billable: false,
   description:
-    "Open an edit made in Premiere, DaVinci Resolve or Final Cut 7 as a new timeline in this project, from an XML (Final Cut 7 XML, the kind Premiere and Resolve export) or an EDL. Nothing that is already here changes. It uses the media where the file says it is; clips whose file is not there come in as missing, and slates_find_missing_files reconnects them. notCarried lists in words what did not come over: tell the person. It runs at 24, 30 or 60 frames a second. Free. Requires timeline-import; update Slates on capability refusal.",
+    "Open an edit made in Premiere, DaVinci Resolve or Final Cut 7 as a new timeline in this project, from an XML (Final Cut 7 XML, the kind Premiere and Resolve export). Nothing that is already here changes. It uses the media where the file says it is; clips whose file is not there come in as missing, and slates_find_missing_files reconnects them. notCarried lists in words what did not come over: tell the person. It runs at 24, 30 or 60 frames a second. Free. Requires timeline-import; update Slates on capability refusal.",
   input: z.object({
     projectId: z.string().uuid(),
-    path: localFile('path', ['xml', 'edl']).describe('Absolute path of the .xml or .edl file.'),
-    sequence: z.string().min(1).optional().describe('Which timeline, by name, when an XML holds more than one.'),
-    frameRate: z.number().min(10).max(120).optional().describe("An EDL only: the rate it was cut at, which the file does not say. Refused with an XML."),
+    path: localFile('path', ['xml']).describe('Absolute path of the .xml file.'),
+    sequence: z.string().min(1).optional().describe('Which timeline, by name, when the file holds more than one.'),
   }).strict(),
   async run(input, ctx) {
     await ctx.desktop().requireCapability('timeline-import', "opening another editor's timeline")
     return ok(await ctx.desktop().post('/agent/timeline/import', input))
-  },
-}
-
-export const exportTimelineEdl: Operation<{ projectId?: string; timelineId?: string; outputPath: string; overwrite?: boolean }> = {
-  id: 'slates_export_timeline_edl',
-  billable: false,
-  timelineOwnsProject: true,
-  description:
-    "Save the timeline's cuts as an EDL, the plain list of cuts older editors and colour or sound houses ask for. It holds one picture track and four sound tracks, and notCarried says what was left out. For DaVinci Resolve or Premiere use slates_export_timeline_xml, which carries more. A timeline that hides a face or a plate is refused, because the file points at the footage where it still shows: export a video, or let the person turn Hide off. Never take Hide off yourself to get past it. Free. Requires timeline-import; update Slates on capability refusal.",
-  input: z.object({
-    projectId: z.string().uuid().optional(),
-    timelineId: z.string().uuid().optional(),
-    outputPath: localFile('outputPath', ['edl']).describe('Absolute path ending in .edl.'),
-    overwrite: z.boolean().optional().describe('true replaces a file already there; without it that is refused.'),
-  }).refine((d) => !!(d.projectId || d.timelineId), { message: 'Pass projectId or timelineId' }),
-  async run(input, ctx) {
-    const desktop = ctx.desktop()
-    await desktop.requireCapability('timeline-import', 'saving an EDL')
-    return ok(await desktop.post('/agent/timeline/export-edl', { ...await exportTimelineTarget(desktop, input), outputPath: input.outputPath, overwrite: input.overwrite }))
   },
 }
 
@@ -17730,7 +17706,6 @@ export const ALL_OPERATIONS: ReadonlyArray<Operation<unknown>> = [
   exportTimelineXml as unknown as Operation<unknown>,
   exportSound as unknown as Operation<unknown>,
   importTimeline as unknown as Operation<unknown>,
-  exportTimelineEdl as unknown as Operation<unknown>,
   findMissingFiles as unknown as Operation<unknown>,
   getRecorder as unknown as Operation<unknown>,
   startRecording as unknown as Operation<unknown>,

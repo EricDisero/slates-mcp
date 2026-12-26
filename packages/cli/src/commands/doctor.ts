@@ -212,7 +212,7 @@ const REQUIRED_CAPABILITIES: Array<[token: string, what: string, fallback?: stri
   ['close-gaps', 'closing gaps'],
   ['export-sound', 'exporting only the sound'],
   ['export-range', 'exporting part of a timeline'],
-  ['timeline-import', "opening another editor's timeline, and saving an EDL"],
+  ['timeline-import', "opening another editor's timeline"],
   ['find-missing', 'finding moved files'],
   ['repeat-clip', 'repeating a clip'],
   ['stretch-clip', 'stretching a clip to fit'],
