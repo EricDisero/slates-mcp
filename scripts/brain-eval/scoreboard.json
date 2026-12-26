@@ -1,17 +1,17 @@
 {
   "about": "The approved brain's slates-mcp commit, slates-api commit and brain hash. brain-review.mjs --approve moves both repos' pins once the free checks pass, --back returns them to `previous`.",
-  "approvedCommit": "9997c48",
-  "approvedBrainHash": "55cf1ccc8a743d86",
-  "approvedApiCommit": "d618ad37dacae9fd1c07e11bd2d6b3a035a27f9c",
-  "approvedOn": "2026-12-25",
+  "approvedCommit": "619f874",
+  "approvedBrainHash": "b305e7fa30caada3",
+  "approvedApiCommit": "b4983b83eed7e906436011ccfd9cd031eab4da0d",
+  "approvedOn": "2026-12-26",
   "lastApproval": {
-    "from": "b7fe51d",
-    "why": "The 1.6.28 tools: 24 duplicate tools folded, old names still work, named loads add up; read twice by the second model family"
+    "from": "9997c48",
+    "why": "Eric, 2026-12-26: voiceover over a clip sounds fake; use the clip own sound and a real voice recording, and pin big words to the tracked place"
   },
   "previous": {
-    "approvedCommit": "b7fe51d",
-    "approvedBrainHash": "e71bfc6efb6c44b7",
-    "approvedApiCommit": "99241d6c716f4db94b0aed871405e9adb2cb9997",
+    "approvedCommit": "9997c48",
+    "approvedBrainHash": "55cf1ccc8a743d86",
+    "approvedApiCommit": "d618ad37dacae9fd1c07e11bd2d6b3a035a27f9c",
     "approvedOn": "2026-12-25"
   }
 }
