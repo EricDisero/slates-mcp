@@ -82,11 +82,12 @@ ALL_OPERATIONS.find(o => o.id === 'slates_generate_image').run = async input => 
     ? {text: 'Clarify fixture prompt', data: {requires_clarification: true, confirm_sends_as_written: true, approvedCredits: 10, message: 'Pass confirm=true to send it as written.'}}
     : {text: 'Approve fixture spend', data: {requires_confirm: true, approvedCredits: 10}};
 // A finish op requires confirm, so it has no call that only quotes: whatever reaches run spends.
-ALL_OPERATIONS.find(o => o.id === 'slates_finish_cut_drafts').run = async () => ({text: 'Completed fixture cut', data: {status: 'running'}});
+ALL_OPERATIONS.find(o => o.id === 'slates_finish_drafts').run = async input => input.timelineId
+  ? {text: 'Completed fixture cut', data: {status: 'running'}}
+  : {text: 'Completed fixture finish', data: {status: 'completed', cost_credits: 500}};
 ALL_OPERATIONS.find(o => o.id === 'slates_delete_project').run = async input => input.confirm
   ? {text: 'Completed fixture delete', data: {deleted: true}}
   : {text: 'Approve fixture delete', data: {requires_confirm: true, message: 'Approve fixture delete'}};
-ALL_OPERATIONS.find(o => o.id === 'slates_finish_draft').run = async () => ({text: 'Completed fixture finish', data: {status: 'completed', cost_credits: 500}});
 // The batch refuses a confirm that does not carry the fingerprint of the quote the user approved.
 ALL_OPERATIONS.find(o => o.id === 'slates_generate_from_shots').run = async input => input.confirm && input.fingerprint === 'quote-1'
   ? {text: 'Completed fixture batch', data: {results: [], total: 0}}
@@ -238,6 +239,7 @@ try {
     slates_generate_image: [{projectId: project, prompt: 'fixture', confirm: true, approvedCredits: 10}, SPENT],
     slates_delete_project: [{id: project, confirm: true}, 'Completed fixture delete'],
     slates_generate_from_shots: [{shotIds: ['SHOT-A1'], confirm: true, fingerprint: 'quote-1'}, 'Completed fixture batch'],
+    slates_finish_drafts: [{projectId: project, assetId: 'VID-A1', resolution: '1080p', confirm: true, maxCredits: 500}, 'Completed fixture finish'],
     slates_finish_draft: [{projectId: project, assetId: 'VID-A1', resolution: '1080p', confirm: true, maxCredits: 500}, 'Completed fixture finish'],
     slates_finish_cut_drafts: [{projectId: project, timelineId: project, quoteId: 'quote', confirm: true, maxCredits: 500}, 'Completed fixture cut'],
   }

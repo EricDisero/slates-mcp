@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { ALL_OPERATIONS } from '../packages/shared/dist/index.js'
+import { operationNamed } from '../packages/shared/dist/index.js'
 import { normalizeShotSpec } from '../packages/shared/dist/prompts/shot-spec.js'
 
 const projectId = '11111111-1111-4111-8111-111111111111'
@@ -10,8 +10,8 @@ const take = { projectId, assetId: 'VID-A1', resolution: '4k' }
 const cut = { projectId, timelineId }
 const confirm = { confirm: true, maxCredits: 18 }
 function call(name, input, ctx) {
-  const op = ALL_OPERATIONS.find(op => op.id === 'slates_' + name)
-  return op.run(op.input.parse(input), ctx)
+  const { op, input: adapt } = operationNamed('slates_' + name)
+  return op.run(op.input.parse(adapt(input)), ctx)
 }
 
 const cloud = { get: async () => ({ models: [

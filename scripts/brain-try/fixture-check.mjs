@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { startFixture, FIXTURE_IDS } from './fixture.mjs'
-import { armHome, realCloudToken } from './home.mjs'
+import { armHome } from './home.mjs'
 import { arg } from './lib.mjs'
 import { brainDir, servedTiers } from '../brain-source.mjs'
 
@@ -18,14 +18,16 @@ const sharedDir = resolve(arg('shared', join(repo, 'packages', 'shared')))
 const desktopDir = resolve(arg('desktop', process.env.SLATES_DESKTOP_DIR ?? join(repo, '..', 'slate')))
 
 const brain = brainDir()
-const fixture = await startFixture({ desktopDir, brain, cloudToken: realCloudToken() })
+const fixture = await startFixture({ desktopDir, brain, priceList: { models: [
+  { model: 'kling-v4.5-1080p-5s', media_type: 'video', cost_credits: 60 },
+] } })
 // The guides are cached in this home, so it goes at the end.
 const home = mkdtempSync(join(tmpdir(), 'slates-ab-check-'))
 process.on('exit', () => rmSync(home, { recursive: true, force: true, maxRetries: 3 }))
 Object.assign(process.env, armHome(home, fixture.port))
 const shared = await import(pathToFileURL(join(sharedDir, 'dist', 'index.js')).href)
 
-const { P1, SB1, SC1, shots, assets } = FIXTURE_IDS
+const { P1, SB1, shots, assets } = FIXTURE_IDS
 const NO_TIMELINE = '7e1e0000-0000-4000-8000-0000000000ff'
 const SAMPLE = {
   slates_get_project: { id: P1 },
@@ -47,7 +49,6 @@ const SAMPLE = {
   slates_list_shots: { projectId: P1, storyboardId: SB1 },
   slates_get_shot: { shotId: shots[0].id },
   slates_get_shot_inputs: { projectId: P1, shotId: shots[0].id },
-  slates_get_script: { sceneId: SC1 },
   slates_get_script_document: { storyboardId: SB1 },
   slates_list_library: { projectId: P1 },
   slates_get_board_quote: { projectId: P1, storyboardId: SB1 },
@@ -67,7 +68,7 @@ const SAMPLE = {
   slates_list_v2v_passes: { projectId: P1, timelineId: NO_TIMELINE },
   slates_get_timeline_loudness: { projectId: P1 },
   slates_get_script_uses: { sectionId: '5ec70000-0000-4000-8000-000000000001' },
-  slates_quote_draft_finish: { projectId: P1, assetId: 'VID-V1', resolution: '1080p' },
+  slates_quote_drafts: { projectId: P1, assetId: 'VID-V1', resolution: '1080p' },
   slates_get_cut_draft_status: { projectId: P1, timelineId: NO_TIMELINE, quoteId: 'fixture-quote' },
   slates_get_generation_status: { generationId: '6e0e0000-0000-4000-8000-000000000001' },
   // Not modelled (a real analysis run, a live web fetch): see UNMODELLED.
@@ -84,7 +85,7 @@ const REFUSALS = {
   slates_get_reframe_report: [500, /Timeline is outside this project/],
   slates_list_v2v_passes: [400, /Timeline not found/],
   slates_get_timeline_loudness: [500, /The timeline is empty/],
-  slates_quote_draft_finish: [500, /Choose a take generated in Draft mode/],
+  slates_quote_drafts: [500, /Choose a take generated in Draft mode/],
   slates_get_cut_draft_status: [500, /This finish is outside this cut or app session/],
   slates_get_template: [400, /Template not found/],
   slates_get_subject_mask: [500, /The clip's media file is missing/],
@@ -200,11 +201,13 @@ const refused = async (id, input) => {
   const variants = await get('/agent/timeline/variants', cut)
   const grid = await get('/agent/timeline/variants', { ...cut, grid: 'true' })
   const reframe = await get('/agent/timeline/reframe-report', { ...cut, aspect: '9x16' })
-  const badAspect = await get('/agent/timeline/reframe-report', { ...cut, aspect: '9:16' })
+  const colonAspect = await get('/agent/timeline/reframe-report', { ...cut, aspect: '9:16' })
+  const badAspect = await get('/agent/timeline/reframe-report', { ...cut, aspect: '9:21' })
   report('the empty cut', [
     ['its variant set is empty', variants.status === 200 && variants.body.slots?.length === 0 && variants.body.variants?.length === 0],
     ['its grid asks for a slot first', grid.status >= 400 && /no slots yet/.test(grid.body.error)],
     ['its reframe report is 1080x1920 with no clips', reframe.status === 200 && reframe.body.size?.width === 1080 && reframe.body.size?.height === 1920 && reframe.body.clips?.length === 0],
+    ['9:16 reads the same reframe report as 9x16', colonAspect.status === 200 && JSON.stringify(colonAspect.body) === JSON.stringify(reframe.body)],
     ['an unknown aspect is refused', badAspect.status >= 400 && /Unknown delivery aspect/.test(badAspect.body.error)],
   ])
 }

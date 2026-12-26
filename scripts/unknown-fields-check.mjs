@@ -81,6 +81,13 @@ function sample(schema) {
 
 /** What a tool with a rule of its own needs beside its required fields. */
 const RULED = {
+  slates_blender_docs: { identifier: 'bpy.types.Camera' },
+  slates_reorder_dock: { folderIds: ['8652884a-16ac-4531-b1f0-3d5ec5ea2b52'] },
+  slates_get_script_document: { storyboardId: '8652884a-16ac-4531-b1f0-3d5ec5ea2b52' },
+  slates_update_script_document: { storyboardId: '8652884a-16ac-4531-b1f0-3d5ec5ea2b52', expectedRevision: 0, edits: [] },
+  slates_quote_drafts: { assetId: 'VID-V1', resolution: '1080p' },
+  slates_finish_drafts: { assetId: 'VID-V1', resolution: '1080p' },
+  slates_remove_timeline_clips: { clipId: '8652884a-16ac-4531-b1f0-3d5ec5ea2b52' },
   slates_read_colour: { sec: 1 },
   slates_get_auto_duck: { clipId: '8652884a-16ac-4531-b1f0-3d5ec5ea2b52' },
   slates_search_spoken: { query: 'boat' },

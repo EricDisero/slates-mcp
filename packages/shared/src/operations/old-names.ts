@@ -27,6 +27,9 @@ const same = renamed({})
 /** One asset, which was `id` (or `assetId`, the name most tools use), in the list the new tool takes. */
 const oneAsset = ({ id, assetId = id, ...rest }: Fields): Fields => ({ ...rest, ...(assetId === undefined ? {} : { assets: [assetId] }) })
 const inCategory = (categoryId: string) => (given: Fields): Fields => ({ ...given, categoryId })
+// An old name is tied to its target. A call that picks only the other target must still fail.
+const sameTarget = (required: string, ...others: string[]) => (given: Fields): Fields =>
+  given[required] === undefined && others.some(field => given[field] !== undefined) ? { ...given, [required]: null } : given
 /** The old deletes took an item of their own kind only. */
 const ofKind = (kind: 'thing' | 'look', idField: string) => (given: Fields): Fields => ({ ...renamed({ [idField]: 'itemId' })(given), kind })
 const BLANK_IS_ABSENT = new Set(['name', 'model', 'jobId'])
@@ -34,6 +37,21 @@ const BLANK_IS_ABSENT = new Set(['name', 'model', 'jobId'])
 const MERGED_IN = '0.7.40'
 
 export const OLD_NAMES: readonly OldName[] = [
+  { id: 'slates_quote_draft_finish', to: 'slates_quote_drafts', input: sameTarget('assetId', 'timelineId'), since: MERGED_IN },
+  { id: 'slates_quote_cut_drafts', to: 'slates_quote_drafts', input: sameTarget('timelineId', 'assetId'), since: MERGED_IN },
+  { id: 'slates_finish_draft', to: 'slates_finish_drafts', input: sameTarget('assetId', 'timelineId'), since: MERGED_IN },
+  { id: 'slates_finish_cut_drafts', to: 'slates_finish_drafts', input: sameTarget('timelineId', 'assetId'), since: MERGED_IN },
+
+  { id: 'slates_get_script', to: 'slates_get_script_document', input: sameTarget('sceneId', 'storyboardId') },
+  { id: 'slates_edit_script', to: 'slates_update_script_document', input: sameTarget('sceneId', 'storyboardId') },
+
+  { id: 'slates_remove_clip', to: 'slates_remove_timeline_clips', input: sameTarget('clipId', 'startFrame', 'startSec', 'ranges'), since: MERGED_IN },
+  { id: 'slates_remove_range', to: 'slates_remove_timeline_clips', input: sameTarget('startFrame', 'clipId', 'ranges'), since: MERGED_IN },
+  { id: 'slates_overwrite_range', to: 'slates_remove_timeline_clips', input: sameTarget('ranges', 'clipId', 'startFrame', 'startSec'), since: MERGED_IN },
+
+  { id: 'slates_reorder_folders', to: 'slates_reorder_dock', input: sameTarget('folderIds', 'assetIds'), since: MERGED_IN },
+  { id: 'slates_reorder_pins', to: 'slates_reorder_dock', input: sameTarget('assetIds', 'folderIds'), since: MERGED_IN },
+  { id: 'slates_blender_search_docs', to: 'slates_blender_docs', input: sameTarget('query', 'identifier') },
   { id: 'slates_delete_frame', to: 'slates_delete_shot', input: same, since: MERGED_IN },
 
   { id: 'slates_get_asset_image', to: 'slates_look_at_assets', input: oneAsset, since: MERGED_IN },

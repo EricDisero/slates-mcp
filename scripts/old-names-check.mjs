@@ -20,6 +20,7 @@ Object.assign(process.env, { HOME: home, USERPROFILE: home, APPDATA: join(home, 
 
 const shared = await import('../packages/shared/dist/index.js')
 const { searchTools } = await import('../packages/shared/dist/operations/surface.js')
+const { BlenderBridgeClient } = await import('../packages/shared/dist/clients/blender.js')
 const { prepareOpCall } = await import('../packages/cli/dist/commands/op.js')
 const { ALL_OPERATIONS, OLD_NAMES, operationNamed } = shared
 
@@ -45,7 +46,7 @@ for (const { id: old, to } of OLD_NAMES) {
 }
 assert.equal(operationNamed('slates_missing'), undefined)
 // A host asks before a delete by this flag, so a merge must not lose it.
-for (const [tool, readOnly, destructive] of [['slates_look_at_assets', true, false], ['slates_delete_shot', false, true], ['slates_delete_library_item', false, true]]) {
+for (const [tool, readOnly, destructive] of [['slates_look_at_assets', true, false], ['slates_delete_shot', false, true], ['slates_delete_library_item', false, true], ['slates_blender_docs', true, false]]) {
   const { annotations } = shared.toolDefinition(operationNamed(tool).op)
   assert.deepEqual([!!annotations.readOnlyHint, !!annotations.destructiveHint], [readOnly, destructive], tool)
 }
@@ -60,8 +61,16 @@ async function call(name, given, { flags, without, shots = {} } = {}) {
     return asset
   }
   const answers = {
+    'GET /agent/account/read': () => ({ signedIn: true, account: 'fixture-account' }),
     'GET /agent/assets': () => ({ assets }),
     'GET /agent/assets/path': (q) => ({ type: byId(q.id).type }),
+    'POST /agent/folders/reorder': (b) => ({ order: [...b.folderIds, elsewhere] }),
+    'POST /agent/pins/reorder': (b) => ({ order: [...b.assetIds, elsewhere] }),
+    'GET /agent/script': (q) => ({ sceneId: q.sceneId, script: 'Words.', rev: 'read', revision: 1, shots: [{ code: 'SHOT-A1', start: 0, end: 6 }] }),
+    'POST /agent/script/edit': (b) => {
+      if (b.rev === 'stale') throw new Error('the script changed since you read it')
+      return { sceneId: b.sceneId, script: b.text, rev: 'edited', revision: 2 }
+    },
     'GET /agent/assets/image': (q) => look(byId(q.id)),
     'POST /agent/assets/batch-images': (b) => ({ images: b.ids.map((one) => look(byId(one))), errors: [] }),
     'GET /agent/assets/video-frames': (q) => {
@@ -75,7 +84,7 @@ async function call(name, given, { flags, without, shots = {} } = {}) {
     'POST /agent/styles': () => ({ style: { id: itemId } }),
     'POST /agent/library/items': () => ({ item: { id: itemId } }),
   }
-  const quiet = ['GET /agent/assets', 'GET /agent/assets/path', 'GET /agent/shots/get', 'GET /agent/shots']
+  const quiet = ['GET /agent/account/read', 'GET /agent/assets', 'GET /agent/assets/path', 'GET /agent/shots/get', 'GET /agent/shots']
   const app = (method) => async (path, body = {}) => {
     const route = `${method} ${path}`
     const written = JSON.parse(JSON.stringify(body))
@@ -86,6 +95,7 @@ async function call(name, given, { flags, without, shots = {} } = {}) {
   const desktop = {
     requireCapability: async (cap) => { if (cap === without) throw new Error(`Update Slates for ${cap}`) },
     hasCapability: async (cap) => cap !== without,
+    payingAs: () => desktop,
     get: app('GET'),
     post: app('POST'),
   }
@@ -143,6 +153,69 @@ await sends('slates_update_character', { characterId: itemId, voiceAssetId: else
 for (const [old, field, route] of [['character', 'characterId', 'characters'], ['environment', 'environmentId', 'characters'], ['style', 'styleId', 'styles']]) {
   await sends(`slates_delete_${old}`, { [field]: itemId }, [[`POST /agent/${route}/delete`, { id: itemId }]])
   await refuses(`slates_delete_${old}`, { [field]: itemId, itemId: elsewhere }, new RegExp(field))
+}
+const take = { projectId, assetId: clip.code, resolution: '1080p' }
+const takeRequest = { ...take, assetId: clip.id }
+const cut = { projectId, timelineId: other }
+const approval = { confirm: true, maxCredits: 18, approvedAccount: 'fixture-account' }
+const held = { confirm: true, maxCredits: 18 }
+await sends('slates_quote_draft_finish', take, [['GET /agent/assets/quote-draft-finish', takeRequest]])
+await sends('slates_quote_cut_drafts', cut, [['POST /agent/timeline/cut', { ...cut, action: 'quoteDrafts' }]])
+await sends('slates_finish_draft', { ...take, ...approval },
+  [['POST /agent/assets/finish-draft', { ...takeRequest, ...held, background: true }]])
+await sends('slates_finish_cut_drafts', { ...cut, ...approval, quoteId: 'held' },
+  [['POST /agent/timeline/cut', { ...cut, ...held, quoteId: 'held', action: 'finishDrafts', background: true }]])
+await refuses('slates_finish_drafts', { ...cut, ...take, ...approval, quoteId: 'held' }, /Give assetId and resolution/)
+await refuses('slates_finish_draft', { ...cut, ...approval, quoteId: 'held' }, /assetId/)
+await refuses('slates_finish_cut_drafts', { ...take, ...approval }, /timelineId/)
+const scene = { sceneId: other }
+const replacement = { ...scene, at: 0, removed: 6, text: 'New line.' }
+const edit = { ...replacement, rev: 'read', expectedRevision: 1 }
+const sceneRead = await sends('slates_get_script', scene, [['GET /agent/script', scene]])
+assert.deepEqual(sceneRead.data, (await sends('slates_get_script_document', scene, [['GET /agent/script', scene]])).data)
+assert.deepEqual(sceneRead.data.shots, [{ code: 'SHOT-A1', start: 0, end: 6 }])
+const sceneEdit = await sends('slates_edit_script', edit, [['POST /agent/script/edit', edit]])
+assert.deepEqual(sceneEdit.data, { ...scene, script: 'New line.', rev: 'edited', revision: 2 })
+assert.deepEqual(sceneEdit.data, (await sends('slates_update_script_document', edit, [['POST /agent/script/edit', edit]])).data)
+await sends('slates_get_script_document', { storyboardId: frameId }, [['GET /agent/script/document', { storyboardId: frameId }]])
+const boardEdit = { storyboardId: frameId, expectedRevision: 1, edits: [replacement] }
+await sends('slates_update_script_document', boardEdit, [['POST /agent/script/document', boardEdit]])
+assert.match((await call('slates_edit_script', { ...edit, rev: 'stale' })).refused, /the script changed/)
+await refuses('slates_edit_script', edit, /Update Slates for script/, { without: 'script' })
+await refuses('slates_update_script_document', { ...edit, edits: [] }, /Give sceneId/)
+const removeClip = { projectId, clipId: clip.id, ripple: true }
+const removeTime = { projectId, timelineId: other, startSec: 1, endFrame: 35, trackIds: [itemId] }
+const clearTime = { projectId, ranges: [{ trackId: itemId, startFrame: 1, endFrame: 2 }], among: [clip.id], linked: false }
+await sends('slates_remove_clip', removeClip, [['POST /agent/timeline/remove-clip', removeClip]])
+await sends('slates_remove_range', removeTime, [['POST /agent/timeline/remove-range', removeTime]])
+await sends('slates_overwrite_range', clearTime, [['POST /agent/timeline/overwrite-range', clearTime]])
+await refuses('slates_remove_clip', { clipId: clip.id, ripple: true }, /ripple needs projectId/)
+await refuses('slates_remove_range', { clipId: clip.id }, /startFrame/)
+const folderOrder = { projectId, folderIds: [itemId, other] }
+const pinOrder = { projectId, assetIds: [picture.code, second.code] }
+const pins = { projectId, assetIds: [picture.id, second.id] }
+assert.deepEqual((await sends('slates_reorder_folders', folderOrder, [['POST /agent/folders/reorder', folderOrder]])).data.order,
+  [itemId, other, elsewhere])
+assert.deepEqual((await sends('slates_reorder_pins', pinOrder, [['POST /agent/pins/reorder', pins]])).data.order,
+  [picture.id, second.id, elsewhere])
+await sends('slates_reorder_pins', undefined, [['POST /agent/pins/reorder', pins]],
+  { flags: ['--projectId', projectId, '--assetIds', `${picture.code},${second.code}`] })
+await refuses('slates_reorder_dock', { ...folderOrder, ...pinOrder }, /either folderIds or assetIds/)
+await refuses('slates_reorder_pins', pinOrder, /Update Slates for reorder/, { without: 'reorder' })
+{
+  const bridgeCall = BlenderBridgeClient.prototype.call
+  const seen = []
+  BlenderBridgeClient.prototype.call = async (code) => { seen.push(code); return { code } }
+  try {
+    const found = await sends('slates_blender_search_docs', { query: 'follow path', scope: 'manual', maxResults: 5 }, [])
+    assert.deepEqual(found.data, { code: 'result = _mod("docs").search("follow path", "manual", 5)' })
+    await sends('slates_blender_search_docs', { query: 'handles' }, [])
+    await sends('slates_blender_docs', { identifier: 'bpy.ops.*' }, [])
+    await refuses('slates_blender_docs', { identifier: '*', scope: 'manual' }, /Give identifier/)
+    assert.deepEqual(seen, [found.data.code, 'result = _mod("docs").search("handles", "api", 8)', 'result = _mod("docs").lookup("bpy.ops.*")'])
+  } finally {
+    BlenderBridgeClient.prototype.call = bridgeCall
+  }
 }
 await sends('slates_delete_library_item', { itemId }, [['POST /agent/library/items/delete', { id: itemId }]])
 assert.deepEqual(OLD_NAMES.map((old) => old.id).filter((old) => !tried.has(old)), [], 'every old name has a call in its old shape above')

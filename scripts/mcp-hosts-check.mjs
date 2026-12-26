@@ -205,9 +205,7 @@ try {
   // ── 5. Required confirm: the user is asked before the op runs ──
   const gates = shared.ALL_OPERATIONS.map((o) => [o, confirmGate(shared.toolDefinition(o).inputSchema)])
   const serverAsks = gates.filter(([, gate]) => gate === 'server-asks').map(([o]) => o)
-  for (const id of ['slates_finish_draft', 'slates_finish_cut_drafts']) {
-    assert.ok(serverAsks.some((o) => o.id === id) || confirmGate(shared.toolDefinition(op(id)).inputSchema) !== 'none', `${id} has no consent gate`)
-  }
+  assert.ok(serverAsks.some((o) => o.id === 'slates_finish_drafts'), 'draft finishes ask before running')
   for (const o of serverAsks) {
     for (const [answer, runs] of [[false, 0], [true, 1], [null, 0]]) {
       const asked = []

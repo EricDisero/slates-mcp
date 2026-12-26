@@ -262,7 +262,7 @@ export function moreRoutes({ projects, assets, openProject, defaultTimelines, fe
       const projectId = required(q, 'projectId'), timelineId = required(q, 'timelineId')
       if (timelineId !== defaultTimelines[projectId]) throw refuse('Timeline is outside this project')
       if (q.get('clipId') !== null) throw refuse('Clip is not on this video timeline')   // the cut is empty
-      return { timelineId, aspect, size, clips: [] }
+      return { timelineId, aspect: size.id, size, clips: [] }
     },
     // routes-editor.ts over measureTimelineLoudness (src/main/editor/loudness.ts): the project's cut is empty.
     'GET /agent/timeline/loudness': (q) => {

@@ -60,12 +60,10 @@ const READ_ONLY_PREFIXES = [
   'slates_blender_status',
   'slates_blender_scene',
   'slates_blender_docs',
-  'slates_blender_search_docs',
   'slates_previs_get',
   // Runs HyperFrames' check on a composition and writes nothing; it POSTs because the document is the payload.
   'slates_check_composition',
-  'slates_quote_cut_drafts',
-  'slates_quote_draft_finish',
+  'slates_quote_drafts',
   // Searches the winning-ads catalog; GET only.
   'slates_find_winning_ads',
   // Prices stacked video edits; it POSTs because the pass list is the payload, and spends nothing.
@@ -153,7 +151,8 @@ export function annotate(id: string, billable: boolean | undefined): OperationAn
     readOnlyHint,
     // A read is never destructive, whatever the id looks like.
     destructiveHint: !readOnlyHint && (id.startsWith('slates_delete_') || DESTRUCTIVE_IDS.has(id)),
-    idempotentHint: readOnlyHint || startsWithAny(id, IDEMPOTENT_PREFIXES),
+    // A scene replacement without a revision can change the words again on retry.
+    idempotentHint: readOnlyHint || (id !== 'slates_update_script_document' && startsWithAny(id, IDEMPOTENT_PREFIXES)),
     openWorldHint: !!billable || id.startsWith('slates_blender_') || REGISTRY_IDS.has(id) || WEB_PAGE_IDS.has(id) || CONNECTED_IMAGE_IDS.has(id),
   }
 }
@@ -193,7 +192,7 @@ export const OPERATION_GROUPS: Record<OperationGroup, readonly string[]> = {
     'slates_copy_assets_to_project',
     'slates_move_entity_to_project',
     'slates_list_library',
-    'slates_quote_draft_finish', 'slates_finish_draft',
+    'slates_quote_drafts', 'slates_finish_drafts',
     'slates_create_library_item',
     'slates_update_library_item',
     'slates_delete_library_item',
@@ -206,8 +205,7 @@ export const OPERATION_GROUPS: Record<OperationGroup, readonly string[]> = {
     'slates_relocate_project',
     'slates_undo_relocate_project',
     'slates_reveal_file',
-    'slates_reorder_folders',
-    'slates_reorder_pins',
+    'slates_reorder_dock',
     'slates_link_asset_source',
   ],
   // The cut and the export. A generation session never touches these.
@@ -220,7 +218,7 @@ export const OPERATION_GROUPS: Record<OperationGroup, readonly string[]> = {
   ],
   timeline: [
     'slates_list_timelines', 'slates_save_timeline', 'slates_export_cuts',
-    'slates_quote_cut_drafts', 'slates_finish_cut_drafts', 'slates_get_cut_draft_status',
+    'slates_quote_drafts', 'slates_finish_drafts', 'slates_get_cut_draft_status',
     'slates_get_export_batch', 'slates_cancel_export_batch', 'slates_get_variant_grid', 'slates_get_recipe',
     'slates_reframe_clip', 'slates_get_reframe_report',
     'slates_freeze_frame', 'slates_stabilize_clip', 'slates_slide_clip', 'slates_punch_in', 'slates_clean_up_dialogue',
@@ -228,7 +226,7 @@ export const OPERATION_GROUPS: Record<OperationGroup, readonly string[]> = {
     'slates_read_colour', 'slates_match_colour', 'slates_list_looks', 'slates_manage_look', 'slates_export_look',
     'slates_copy_clips', 'slates_paste_clip_settings', 'slates_copy_effects',
     'slates_list_saved_voices', 'slates_save_voice', 'slates_apply_voice', 'slates_edit_voice',
-    'slates_make_first_cut', 'slates_put_back_words', 'slates_cover_words', 'slates_remove_range', 'slates_fit_music',
+    'slates_make_first_cut', 'slates_put_back_words', 'slates_cover_words', 'slates_fit_music',
     'slates_timeline_changes', 'slates_timeline_put_back',
     'slates_get_timeline',
     'slates_get_timeline_loudness',
@@ -237,7 +235,7 @@ export const OPERATION_GROUPS: Record<OperationGroup, readonly string[]> = {
     'slates_add_stock_sfx',
     'slates_save_my_sfx',
     'slates_reorder_clips',
-    'slates_remove_clip',
+    'slates_remove_timeline_clips',
     'slates_edit_timeline_clips',
     'slates_update_clip',
     'slates_add_transition',
@@ -304,7 +302,6 @@ export const OPERATION_GROUPS: Record<OperationGroup, readonly string[]> = {
     'slates_link_clips',
     'slates_attach_clips',
     'slates_ripple_to_frame',
-    'slates_overwrite_range',
     'slates_place_object_wipe',
     'slates_track_motion',
     'slates_list_motion_tracks',
@@ -371,7 +368,6 @@ export const OPERATION_GROUPS: Record<OperationGroup, readonly string[]> = {
     'slates_blender_execute',
     'slates_blender_scene',
     'slates_blender_docs',
-    'slates_blender_search_docs',
     'slates_blender_render_blocking',
   ],
 }

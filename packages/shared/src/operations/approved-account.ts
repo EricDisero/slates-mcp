@@ -21,12 +21,11 @@ import type { Operation, OperationContext, OperationResult } from './index.js'
 
 /** The ops that price a later paid call and spend nothing themselves. */
 const QUOTE_OPS = new Set([
-  'slates_estimate_generation_cost', 'slates_get_board_quote', 'slates_quote_draft_finish', 'slates_quote_cut_drafts', 'slates_quote_v2v_passes',
+  'slates_estimate_generation_cost', 'slates_get_board_quote', 'slates_quote_drafts', 'slates_quote_v2v_passes',
 ])
 /** The paid ops that cannot quote themselves, and the op that quotes each. */
 const QUOTED_BY: Record<string, string> = {
-  slates_finish_draft: 'slates_quote_draft_finish',
-  slates_finish_cut_drafts: 'slates_quote_cut_drafts',
+  slates_finish_drafts: 'slates_quote_drafts',
   slates_run_v2v_passes: 'slates_quote_v2v_passes',
 }
 const UNSAID = 'Slates could not check which account pays for this, so it may not be the one this price was approved on. Nothing was sent or charged. Try again in a moment.'

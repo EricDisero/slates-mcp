@@ -1626,26 +1626,22 @@ export const setComposer: Operation<{
  * route that runs the window's own function (`slate/src/main/agent/routes-parity.ts`). Plan step 5b,
  * second-brain plans/2026-09-30-slates-manual-for-llms-1-6-1.md.
  */
-export const reorderFolders: Operation<{ projectId: string; folderIds: string[] }> = {
-  id: 'slates_reorder_folders',
-  description:
-    "Reorder the Folders section of the left dock, as dragging a row does. Pass folder ids in the new order; ones you leave out keep their order after them.",
-  input: z.object({ projectId: z.string().uuid(), folderIds: z.array(z.string().min(1)).min(1) }).strict(),
+export const reorderDock: Operation<{ projectId: string; folderIds?: string[]; assetIds?: string[] }> = {
+  id: 'slates_reorder_dock',
+  description: 'Reorder folders or pinned images in the left dock. Pass folderIds for folders or assetIds (UUIDs or badge codes) for pins, in the order you want. The items you leave out stay in order after them. Returns the full new order.',
+  input: z.object({
+    projectId: z.string().uuid(),
+    folderIds: z.array(z.string().min(1)).min(1).optional(),
+    assetIds: z.array(z.string().min(1)).min(1).optional(),
+  }).strict().refine(({ folderIds, assetIds }) => !!folderIds !== !!assetIds, 'Give either folderIds or assetIds.'),
   async run(input, ctx) {
-    await ctx.desktop().requireCapability('reorder', 'reordering folders and pins')
-    return ok(await ctx.desktop().post('/agent/folders/reorder', input))
-  },
-}
-
-export const reorderPins: Operation<{ projectId: string; assetIds: string[] }> = {
-  id: 'slates_reorder_pins',
-  description:
-    "Reorder the Pinned section of the left dock, as dragging a pin does. Pass the pinned images (UUIDs or badge codes) in the new order; ones you leave out keep their order after them.",
-  input: z.object({ projectId: z.string().uuid(), assetIds: z.array(z.string().min(1)).min(1) }).strict(),
-  async run(input, ctx) {
-    await ctx.desktop().requireCapability('reorder', 'reordering folders and pins')
-    const resolved = await resolveAssetRefs(ctx, input.projectId, input.assetIds)
-    return ok(await ctx.desktop().post('/agent/pins/reorder', { projectId: input.projectId, assetIds: input.assetIds.map((r) => resolved.id(r)) }))
+    const desktop = ctx.desktop()
+    await desktop.requireCapability('reorder', 'reordering folders and pins')
+    const { projectId, folderIds, assetIds } = input
+    if (folderIds) return ok(await desktop.post('/agent/folders/reorder', { projectId, folderIds }))
+    const pins = assetIds!
+    const resolved = await resolveAssetRefs(ctx, projectId, pins)
+    return ok(await desktop.post('/agent/pins/reorder', { projectId, assetIds: pins.map((ref) => resolved.id(ref)) }))
   },
 }
 
@@ -7729,7 +7725,7 @@ export const generateVideo: Operation<{
         draftCredits = candidate
         draftHint =
           `Draft hint: a 480p draft costs ${fmtCredits(candidate)} vs ${fmtCredits(totalCents)} at ${input.videoResolution} (no blocking/motion ref locks motion yet)` +
-          ' — test motion on a draft (seedanceDraft=true) and finish keepers with slates_finish_draft.'
+          ' — test motion on a draft (seedanceDraft=true) and finish keepers with slates_finish_drafts.'
       }
     }
 
@@ -10580,26 +10576,6 @@ export const reorderClips: Operation<{ trackId: string; clipIds: string[] }> = {
   },
 }
 
-export const removeClip: Operation<{ clipId: string; ripple?: boolean; projectId?: string }> = {
-  id: 'slates_remove_clip',
-  description:
-    "Remove a clip from the timeline (the source asset is untouched). By default it leaves a gap at the clip's old position, which MP4 export renders as black. ripple: true closes the gap instead: the track's later clips move left by the clip's length (needs projectId). An overlay track's text and image clips keep their times, and the gap is just no overlay.",
-  input: z.object({
-    clipId: z.string().uuid(),
-    ripple: z.boolean().optional().describe("Close the gap: the track's later clips move up. Needs projectId."),
-    projectId: z.string().uuid().optional(),
-  }),
-  async run(input, ctx) {
-    const desktop = ctx.desktop()
-    await desktop.requireCapability('timeline', 'timeline editing')
-    if (input.ripple) {
-      await desktop.requireCapability('timeline-editing', 'ripple delete')
-      if (!input.projectId) throw new Error('ripple needs projectId.')
-    }
-    return ok(await desktop.post('/agent/timeline/remove-clip', input))
-  },
-}
-
 // ── Transitions on cuts (timeline engine plan E2) ──────────────
 // A cut is two clips that meet on one lane. The kinds are the desktop's (GET /agent/timeline returns
 // them as transitionKinds), so none is typed here; an unknown kind is refused with the list.
@@ -11228,7 +11204,7 @@ export const addTextClip: Operation<{
 }> = {
   id: 'slates_add_text_clip',
   description:
-    "Put text on the timeline: captions, a headline, a keyword, a call to action, a title-card label, a logo with words. Each item is one text clip on an overlay track, drawn over the video in preview and export; a batch lands in one transaction, all or none. Captions that follow the voice: one clip per line, with each word's timing in words. Set a label exactly with font (a font Slates carries) and fontSize (a fraction of the frame's height); it then centres the middle of its capitals on x, y. pictureAssetId draws an image before the words; clips sharing a line name are set side by side and centred as one, so a logo strip such as 'Blender + slates' is three items in one line (needs text-fonts; update Slates on refusal). Read slates_get_timeline first for the frame rate and where clips sit (with lists: true for textFonts). Returns the clips and the timeline's length. Change one later with slates_update_overlay_clip, remove it with slates_remove_clip.",
+    "Put text on the timeline: captions, a headline, a keyword, a call to action, a title-card label, a logo with words. Each item is one text clip on an overlay track, drawn over the video in preview and export; a batch lands in one transaction, all or none. Captions that follow the voice: one clip per line, with each word's timing in words. Set a label exactly with font (a font Slates carries) and fontSize (a fraction of the frame's height); it then centres the middle of its capitals on x, y. pictureAssetId draws an image before the words; clips sharing a line name are set side by side and centred as one, so a logo strip such as 'Blender + slates' is three items in one line (needs text-fonts; update Slates on refusal). Read slates_get_timeline first for the frame rate and where clips sit (with lists: true for textFonts). Returns the clips and the timeline's length. Change one later with slates_update_overlay_clip, remove it with slates_remove_timeline_clips.",
   input: z.object({
     projectId: z.string().uuid(), timelineId: z.string().uuid().optional(),
     items: z
@@ -11268,7 +11244,7 @@ export const addImageOverlay: Operation<{
 }> = {
   id: 'slates_add_image_overlay',
   description:
-    "Put a picture over the video on the timeline: a logo, a product shot, an end card, a badge. Each item is one image clip on an overlay track, drawn in preview and export; a batch lands in one transaction, all or none. The picture is an image asset already in the project. Returns the clips and the timeline's length. For photos one after another as the video itself, use slates_add_clip_to_timeline. Change one later with slates_update_overlay_clip, remove it with slates_remove_clip.",
+    "Put a picture over the video on the timeline: a logo, a product shot, an end card, a badge. Each item is one image clip on an overlay track, drawn in preview and export; a batch lands in one transaction, all or none. The picture is an image asset already in the project. Returns the clips and the timeline's length. For photos one after another as the video itself, use slates_add_clip_to_timeline. Change one later with slates_update_overlay_clip, remove it with slates_remove_timeline_clips.",
   input: z.object({
     projectId: z.string().uuid(), timelineId: z.string().uuid().optional(),
     items: z
@@ -12507,55 +12483,63 @@ export const rippleToFrame: Operation<{
   },
 }
 
-export const removeRange: Operation<{
-  projectId?: string; timelineId?: string; startFrame?: number; startSec?: number; endFrame?: number; endSec?: number; trackIds?: string[]
-}> = {
-  id: 'slates_remove_range',
-  billable: false,
-  description:
-    'Take a stretch of time out of the timeline, from one moment to another, and close the gap, on every unlocked track at once, so picture, sound and captions stay together. One undo step. To take out words, use slates_cut_by_transcript; to leave the gap open or cover it, slates_overwrite_range. Free. Requires remove-range; update Slates on capability refusal.',
-  input: z.object({
-    projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
-    timelineId: z.string().min(1).optional().describe("Defaults to the project's default timeline."),
-    startFrame: z.number().int().min(0).optional().describe('Where it starts, as a timeline frame. Or startSec.'),
-    startSec: z.number().min(0).optional().describe('Where it starts, in seconds. Or startFrame.'),
-    endFrame: z.number().int().min(1).optional().describe('Where it ends: the first frame that stays. Or endSec.'),
-    endSec: z.number().positive().optional().describe('Where it ends, in seconds. Or endFrame.'),
-    trackIds: z.array(z.string().min(1)).min(1).optional().describe('Take it from these tracks only. Default: every unlocked one.'),
-  }).strict()
-    .refine((d) => (d.startFrame === undefined) !== (d.startSec === undefined), { message: 'Pass exactly one of startFrame or startSec' })
-    .refine((d) => (d.endFrame === undefined) !== (d.endSec === undefined), { message: 'Pass exactly one of endFrame or endSec' }),
-  async run(input, ctx) {
-    await ctx.desktop().requireCapability('remove-range', 'taking a stretch of time out of a timeline')
-    return ok(await ctx.desktop().post('/agent/timeline/remove-range', input))
-  },
-}
+const removeTimelineInput = z.object({
+  projectId: z.string().uuid().optional().describe('Defaults to the open project. Required with ripple.'),
+  timelineId: z.string().min(1).optional().describe('For time ranges. Defaults to the project timeline.'),
+  clipId: z.string().uuid().optional().describe('Remove this one clip and leave its gap.'),
+  ripple: z.boolean().optional().describe('With clipId: move later clips left by its length. Needs projectId.'),
+  startFrame: z.number().int().min(0).optional().describe('Where the time to remove starts, in frames. Or use startSec.'),
+  startSec: z.number().min(0).optional().describe('Where the time to remove starts, in seconds. Or use startFrame.'),
+  endFrame: z.number().int().min(1).optional().describe('First frame that stays. Or use endSec.'),
+  endSec: z.number().positive().optional().describe('Where the time to remove ends, in seconds. Or use endFrame.'),
+  trackIds: z.array(z.string().min(1)).min(1).optional().describe('For start and end: take it from these tracks. Default: every unlocked track.'),
+  ranges: z.array(z.object({
+    trackId: z.string().min(1),
+    startFrame: z.number().int().min(0),
+    endFrame: z.number().int().min(1),
+  }).strict()).min(1).optional().describe('Track spans to clear. Later clips stay at their times.'),
+  among: z.array(z.string().min(1)).optional().describe('With ranges: allow only these clip IDs to be cut.'),
+  linked: z.boolean().optional().describe('With ranges: also clear covered linked sound. Default true.'),
+}).strict().superRefine((input, issues) => {
+  const { clipId, ripple, timelineId, startFrame, startSec, endFrame, endSec, trackIds, ranges, among, linked } = input
+  const hasBounds = [startFrame, startSec, endFrame, endSec, trackIds].some(value => value !== undefined)
+  const hasSpanOptions = among !== undefined || linked !== undefined
+  const refuse = (message: string) => issues.addIssue({ code: 'custom', message })
+  if (clipId !== undefined) {
+    if (hasBounds || ranges || hasSpanOptions || timelineId !== undefined) refuse('Give clipId with optional ripple, or a time range, whichever you want to remove.')
+    return
+  }
+  if (ripple !== undefined) refuse('ripple goes with clipId.')
+  if (ranges) {
+    if (hasBounds) refuse('Give ranges to clear track spans, or a single start and end to close the gap.')
+    return
+  }
+  if (hasSpanOptions) refuse('among and linked go with ranges.')
+  if ((startFrame === undefined) === (startSec === undefined)) refuse('Pass exactly one of startFrame or startSec')
+  if ((endFrame === undefined) === (endSec === undefined)) refuse('Pass exactly one of endFrame or endSec')
+})
 
-export const overwriteRange: Operation<{
-  projectId?: string
-  timelineId?: string
-  ranges: Array<{ trackId: string; startFrame: number; endFrame: number }>
-  among?: string[]
-  linked?: boolean
-}> = {
-  id: 'slates_overwrite_range',
+export const removeTimelineClips: Operation<z.infer<typeof removeTimelineInput>> = {
+  id: 'slates_remove_timeline_clips',
   billable: false,
-  description:
-    'Clear/cut out one or more frame spans across tracks in a single overwrite transaction without shifting later clips (leaving room for B-roll or inserts). Free. Requires editor-superpowers; update Slates on capability refusal.',
-  input: z.object({
-    projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
-    timelineId: z.string().min(1).optional().describe("Defaults to the project's default timeline."),
-    ranges: z.array(z.object({
-      trackId: z.string().min(1),
-      startFrame: z.number().int().min(0),
-      endFrame: z.number().int().min(1),
-    }).strict()).min(1).describe('One or more { trackId, startFrame, endFrame } ranges to overwrite-clear.'),
-    among: z.array(z.string().min(1)).optional().describe('Optional allowlist of clip IDs that may be cut.'),
-    linked: z.boolean().optional().describe('Also clear covered linked sound (default true).'),
-  }).strict(),
+  description: 'Remove a clip or time from the timeline. Source files stay in the project. Give clipId to leave a gap (black on video, or no overlay). Set ripple: true with projectId to close it. Text and image overlays keep their times. Give a start and end to cut out that time and close the gap across unlocked tracks, keeping picture, sound and captions in sync in one undo step. Give ranges to clear separate spans on named tracks and leave room for inserts in one edit. Use slates_cut_by_transcript to take out words.',
+  input: removeTimelineInput,
   async run(input, ctx) {
-    await ctx.desktop().requireCapability('editor-superpowers', SUPERPOWERS)
-    return ok(await ctx.desktop().post('/agent/timeline/overwrite-range', input))
+    const desktop = ctx.desktop()
+    if (input.clipId !== undefined) {
+      await desktop.requireCapability('timeline', 'timeline editing')
+      if (input.ripple) {
+        await desktop.requireCapability('timeline-editing', 'ripple delete')
+        if (!input.projectId) throw new Error('ripple needs projectId.')
+      }
+      return ok(await desktop.post('/agent/timeline/remove-clip', input))
+    }
+    if (input.ranges) {
+      await desktop.requireCapability('editor-superpowers', SUPERPOWERS)
+      return ok(await desktop.post('/agent/timeline/overwrite-range', input))
+    }
+    await desktop.requireCapability('remove-range', 'taking a stretch of time out of a timeline')
+    return ok(await desktop.post('/agent/timeline/remove-range', input))
   },
 }
 
@@ -12718,7 +12702,7 @@ export const addAdjustmentLayer: Operation<{
   id: 'slates_add_adjustment_layer',
   billable: false,
   description:
-    'Add an adjustment layer: a clip with no picture of its own that grades or blurs every video, picture and title on the tracks under it from startFrame up to endFrame. One look or LUT over a scene or the whole cut, a blur behind a title. Without trackId it goes on the overlay track just above the video, made if there is none free, so titles above it stay as they are. opacity is how much of it shows. Returns the clip and its track; change it with slates_update_clip (look, blur, matte for a shape, fades), key it with slates_set_clip_keyframes, take it off with slates_remove_clip, and check a frame with slates_render_timeline_frames. Free. Requires adjustment-and-compound; update Slates on capability refusal.',
+    'Add an adjustment layer: a clip with no picture of its own that grades or blurs every video, picture and title on the tracks under it from startFrame up to endFrame. One look or LUT over a scene or the whole cut, a blur behind a title. Without trackId it goes on the overlay track just above the video, made if there is none free, so titles above it stay as they are. opacity is how much of it shows. Returns the clip and its track; change it with slates_update_clip (look, blur, matte for a shape, fades), key it with slates_set_clip_keyframes, take it off with slates_remove_timeline_clips, and check a frame with slates_render_timeline_frames. Free. Requires adjustment-and-compound; update Slates on capability refusal.',
   input: z.object({
     projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
     timelineId: z.string().min(1).optional().describe("Defaults to the project's default timeline."),
@@ -15373,26 +15357,8 @@ export const mergeShots: Operation<{ firstId: string; secondId: string; projectI
 // A scene owns ONE continuous text and a Shot with words is a RANGE of it;
 // the Shot's `line` mirrors the range. The agent edits the same document
 // through the same operations the Script page uses (rule 8). Offsets are
-// character positions into the scene's script as `slates_get_script` returns
+// character positions into the scene's script as `slates_get_script_document` returns
 // it; read before you write, because every edit moves what follows it.
-
-export const getScript: Operation<{ sceneId: string }> = {
-  id: 'slates_get_script',
-  description:
-    "A scene's script, the one text its Shots' lines are ranges of, with every ranged Shot's [start, end) offsets and code. For the whole board's document (headings, formatting, every scene) use slates_get_script_document. Read this before slates_edit_script or slates_make_shot_from_script: offsets are character positions into exactly this text. Text no Shot holds is unshot; a Shot listed by slates_list_shots but absent here has no words on the page yet. `rev` names this exact text and `revision` the whole script document: pass either to slates_edit_script so an edit measured on it is refused, not misplaced, if the words changed in between.",
-  input: z.object({
-    sceneId: z.string().uuid().describe('The scene (slates_get_storyboard_with_frames lists them, each with its script).'),
-  }),
-  async run(input, ctx) {
-    const desktop = ctx.desktop()
-    await desktop.requireCapability('script', 'the Script page')
-    const r = await desktop.get<{ sceneId: string; script: string; rev?: string; revision?: number; shots: Array<{ code: string | null; start: number; end: number }> }>(
-      '/agent/script',
-      { sceneId: input.sceneId }
-    )
-    return ok(r, `${r.script.length} characters, ${r.shots.length} ranged Shot(s).`)
-  },
-}
 
 const variationSchema = z.object({
   storyboardId: z.string().uuid(),
@@ -15515,30 +15481,59 @@ const documentBlocks = z.array(z.object({
   start: z.number().int().min(0), end: z.number().int().min(0), label: z.string().optional(), level: z.union([z.literal(2), z.literal(3)]).optional(),
   marks: z.array(z.object({ start: z.number().int().min(0), end: z.number().int().min(0), type: z.enum(['strong', 'em']) })),
 }))
-export const getScriptDocument: Operation<{ storyboardId: string }> = {
+export const getScriptDocument: Operation<{ storyboardId?: string; sceneId?: string }> = {
   id: 'slates_get_script_document',
-  description: 'Read the whole script document: scene strings, UTF-16 block/shot anchors, non-spoken headings/directions and a revision for safe writes. Formatting metadata contains no second copy of paragraph text. slates_get_script reads one scene\'s text with its Shot offsets.',
-  input: z.object({ storyboardId: z.string().uuid() }),
+  description: 'Read a script and its revision before editing. Give storyboardId for every scene, Shot and block anchor, and non-spoken heading or direction. Give sceneId for that scene’s text, its rev and the [start, end) offsets and codes of Shots with words. Offsets count UTF-16 characters into the text returned. A Shot with no range has no words on the page yet.',
+  input: z.object({ storyboardId: z.string().uuid().optional(), sceneId: z.string().uuid().optional() })
+    .refine(({ storyboardId, sceneId }) => !!storyboardId !== !!sceneId, 'Give storyboardId for the whole board, or sceneId for one scene.'),
   async run(input, ctx) {
-    await ctx.desktop().requireCapability('script-documents', 'script documents')
- const data = await ctx.desktop().get('/agent/script/document', input); return okWith(data, 'Script document read.') },
+    const desktop = ctx.desktop()
+    if (input.sceneId !== undefined) {
+      await desktop.requireCapability('script', 'the Script page')
+      const r = await desktop.get<{ script: string; shots: unknown[] }>('/agent/script', { sceneId: input.sceneId })
+      return ok(r, `${r.script.length} characters, ${r.shots.length} ranged Shot(s).`)
+    }
+    await desktop.requireCapability('script-documents', 'script documents')
+    return okWith(await desktop.get('/agent/script/document', input), 'Script document read.')
+  },
 }
+const scriptReplacement = z.object({
+  sceneId: z.string().uuid(),
+  at: z.number().int().min(0).describe('Character offset where the replacement starts.'),
+  removed: z.number().int().min(0).describe('Characters to remove there. Use 0 to insert.'),
+  text: z.string().describe("Replacement text. Use '' to delete. Blank lines separate paragraphs. Text before a Shot moves its range, text after leaves it, edits inside grow or shrink it. Text at the end extends it unless it starts a new line. Deleting all its words clears its range."),
+})
 const writeScriptDocumentInput = z.object({
-  storyboardId: z.string().uuid(), expectedRevision: z.number().int().min(0),
-  edits: z.array(z.object({ sceneId: z.string().uuid(), at: z.number().int().min(0), removed: z.number().int().min(0), text: z.string() })),
+  storyboardId: z.string().uuid().optional().describe('For a board edit: requires expectedRevision and edits.'),
+  expectedRevision: z.number().int().min(0).optional().describe('Document revision from slates_get_script_document. Required for a board edit.'),
+  edits: z.array(scriptReplacement).optional().describe('Ordered replacements for a board edit. Use [] for a board action with no text edits.'),
   structures: z.array(z.object({ sceneId: z.string().uuid(), blocks: documentBlocks })).optional(),
   move: z.object({ sceneId: z.string().uuid(), blockId: z.string(), delta: z.union([z.literal(-1), z.literal(1)]) }).optional(),
   makeShots: z.array(z.object({ sceneId: z.string().uuid(), start: z.number().int().min(0), end: z.number().int().min(0), waitingShotId: z.string().uuid().optional() })).optional(),
   restoreRevision: z.number().int().min(0).optional(), ensureScene: z.boolean().optional(),
   sceneAction: z.discriminatedUnion('kind', [z.object({ kind: z.literal('split'), sceneId: z.string().uuid(), at: z.number().int().min(0) }), z.object({ kind: z.literal('merge'), sceneId: z.string().uuid() })]).optional(),
-})
+  ...scriptReplacement.partial().shape,
+  sceneId: scriptReplacement.shape.sceneId.optional().describe('For one replacement. The result includes the new rev and revision.'),
+  rev: z.string().optional().describe('For a single scene: the text rev from slates_get_script_document or the last edit.'),
+}).refine(({ sceneId, at, removed, text, rev, storyboardId, expectedRevision, edits, ...board }) => sceneId !== undefined
+  ? at !== undefined && removed !== undefined && text !== undefined && storyboardId === undefined && edits === undefined && Object.values(board).every((value) => value === undefined)
+  : storyboardId !== undefined && expectedRevision !== undefined && edits !== undefined && at === undefined && removed === undefined && text === undefined && rev === undefined,
+'Give sceneId, at, removed and text for one replacement, or storyboardId, expectedRevision and edits for a board edit.')
 export const writeScriptDocument: Operation<z.infer<typeof writeScriptDocumentInput>> = {
   id: 'slates_update_script_document',
-  description: 'Change the script now, several edits in one write, checked against its revision: ordered text edits across scenes, formatting (structures), moving a block, making Shots from ranges (makeShots), splitting or merging scenes (sceneAction). For one text replacement in one scene use slates_edit_script. Read the document first. Stale writes are refused without replacing either author’s work. No generation side effect. Refused as a whole when a rule is broken:\n- edits, structures and makeShots go together, applied in that order. move, sceneAction and restoreRevision each go alone, with edits empty. ensureScene creates an empty scene only if needed and ignores the rest of the call.\n- Offsets are UTF-16 and stay inside the scene’s text. Each edit counts from the text the edit before it left.\n- structures replaces a scene’s whole block list, one entry a scene, and fits its text after the edits. It needs at least one block, and block ids are unique across the document.\n- Paragraphs, in order, cover the scene’s whole text: the first starts at 0, each next one starts right after the one line break that follows the paragraph before it, and the last ends where the text ends. A paragraph has no label.\n- Headings and directions hold no script text: their words go in label, and start and end both equal the end of the paragraph before them, 0 at the top. A heading has level 2 or 3.\n- marks are strong or em, with offsets counted inside their own paragraph or label.\n- A move swaps a block with the one beside it and carries its Shots. It is refused at either end, when a Shot runs across those paragraphs, or when it would separate a saved section.\n- restoreRevision puts back an earlier revision’s text and structure, and is refused when a scene added since holds media or Shots.',
+  description: 'Edit the script and move its Shot ranges with the words. For one replacement, give sceneId, at, removed and text. Pass rev or expectedRevision from the script read to catch a stale edit. For a board, give storyboardId, expectedRevision and edits. Stale writes are refused. The whole board edit follows these rules:\n- edits, structures and makeShots go together, applied in that order. move, sceneAction and restoreRevision each go alone, with edits empty. ensureScene creates an empty scene only if needed and ignores the rest of the call.\n- Offsets are UTF-16 and stay inside the scene’s text. Each edit counts from the text the edit before it left.\n- structures replaces a scene’s whole block list, one entry a scene, and fits its text after the edits. It needs at least one block, and block ids are unique across the document.\n- Paragraphs, in order, cover the scene’s whole text: the first starts at 0, each next one starts right after the one line break that follows the paragraph before it, and the last ends where the text ends. A paragraph has no label.\n- Headings and directions hold no script text: their words go in label, and start and end both equal the end of the paragraph before them, 0 at the top. A heading has level 2 or 3.\n- marks are strong or em, with offsets counted inside their own paragraph or label.\n- A move swaps a block with the one beside it and carries its Shots. It is refused at either end, when a Shot runs across those paragraphs, or when it would separate a saved section.\n- restoreRevision puts back an earlier revision’s text and structure, and is refused when a scene added since holds media or Shots.',
   input: writeScriptDocumentInput,
   async run(input, ctx) {
-    await ctx.desktop().requireCapability('script-documents', 'script documents')
- const data = await ctx.desktop().post('/agent/script/document', input); return ok(data, 'Script document updated.') },
+    const desktop = ctx.desktop()
+    if (input.sceneId !== undefined) {
+      await desktop.requireCapability('script', 'the Script page')
+      const { sceneId, at, removed, text, rev, expectedRevision } = input
+      const r = await desktop.post<{ script: string }>('/agent/script/edit', { sceneId, at, removed, text, rev, expectedRevision })
+      return ok(r, `Script is now ${r.script.length} characters; every Shot's line follows.`)
+    }
+    await desktop.requireCapability('script-documents', 'script documents')
+    return ok(await desktop.post('/agent/script/document', input), 'Script document updated.')
+  },
 }
 
 // The document capability predates the Markdown and breakdown routes.
@@ -15560,7 +15555,7 @@ export const readScriptMarkdown: Operation<{ storyboardId: string; readerId?: st
 
 export const proposeScriptMarkdown: Operation<{ storyboardId: string; boardRevision: number; markdown: string }> = {
   id: 'slates_propose_script_markdown',
-  description: 'Suggest a rewrite of the whole script as a set of changes the person accepts or dismisses. It takes the board’s anchored Markdown, text and formatting. Returns the group ID and redlines, or a null group ID if nothing changed. Read with slates_read_script_markdown first and preserve scene anchors in order. For exact passage suggestions use slates_update_script_suggestions. For a direct text edit use slates_edit_script.',
+  description: 'Suggest a rewrite of the whole script as a set of changes the person accepts or dismisses. It takes the board’s anchored Markdown, text and formatting. Returns the group ID and redlines, or a null group ID if nothing changed. Read with slates_read_script_markdown first and preserve scene anchors in order. For exact passage suggestions use slates_update_script_suggestions. For a direct text edit use slates_update_script_document.',
   input: z.object({
     storyboardId: z.string().uuid(),
     boardRevision: z.number().int().nonnegative().describe('The revision returned by slates_read_script_markdown. Stale revisions are refused.'),
@@ -15596,26 +15591,6 @@ export const proposeShotBreakdown: Operation<z.infer<typeof shotBreakdownInput>>
   },
 }
 
-export const editScript: Operation<{ sceneId: string; at: number; removed: number; text: string; rev?: string; expectedRevision?: number }> = {
-  id: 'slates_edit_script',
-  description:
-    "Change the script now, one replacement in one scene (for several edits, formatting or scene changes in one write, use slates_update_script_document): `removed` characters at `at` become `text` (insert: removed 0; delete: text ''). Every Shot's range follows the way comment anchors follow a document: text before a Shot moves it, text after leaves it, an edit inside grows or shrinks it, typing at its end extends it unless the text starts a new line, and deleting all of a Shot's words leaves it with no words and no place on the page. Every affected Shot's `line` changes at once: this is editing the Shots. Read slates_get_script first; offsets are into that text. Pass its `rev` (or the document `revision` as `expectedRevision`): when the Script page or anything else changed the words since, the edit is refused ('the script changed since you read it', or SCRIPT_CONFLICT for a stale revision), and you re-read and measure again. The result carries the new `rev` and `revision` for a following edit.",
-  input: z.object({
-    sceneId: z.string().uuid(),
-    expectedRevision: z.number().int().nonnegative().optional().describe('The document `revision` slates_get_script or slates_get_script_document returned. The edit is refused if the document changed since.'),
-    at: z.number().int().min(0).describe('Character offset the replacement starts at.'),
-    removed: z.number().int().min(0).describe('How many characters to remove there (0 to insert).'),
-    text: z.string().describe("What goes in their place ('' to delete). A blank line (\\n\\n) separates paragraphs."),
-    rev: z.string().optional().describe('The `rev` slates_get_script (or the previous edit) returned. The edit is refused if the text changed since.'),
-  }),
-  async run(input, ctx) {
-    const desktop = ctx.desktop()
-    await desktop.requireCapability('script', 'the Script page')
-    const r = await desktop.post<{ sceneId: string; script: string; rev?: string; revision?: number }>('/agent/script/edit', input)
-    return ok(r, `Script is now ${r.script.length} characters; every Shot's line follows.`)
-  },
-}
-
 export const makeShotFromScript: Operation<{
   sceneId: string
   start: number
@@ -15625,7 +15600,7 @@ export const makeShotFromScript: Operation<{
 }> = {
   id: 'slates_make_shot_from_script',
   description:
-    "Turn a selected passage of a scene's script into Shots, as the Script page's popover does; start and end are offsets into slates_get_script's text. The action follows what the selection touches: Make shot when the selection touches no Shot; Split when it lies inside one Shot (the Shot keeps its first piece and its takes, every other piece becomes a new Shot after it); Extend when it crosses one Shot's edge; Merge when it spans several (the first takes the span — unshot text between them included, nothing deleted — the others give up their words: one holding a take (finished or generating), a prompt, a reference or a picture stays and waits for text; only a completely blank one is removed). Pass `waitingShotId` to give a Shot that has no words yet (made on the Board, split off a take) the selected text instead. `perParagraph: true` over several unshot paragraphs makes one Shot per paragraph. A new Shot is filed after every ranged Shot whose words start before it.",
+    "Turn a selected passage of a scene's script into Shots, as the Script page's popover does; get start and end offsets from slates_get_script_document with sceneId. The action follows what the selection touches: Make shot when the selection touches no Shot; Split when it lies inside one Shot (the Shot keeps its first piece and its takes, every other piece becomes a new Shot after it); Extend when it crosses one Shot's edge; Merge when it spans several (the first takes the whole span, including unshot text between them). The others give up their words. A Shot holding a take (finished or generating), a prompt, a reference or a picture stays and waits for text. A completely blank Shot is removed. Pass `waitingShotId` to give a Shot that has no words yet (made on the Board, split off a take) the selected text instead. `perParagraph: true` over several unshot paragraphs makes one Shot per paragraph. A new Shot is filed after every ranged Shot whose words start before it.",
   input: z.object({
     sceneId: z.string().uuid(),
     start: z.number().int().min(0),
@@ -16049,50 +16024,86 @@ export const getBoardProgress: Operation<{ projectId: string }> = {
   },
 }
 
-const draftFinishInput = z.object({
-  projectId: z.string().uuid(),
-  assetId: z.string().describe('Draft video asset ID or badge code.'),
-  resolution: z.enum(['1080p', '4k']),
+const draftFinishResolution = z.enum(['1080p', '4k'])
+const cutDraftInput = z.object({ projectId: z.string().uuid(), timelineId: z.string().uuid() })
+const draftQuoteId = z.string().min(1).describe('Quote ID from slates_quote_drafts for this timeline.')
+const cutFinishStatusInput = cutDraftInput.extend({ quoteId: draftQuoteId })
+const draftTarget = cutDraftInput.partial({ timelineId: true }).extend({
+  assetId: z.string().optional().describe('For one take: its draft video asset ID or badge code.'),
+  resolution: draftFinishResolution.optional().describe('Required with assetId.'),
 })
 const draftApproval = {
   confirm: z.literal(true).describe('The user approved this finish at the quoted price.'),
   maxCredits: z.number().int().nonnegative().describe('Maximum credits the user approved for the finish.'),
 }
-const paidDraftFinishInput = draftFinishInput.extend(draftApproval)
+const quoteDraftsInput = draftTarget.extend({
+  resolutions: z.record(draftFinishResolution).optional().describe('For a timeline: target resolution by draft asset UUID. Defaults to 1080p.'),
+}).refine((input) =>
+  input.timelineId !== undefined ? input.assetId === undefined && input.resolution === undefined
+    : input.assetId !== undefined && input.resolution !== undefined && input.resolutions === undefined,
+  'Give assetId and resolution for one draft, or timelineId with optional resolutions for a cut.')
+const finishDraftsInput = draftTarget.extend({ quoteId: draftQuoteId.optional(), ...draftApproval })
+  .refine((input) =>
+    input.timelineId !== undefined ? input.assetId === undefined && input.resolution === undefined && input.quoteId !== undefined
+      : input.assetId !== undefined && input.resolution !== undefined && input.quoteId === undefined,
+    'Give assetId and resolution for one draft, or timelineId and its quoteId for a cut.')
 
-export const quoteDraftFinish: Operation<z.infer<typeof draftFinishInput>> = {
-  id: 'slates_quote_draft_finish',
-  description: 'Quote a draft take at its full source duration and check its expiry or existing final.',
-  input: draftFinishInput,
+export const quoteDrafts: Operation<z.infer<typeof quoteDraftsInput>> = {
+  id: 'slates_quote_drafts',
+  description: 'Price one draft take or all drafts in a timeline before finishing. Returns full-source prices, expiry and any existing final. A timeline quote includes the quoteId to approve.',
+  input: quoteDraftsInput,
   async run(input, ctx) {
     const desktop = ctx.desktop()
+    if (input.timelineId !== undefined) {
+      await desktop.requireCapability('seedance-drafts', 'finishing drafts in a cut')
+      return ok(await desktop.post('/agent/timeline/cut', { ...input, action: 'quoteDrafts' }))
+    }
     await desktop.requireCapability('seedance-drafts', 'finishing draft takes')
-    const refs = await resolveAssetRefs(ctx, input.projectId, [input.assetId])
-    return ok(await desktop.get('/agent/assets/quote-draft-finish', { ...input, assetId: refs.id(input.assetId) }))
+    const { projectId, assetId, resolution } = input
+    const refs = await resolveAssetRefs(ctx, projectId, [assetId!])
+    return ok(await desktop.get('/agent/assets/quote-draft-finish', { projectId, assetId: refs.id(assetId!), resolution }))
   },
 }
 
-export const finishDraft: Operation<z.infer<typeof paidDraftFinishInput>> = {
-  id: 'slates_finish_draft',
-  description: 'Finish an approved draft at 1080p (or 4K on Seedance 2.5; Kling 4.5 Preview finishes at 1080p only). Quote the full price first. Check a background generation with slates_get_generation_status.',
-  input: paidDraftFinishInput,
+export const finishDrafts: Operation<z.infer<typeof finishDraftsInput>> = {
+  id: 'slates_finish_drafts',
+  description: 'Finish drafts after the user approves the price from slates_quote_drafts. For one take, give its assetId and resolution (1080p or 4K on Seedance 2.5, 1080p on Kling 4.5 Preview). For a timeline, give its timelineId and quoteId. Ready finals replace their drafts throughout the cut. Check progress with slates_get_generation_status for one take or slates_get_cut_draft_status for a cut.',
+  input: finishDraftsInput,
   billable: true,
   async run(input, ctx) {
+    if (input.timelineId !== undefined) {
+      if (!ctx.guidesRead?.has('slates-prompting-kling-v4-5')) requireGuideRead(ctx, 'seedance-2.5')
+      const desktop = ctx.desktop()
+      await desktop.requireCapability('seedance-drafts', 'finishing drafts in a cut')
+      const query = { projectId: input.projectId, timelineId: input.timelineId, quoteId: input.quoteId }
+      approvedSpend(ctx)
+      let receipt = await desktop.post<{ status: string; cost_credits: number }>('/agent/timeline/cut', {
+        ...input, action: 'finishDrafts', background: true,
+      })
+      while (ctx.waitForCutFinish && receipt.status === 'running') {
+        if (ctx.signal?.aborted) throw new OperationCancelledError('check the cut finish status for any source already submitted')
+        await new Promise(resolve => setTimeout(resolve, 2000))
+        receipt = await desktop.get('/agent/timeline/draft-finish', query)
+      }
+      return ok(receipt)
+    }
     const desktop = ctx.desktop()
     await desktop.requireCapability('seedance-drafts', 'finishing draft takes')
-    const refs = await resolveAssetRefs(ctx, input.projectId, [input.assetId])
-    const draftModel = refs.get(input.assetId)?.model ?? undefined
+    const { projectId, resolution, confirm, maxCredits } = input
+    const assetId = input.assetId!
+    const refs = await resolveAssetRefs(ctx, projectId, [assetId])
+    const draftModel = refs.get(assetId)?.model ?? undefined
     const guideModel = draftModel === 'kling-v4.5' ? 'kling-v4.5' : 'seedance-2.5'
     requireGuideRead(ctx, guideModel)
     if (draftModel === 'kling-v4.5') {
       await desktop.requireCapability('kling-4-5', 'finishing Kling 4.5 Preview draft takes')
     }
-    if (draftModel && draftFinishResolutionsFor(draftModel).length > 0 && !draftFinishResolutionsFor(draftModel).includes(input.resolution)) {
+    if (draftModel && draftFinishResolutionsFor(draftModel).length > 0 && !draftFinishResolutionsFor(draftModel).includes(resolution!)) {
       throw new Error(`${draftModel} drafts finish at ${draftFinishResolutionsFor(draftModel).join(' or ')} only.`)
     }
     approvedSpend(ctx)
     const receipt = await desktop.post<{ status: string; assetId?: string; generationId?: string; cost_credits: number }>(
-      '/agent/assets/finish-draft', { ...input, assetId: refs.id(input.assetId), background: true },
+      '/agent/assets/finish-draft', { projectId, assetId: refs.id(assetId), resolution, confirm, maxCredits, background: true },
     )
     if (!ctx.waitForCutFinish || receipt.status === 'completed') return ok(receipt)
     if (!receipt.generationId) throw new Error('The finish did not return a generation ID.')
@@ -16110,49 +16121,6 @@ export const finishDraft: Operation<z.infer<typeof paidDraftFinishInput>> = {
       }
       await new Promise(resolve => setTimeout(resolve, 2000))
     }
-  },
-}
-
-const cutDraftInput = z.object({ projectId: z.string().uuid(), timelineId: z.string().uuid() })
-const quoteCutInput = cutDraftInput.extend({
-  resolutions: z.record(z.enum(['1080p', '4k'])).optional().describe('Target resolution by draft asset UUID. Defaults to 1080p.'),
-})
-const cutFinishStatusInput = cutDraftInput.extend({
-  quoteId: z.string().min(1).describe('Identifier returned by slates_quote_cut_drafts.'),
-})
-const finishCutInput = cutFinishStatusInput.extend(draftApproval)
-
-export const quoteCutDrafts: Operation<z.infer<typeof quoteCutInput>> = {
-  id: 'slates_quote_cut_drafts',
-  description: 'Price the distinct draft sources used in a cut. Returns full-source prices, expiry and a quote ID for approval.',
-  input: quoteCutInput,
-  async run(input, ctx) {
-    const desktop = ctx.desktop()
-    await desktop.requireCapability('seedance-drafts', 'finishing drafts in a cut')
-    return ok(await desktop.post('/agent/timeline/cut', { ...input, action: 'quoteDrafts' }))
-  },
-}
-
-export const finishCutDrafts: Operation<z.infer<typeof finishCutInput>> = {
-  id: 'slates_finish_cut_drafts',
-  description: 'Start finishing the approved cut in the background. Each ready final replaces its draft throughout the cut. Check progress with slates_get_cut_draft_status.',
-  input: finishCutInput,
-  billable: true,
-  async run(input, ctx) {
-    if (!ctx.guidesRead?.has('slates-prompting-kling-v4-5')) requireGuideRead(ctx, 'seedance-2.5')
-    const desktop = ctx.desktop()
-    await desktop.requireCapability('seedance-drafts', 'finishing drafts in a cut')
-    const query = { projectId: input.projectId, timelineId: input.timelineId, quoteId: input.quoteId }
-    approvedSpend(ctx)
-    let receipt = await desktop.post<{ status: string; cost_credits: number }>('/agent/timeline/cut', {
-      ...input, action: 'finishDrafts', background: true,
-    })
-    while (ctx.waitForCutFinish && receipt.status === 'running') {
-      if (ctx.signal?.aborted) throw new OperationCancelledError('check the cut finish status for any source already submitted')
-      await new Promise(resolve => setTimeout(resolve, 2000))
-      receipt = await desktop.get('/agent/timeline/draft-finish', query)
-    }
-    return ok(receipt)
   },
 }
 
@@ -16794,39 +16762,26 @@ export const blenderScene: Operation<Record<string, never>> = {
   },
 }
 
-export const blenderDocs: Operation<{ identifier: string }> = {
+export const blenderDocs: Operation<{ identifier?: string; query?: string; scope?: 'api' | 'manual'; maxResults?: number }> = {
   id: 'slates_blender_docs',
-  description:
-    'Look up a dotted Blender Python API identifier in the bundled Blender API reference — e.g. "bpy.ops.object", "bpy.types.Camera", "bpy.types.FollowPathConstraint". Pass "*" for top-level modules or "bpy.ops.*" to list a namespace. Use this instead of recalling a signature from memory: invented operator names and wrong enum values are the most common way previs code fails, and they fail silently often enough to be worth the lookup.',
+  description: 'Look up Blender documentation before using an unfamiliar operator or setting. Give identifier for a Python API name such as bpy.types.Camera, "*" for top-level modules, or "bpy.ops.*" for a namespace. When you only know the words, give query to search the API reference, or set scope to manual for a concept such as how to set up Follow Path.',
   input: z.object({
-    identifier: z.string().min(1).describe('Dotted identifier, or a namespace wildcard like "bpy.ops.*".'),
-  }),
+    identifier: z.string().min(1).optional().describe('Dotted identifier, or a namespace wildcard like "bpy.ops.*".'),
+    query: z.string().min(2).optional().describe('Words to search for when you do not know the identifier.'),
+    scope: z.enum(['api', 'manual']).optional().describe('With query: default api.'),
+    maxResults: z.number().int().min(1).max(20).optional().describe('With query: default 8.'),
+  }).refine(({ identifier, query, scope, maxResults }) => identifier !== undefined
+    ? query === undefined && scope === undefined && maxResults === undefined : query !== undefined,
+  'Give identifier for an API name, or query with optional scope and maxResults.'),
   async run(input) {
-    const code = `result = _mod("docs").lookup(${JSON.stringify(input.identifier)})`
-    return ok(await new BlenderBridgeClient().call(code))
-  },
-}
-
-export const blenderSearchDocs: Operation<{
-  query: string
-  scope?: 'api' | 'manual'
-  maxResults?: number
-}> = {
-  id: 'slates_blender_search_docs',
-  description:
-    'Full-text search of the bundled Blender documentation for when you do not know the identifier yet. scope "api" searches the Python reference; "manual" searches the user manual for concepts and workflow ("how does Follow Path work", "bezier interpolation handles"). Use slates_blender_docs when you know the name and this when you do not.',
-  input: z.object({
-    query: z.string().min(2),
-    scope: z.enum(['api', 'manual']).optional().describe('Default "api".'),
-    maxResults: z.number().int().min(1).max(20).optional().describe('Default 8.'),
-  }),
-  async run(input) {
+    const client = new BlenderBridgeClient()
+    if (input.identifier !== undefined) return ok(await client.call(`result = _mod("docs").lookup(${JSON.stringify(input.identifier)})`))
     const args = [
       JSON.stringify(input.query),
       JSON.stringify(input.scope ?? 'api'),
       String(input.maxResults ?? 8),
     ].join(', ')
-    return ok(await new BlenderBridgeClient().call(`result = _mod("docs").search(${args})`))
+    return ok(await client.call(`result = _mod("docs").search(${args})`))
   },
 }
 
@@ -16927,8 +16882,7 @@ export const ALL_OPERATIONS: ReadonlyArray<Operation<unknown>> = [
   highlightControl as unknown as Operation<unknown>,
   getComposer as unknown as Operation<unknown>,
   setComposer as unknown as Operation<unknown>,
-  reorderFolders as unknown as Operation<unknown>,
-  reorderPins as unknown as Operation<unknown>,
+  reorderDock as unknown as Operation<unknown>,
   getUsage as unknown as Operation<unknown>,
   getAppSettings as unknown as Operation<unknown>,
   setAppSettings as unknown as Operation<unknown>,
@@ -17061,7 +17015,7 @@ export const ALL_OPERATIONS: ReadonlyArray<Operation<unknown>> = [
   addStockSfx as unknown as Operation<unknown>,
   saveMySfx as unknown as Operation<unknown>,
   reorderClips as unknown as Operation<unknown>,
-  removeClip as unknown as Operation<unknown>,
+  removeTimelineClips as unknown as Operation<unknown>,
   editTimelineClips as unknown as Operation<unknown>,
   updateClip as unknown as Operation<unknown>,
   addTransition as unknown as Operation<unknown>,
@@ -17105,8 +17059,6 @@ export const ALL_OPERATIONS: ReadonlyArray<Operation<unknown>> = [
   linkClips as unknown as Operation<unknown>,
   attachClips as unknown as Operation<unknown>,
   rippleToFrame as unknown as Operation<unknown>,
-  removeRange as unknown as Operation<unknown>,
-  overwriteRange as unknown as Operation<unknown>,
   placeObjectWipe as unknown as Operation<unknown>,
   trackMotion as unknown as Operation<unknown>,
   listMotionTracks as unknown as Operation<unknown>,
@@ -17179,7 +17131,6 @@ export const ALL_OPERATIONS: ReadonlyArray<Operation<unknown>> = [
   splitTake as unknown as Operation<unknown>,
   refileTake as unknown as Operation<unknown>,
   // The script IS the shots (P2.4a): one text per scene, Shots as ranges of it.
-  getScript as unknown as Operation<unknown>,
   getScriptUses as unknown as Operation<unknown>,
   getShotInputs as unknown as Operation<unknown>,
   reuseShotTake as unknown as Operation<unknown>,
@@ -17194,7 +17145,6 @@ export const ALL_OPERATIONS: ReadonlyArray<Operation<unknown>> = [
   proposeScriptMarkdown as unknown as Operation<unknown>,
   proposeShotBreakdown as unknown as Operation<unknown>,
   writeScriptDocument as unknown as Operation<unknown>,
-  editScript as unknown as Operation<unknown>,
   makeShotFromScript as unknown as Operation<unknown>,
   breakScriptIntoShots as unknown as Operation<unknown>,
   splitScene as unknown as Operation<unknown>,
@@ -17207,10 +17157,8 @@ export const ALL_OPERATIONS: ReadonlyArray<Operation<unknown>> = [
   quoteBoard as unknown as Operation<unknown>,
   checkShotTake as unknown as Operation<unknown>,
   getBoardProgress as unknown as Operation<unknown>,
-  quoteDraftFinish as unknown as Operation<unknown>,
-  finishDraft as unknown as Operation<unknown>,
-  quoteCutDrafts as unknown as Operation<unknown>,
-  finishCutDrafts as unknown as Operation<unknown>,
+  quoteDrafts as unknown as Operation<unknown>,
+  finishDrafts as unknown as Operation<unknown>,
   getCutDraftStatus as unknown as Operation<unknown>,
   editCut as unknown as Operation<unknown>,
   getPromptingGuide as unknown as Operation<unknown>,
@@ -17230,7 +17178,6 @@ export const ALL_OPERATIONS: ReadonlyArray<Operation<unknown>> = [
   blenderExecute as unknown as Operation<unknown>,
   blenderScene as unknown as Operation<unknown>,
   blenderDocs as unknown as Operation<unknown>,
-  blenderSearchDocs as unknown as Operation<unknown>,
   blenderRenderBlocking as unknown as Operation<unknown>,
 ]
 

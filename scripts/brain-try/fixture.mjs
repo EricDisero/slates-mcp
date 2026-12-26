@@ -432,9 +432,23 @@ export async function startFixture({ desktopDir, priceList: given, cloudToken, c
     'GET /agent/templates': () => ({ templates: [] }),
     'GET /agent/manual/pictures': () => ({ pictures: [] }),
     'GET /agent/ui/targets': () => ({ targets: [] }),
+    'GET /agent/account/read': async (q) => {
+      const path = q.get('path')
+      if (path === null) return { signedIn: true, account: bundle.account }
+      const url = new URL(path, 'http://slates')
+      if (url.host !== 'slates') throw refuse(`An agent cannot read ${path} from the account`)
+      if (/^\/members\/(manifest\.json|skills\/slates-[a-z0-9-]+\.md)$/.test(url.pathname)) {
+        return { signedIn: true, status: 402, body: { error: 'No active skills entitlement' } }
+      }
+      if (!/^\/(api\/agent\/(me|credits\/balance|models)|brain(\/bundle)?)$/.test(url.pathname)) {
+        throw refuse(`An agent cannot read ${path || 'nothing'} from the account`)
+      }
+      const body = await routes[`GET ${url.pathname}`](url.searchParams)
+      return { signedIn: true, status: 200, body }
+    },
     ...moreRoutes({ projects: PROJECTS, assets: ASSETS, openProject: VIEW.projectId, defaultTimelines: DEFAULT_TIMELINES, fetchedAt: T0, refuse, deliveryFormat }),
     // Cloud
-    'GET /api/agent/me': () => ({ success: true, email: 'user@example.com', name: 'Test User', license: 'pro', credit_balance: 1240 }),
+    'GET /api/agent/me': () => ({ success: true, user: { id: bundle.account, email: 'user@example.com', name: 'Test User', tier: 'pro', credit_balance: 1240 } }),
     'GET /api/agent/credits/balance': () => ({ success: true, credit_balance: 1240 }),
     'GET /api/agent/models': (q) => {
       const key = q.get('costKey')

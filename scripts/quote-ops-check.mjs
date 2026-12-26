@@ -42,7 +42,7 @@ import { SlatesCloudHttpError } from '../packages/shared/dist/clients/cloud.js'
 import { SlatesDesktopClient, MAX_GET_URL_LENGTH } from '../packages/shared/dist/clients/desktop.js'
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js'
 import { confirmGate, personAt, runWithConsent } from '../packages/mcp/dist/confirm-gate.js'
-import { prepareOperation, SlatesAccount, toolDefinition } from '../packages/shared/dist/index.js'
+import { operationNamed, prepareOperation, SlatesAccount, toolDefinition } from '../packages/shared/dist/index.js'
 import * as operations from '../packages/shared/dist/operations/index.js'
 import {
   getMe, getCreditBalance, getGenerationStatus, listAvailableModels,
@@ -127,7 +127,18 @@ async function desktop(routes, { without = [], withCaps = [] } = {}) {
       try { send(200, await route(payload)) } catch (error) { send(400, { error: error.message }) }
     })
   })
-  await new Promise((done) => server.listen(0, '127.0.0.1', done))
+  // Windows can assign an ephemeral port Fetch forbids. Ask Fetch before handing that port to the client.
+  for (;;) {
+    await new Promise((done) => server.listen(0, '127.0.0.1', done))
+    try {
+      const probe = await fetch(`http://127.0.0.1:${server.address().port}/agent/healthz`)
+      await probe.body.cancel()
+      break
+    } catch (error) {
+      await new Promise((done) => server.close(done))
+      if (error.cause?.message !== 'bad port') throw error
+    }
+  }
   servers.push(server)
   const client = new SlatesDesktopClient({ token: 'check', port: server.address().port })
   return { routes, requests, client, asksAccount: !without.includes('account-read'), sent: (key) => requests.filter((r) => r.key === key).map((r) => r.payload) }
@@ -346,7 +357,9 @@ try {
     const pictured = { generateCharacterIdentity: { characterId: id(7), projectId, baseAssetId: id(1) } }
     const { 'generateVideo, reads as an edit': edit, ...plain } = { ...calls, generateEnvironmentPlate: { environmentId: id(8), projectId } }
     const batch = { generateFromShots: { projectId, shotIds: [id(1)] } }
-    const finishes = { finishDraft: { projectId, assetId: 'VID-V1', resolution: '1080p' }, finishCutDrafts: { projectId, timelineId: id(9), quoteId: 'quote' } }
+    const take = { projectId, assetId: 'VID-V1', resolution: '1080p' }
+    const cut = { projectId, timelineId: id(9), quoteId: 'quote' }
+    const finishes = { 'finishDrafts, take': take, 'finishDrafts, cut': cut, slates_finish_draft: take, slates_finish_cut_drafts: cut }
     const TABLE = [
       // kind, tools, price now, confirm, what is sent, then per host
       ['paid, 13 credits', plain, 13, 'none', none, RUNS],
@@ -379,11 +392,13 @@ try {
     const seen = new Set()
     /** One call of a tool as the server makes it. What was asked, whether it ran, and the answer. */
     const press = async (person, name, call, cell) => {
-      const op = operations[name.split(',')[0]]
+      const alias = name.startsWith('slates_') ? operationNamed(name) : undefined
+      const op = alias?.op ?? operations[name.split(',')[0]]
       seen.add(op.id)
       const start = done()
       const asks = []
-      const prepared = prepareOperation(op, op.billable ? { ...call, approvedAccount: mark } : call)
+      const args = op.billable ? { ...call, approvedAccount: mark } : call
+      const prepared = prepareOperation(op, alias ? alias.input(args) : args)
       const outcome = prepared.ok && await runWithConsent({
         opId: op.id, gate: confirmGate(toolDefinition(op).inputSchema), args: prepared.call.input, hostCanAsk: person.canAsk(),
         run: (patch) => prepared.call.run(hostCtx, patch).catch((error) => { if (!/fixture/.test(error.message)) throw error; return { text: '', data: {} } }),
@@ -1229,7 +1244,12 @@ try {
     // Through `prepareOperation`, the one door every host uses. A connection is its `guidesRead`.
     const world = { account: 'mark-a', credits: 4 }
     const server = { get account() { return world.account }, get: (path) => account(world.account, world.credits).get(path) }
-    const through = (op, call, ctx) => { const { ok, call: ready, message } = prepareOperation(op, call); assert.ok(ok, message); return ready.run(ctx) }
+    const through = (op, call, ctx) => {
+      const named = typeof op === 'string' ? operationNamed(op) : undefined
+      const { ok, call: ready, message } = prepareOperation(named?.op ?? op, named ? named.input(call) : call)
+      assert.ok(ok, message)
+      return ready.run(ctx)
+    }
     const shotBatch = 'POST /agent/shots/batch-generate'
     paid.push(shotBatch, 'POST /agent/assets/finish-draft')
     const signedIn = async (options) => {
@@ -1238,8 +1258,18 @@ try {
         'GET /agent/shots/get': (q) => ({ shot: { id: q.id, projectId, model: 'seedance-2.5', name: 'Shot', rawPrompt: 'Rain on glass.', params: {}, referenceCount: 1, references: [{ kind: 'image' }], cuts: 1 } }),
         'POST /agent/shots/quote': () => ({ fingerprint: 'fp', items: [{ shotId: id(1), code: 'SHOT-A1', name: 'Shot', model: 'seedance-2.5', prompt: 'Rain.', credits: 60, blocked: null }] }),
         [shotBatch]: () => ({ results: [{ shotId: id(1), status: 'completed' }] }),
-        'POST /agent/assets/finish-draft': () => ({ status: 'processing', generationId: 'gen-12', cost_credits: 60 }),
+        'POST /agent/assets/finish-draft': (b) => {
+          if (b.maxCredits < 60) throw new Error('The draft exceeds the approved credit limit')
+          return { status: 'processing', generationId: 'gen-12', cost_credits: 60 }
+        },
         'GET /agent/assets/quote-draft-finish': () => ({ credits: 60 }),
+        'POST /agent/timeline/cut': (b) => {
+          if (b.action === 'quoteDrafts') return { quoteId: 'cut-fingerprint', totalCredits: 60 }
+          assert.equal(b.action, 'finishDrafts')
+          if (b.quoteId !== 'cut-fingerprint') throw new Error('Review a new draft finish quote')
+          if (b.maxCredits < 60) throw new Error('The cut exceeds the approved credit limit')
+          return { status: 'running', quoteId: b.quoteId }
+        },
       })
       return d
     }
@@ -1284,8 +1314,8 @@ try {
       const between = {
         'nothing': () => {},
         'an estimate': estimate,
-        "a finish's refusal": (ctx) => assert.rejects(through(operations.finishDraft, finish, ctx), /nothing was sent or charged/),
-        "a finish's refusal and an estimate": async (ctx) => { await assert.rejects(through(operations.finishDraft, finish, ctx)); await estimate(ctx) },
+        "a finish's refusal": (ctx) => assert.rejects(through(operations.finishDrafts, finish, ctx), /nothing was sent or charged/),
+        "a finish's refusal and an estimate": async (ctx) => { await assert.rejects(through(operations.finishDrafts, finish, ctx)); await estimate(ctx) },
         "B's own yes": async (ctx) => { const b = await priced(ctx, 'mark-b', pricedByServer.generateImage, generateImage); await through(generateImage, { ...yesTo(b, pricedByServer.generateImage, generateImage), approvedAccount: 'mark-b' }, ctx) },
       }
       for (const [name, call] of everyTool) {
@@ -1341,17 +1371,41 @@ try {
       assert.equal(d12.spent(), spent)
       // A finish cannot quote itself: it says which tool does.
       const finish = { projectId, assetId: 'VID-V1', resolution: '1080p', confirm: true, maxCredits: 60 }
-      const quote = await through(operations.quoteDraftFinish, { projectId, assetId: 'VID-V1', resolution: '1080p' }, ctx)
+      const quote = await through(operations.quoteDrafts, { projectId, assetId: 'VID-V1', resolution: '1080p' }, ctx)
       assert.equal(quote.data.approvedAccount, 'mark-b')
-      await assert.rejects(through(operations.finishDraft, { ...finish, approvedAccount: 'mark-a' }, ctx), /nothing was sent or charged.*slates_quote_draft_finish/)
+      await assert.rejects(through(operations.finishDrafts, { ...finish, approvedAccount: 'mark-a' }, ctx), /nothing was sent or charged.*slates_quote_drafts/)
       assert.equal(d12.spent(), spent)
-      await through(operations.finishDraft, { ...finish, approvedAccount: 'mark-b' }, ctx)
+      await through(operations.finishDrafts, { ...finish, approvedAccount: 'mark-b' }, ctx)
       assert.equal(d12.spent(), spent + 1)
+      const finishCtx = { ...ctx, guidesRead: connection() }
+      for (const [quoteName, finishName, target] of [
+        ['slates_quote_drafts', 'slates_finish_drafts', { projectId, assetId: 'VID-V1', resolution: '1080p' }],
+        ['slates_quote_draft_finish', 'slates_finish_draft', { projectId, assetId: 'VID-V1', resolution: '1080p' }],
+        ['slates_quote_drafts', 'slates_finish_drafts', { projectId, timelineId: id(9) }],
+        ['slates_quote_cut_drafts', 'slates_finish_cut_drafts', { projectId, timelineId: id(9) }],
+      ]) {
+        const { data } = await through(quoteName, target, finishCtx)
+        assert.equal(data.approvedAccount, 'mark-b')
+        const args = { ...target, ...(target.timelineId ? { quoteId: data.quoteId } : {}),
+          confirm: true, maxCredits: data.totalCredits ?? data.credits, approvedAccount: data.approvedAccount }
+        const path = target.timelineId ? 'POST /agent/timeline/cut' : 'POST /agent/assets/finish-draft'
+        const sent = d12.sent(path).length
+        await assert.rejects(through(finishName, { ...args, approvedAccount: 'mark-a' }, finishCtx), /nothing was sent or charged.*slates_quote_drafts/)
+        assert.equal(d12.sent(path).length, sent)
+        await assert.rejects(through(finishName, { ...args, maxCredits: 59 }, finishCtx), /exceeds the approved credit limit/)
+        if (target.timelineId) await assert.rejects(through(finishName, { ...args, quoteId: 'old' }, finishCtx), /Review a new draft finish quote/)
+        const ready = await through(finishName, args, finishCtx)
+        assert.equal(ready.data.status, target.timelineId ? 'running' : 'processing')
+        const expected = target.timelineId ? { ...target, quoteId: 'cut-fingerprint', action: 'finishDrafts' }
+          : { ...target, assetId: id(2) }
+        assert.deepEqual(d12.sent(path).at(-1), { ...expected, confirm: true, maxCredits: 60, background: true })
+      }
+      const finishedDrafts = d12.spent()
       // The person's own yes, through the consent gate: another account signs in while the form is open.
       const ready = prepareOperation(generateImage, pricedByServer.generateImage).call
       Object.assign(world, { account: 'mark-a', credits: 60 })
       const outcome = await runWithConsent({ opId: generateImage.id, gate: 'price-asks', args: ready.input, hostCanAsk: true, run: (patch) => ready.run(ctx, patch), ask: async () => { world.account = 'mark-b'; return true } })
-      assert.deepEqual([outcome.data.account_changed, d12.spent()], [true, spent + 1], "the form's yes is A's as well")
+      assert.deepEqual([outcome.data.account_changed, d12.spent()], [true, finishedDrafts], "the form's yes is A's as well")
       // With no project the key pays, so the mark of the key's account goes with the price: the one the app gives it.
       const appsMark = desktopSource('src/main/agent/approvedAccount.ts')
       if (existsSync(appsMark)) assert.ok(readFileSync(appsMark, 'utf8').includes("createHash('sha256').update(`approved-account:${account}`).digest('hex').slice(0, 12)"), 'the app makes its mark the same way')
@@ -1413,7 +1467,7 @@ try {
         }
         assert.equal(unsaid.spent(), 0, `${name}: nothing sent`)
       }
-      await assert.rejects(through(operations.finishDraft, { projectId, assetId: 'VID-V1', resolution: '1080p', confirm: true, maxCredits: 60, approvedAccount: 'mark-a' }, ctx), /could not check which account pays/)
+      await assert.rejects(through(operations.finishDrafts, { projectId, assetId: 'VID-V1', resolution: '1080p', confirm: true, maxCredits: 60, approvedAccount: 'mark-a' }, ctx), /could not check which account pays/)
       // A call small enough to need no yes is priced and asked about, not sent.
       world.credits = 3
       assert.equal((await through(generateImage, { ...pricedByServer.generateImage, approvedAccount: 'mark-a' }, { ...ctx, guidesRead: undefined })).data.requires_confirm, true)

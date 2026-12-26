@@ -190,7 +190,7 @@ Each one moved a fact to a single home and left a rebuild-and-publish obligation
       mirrors that range. It is safe for the two reasons the old rule said a blob could not be:
       there is ONE writer of the text (`applyScriptEdit` in the desktop's
       `main/storage/sceneScript.ts`), which shifts every range in the same transaction, and an edit
-      measured on older text is refused by its revision (`rev`, from `slates_get_script`), never
+      measured on older text is refused by its revision (`rev`, from `slates_get_script_document` with `sceneId`), never
       misplaced. A range never points into another scene. `continues` still carries "these two
       rows are one sentence" with one boolean. The long form is the `sceneScript.ts` header.
     - **`audioRefSpokenText` IS NOT `line` and must not be merged into it.** It is keyed by asset id
