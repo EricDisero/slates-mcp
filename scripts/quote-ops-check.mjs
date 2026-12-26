@@ -166,6 +166,7 @@ const ctxFor = (d, registry = cloud(), key = d.asksAccount ? null : registry) =>
   const quoteRoute = 'POST /agent/shots/quote'
   const d = await desktop({
     'POST /agent/shots': () => ({ shot }),
+    'GET /agent/shots/get': () => ({ shot }),
     'POST /agent/shots/update': () => ({ shot }),
     'POST /agent/shots/split': () => ({ first: shot, second: other }),
     [quoteRoute]: ({ input }) => ({

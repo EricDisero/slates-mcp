@@ -77,7 +77,10 @@ async function call(name, given, { flags, without, shots = {}, usual = null, spe
       const { data, mimeType, bytes, ...row } = look(byId(q.id))
       return { ...row, duration_seconds: 8, frames: Array.from({ length: q.count }, (_, i) => ({ data: `${data}-${i}`, mimeType, bytes, timestamp_seconds: i })) }
     },
-    'GET /agent/shots/get': (q) => ({ shot: { id: shotId, code: q.id, projectId, frameIds: Object.keys(shots) } }),
+    'GET /agent/shots/get': (q) => ({ shot: { id: q.id === elsewhere ? elsewhere : shotId, code: q.id, projectId: q.id === elsewhere ? id(98) : projectId, frameIds: Object.keys(shots) } }),
+    'GET /agent/timeline': (q) => ({ timeline: { id: other, projectId: q.projectId, tracks: [{ clips: [{ id: clip.id }] }] } }),
+    'GET /agent/folders': () => ({ folders: [{ id: itemId }, { id: other }] }),
+    'GET /agent/library': () => ({ categories: [{ id: other }], items: [{ id: itemId, projectId, kind: 'thing' }] }),
     'GET /agent/shots': (q) => ({ shots: shots[q.frameId] }),
     'GET /agent/storyboards': () => ({ storyboards: [{ id: other }] }),
     'GET /agent/scenes/full': () => ({ scenes: [{ frames: [{ id: frameId }] }] }),
@@ -87,6 +90,8 @@ async function call(name, given, { flags, without, shots = {}, usual = null, spe
     'POST /agent/library/items': () => ({ item: { id: itemId } }),
   }
   const quiet = ['GET /agent/account/read', 'GET /agent/assets', 'GET /agent/assets/path', 'GET /agent/shots/get', 'GET /agent/shots', 'GET /agent/storyboards', 'GET /agent/scenes/full']
+  quiet.push('GET /agent/timeline', 'GET /agent/timelines', 'GET /agent/timeline/variants', 'GET /agent/folders')
+  if (!name.startsWith('slates_list_')) quiet.push('GET /agent/library')
   const app = (method) => async (path, body = {}) => {
     const route = `${method} ${path}`
     const written = JSON.parse(JSON.stringify(body))
@@ -123,6 +128,41 @@ const refuses = async (name, given, why, more) => {
   assert.match(got.refused ?? '', why, `${name} ${JSON.stringify(given)}`)
   assert.deepEqual(got.sent.filter(([route]) => route.startsWith('POST')), [], `${name}: a refused call changes nothing`)
 }
+
+// An id from a second project must never reach a write, even when the app accepts a bare id.
+const foreign = [
+  ['remove_timeline_clips', { clipId: elsewhere }],
+  ['remove_clip', { clipId: elsewhere, ripple: true }],
+  ['split_shot', { shotId: elsewhere }],
+  ['merge_shots', { firstId: elsewhere, secondId: shotId }],
+  ['merge_shots', { firstId: shotId, secondId: elsewhere }],
+  ['update_shot', { shotId: elsewhere, name: 'Renamed' }],
+  ['duplicate_shot', { shotId: elsewhere }],
+  ['split_take', { shotId: elsewhere, assetId: clip.id }],
+  ['refile_take', { toShotId: elsewhere, assetId: clip.id }],
+  ['refile_take', { fromShotId: elsewhere, toShotId: shotId, assetId: clip.id }],
+  ['reuse_shot_take', { shotId: elsewhere, assetId: clip.id }],
+  ['update_library_item', { itemId: elsewhere, name: 'Renamed' }],
+  ['update_library_item', { itemId, categoryId: elsewhere }],
+  ['create_library_item', { categoryId: elsewhere, name: 'New' }],
+  ['import_product', { itemId: elsewhere, url: 'https://example.com/product' }],
+  ['manage_library_category', { action: 'rename', categoryId: elsewhere, name: 'Renamed' }],
+  ['manage_library_category', { action: 'delete', categoryId: elsewhere }],
+  ['manage_library_category', { action: 'set-behaviour', categoryId: elsewhere, kind: 'look', template: null }],
+  ['manage_library_category', { action: 'reorder', orderedIds: [other, elsewhere] }],
+  ['reorder_dock', { folderIds: [itemId, elsewhere] }],
+  ['break_down_reference', { assetId: clip.id, roles: [{ name: 'Mara', kind: 'person', itemId: elsewhere, cuts: [0] }] }],
+]
+const missed = []
+for (const [tool, args] of foreign) {
+  const got = await call('slates_' + tool, { projectId, ...args })
+  if (!/project/i.test(got.refused ?? '') || got.sent.some(([route]) => route.startsWith('POST'))) missed.push([tool, args, got.refused])
+}
+assert.deepEqual(missed, [], 'a foreign id is refused before any write')
+await sends('slates_remove_timeline_clips', { clipId: clip.id, projectId }, [['POST /agent/timeline/remove-clip', { clipId: clip.id, projectId }]])
+await sends('slates_remove_clip', { clipId: clip.id }, [['POST /agent/timeline/remove-clip', { clipId: clip.id }]])
+await sends('slates_split_shot', { shotId, projectId }, [['POST /agent/shots/split', { id: shotId }]])
+await sends('slates_update_library_item', { projectId, itemId, name: 'Here' }, [['POST /agent/library/items/update', { id: itemId, data: { name: 'Here' } }]])
 
 // ── 2. The old shapes ──
 const image = ['GET /agent/assets/image', { id: picture.id, fullRes: false }]

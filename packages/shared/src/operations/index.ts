@@ -1644,7 +1644,11 @@ export const reorderDock: Operation<{ projectId: string; folderIds?: string[]; a
     const desktop = ctx.desktop()
     await desktop.requireCapability('reorder', 'reordering folders and pins')
     const { projectId, folderIds, assetIds } = input
-    if (folderIds) return ok(await desktop.post('/agent/folders/reorder', { projectId, folderIds }))
+    if (folderIds) {
+      const { folders } = await desktop.get<{ folders: ProjectRow[] }>('/agent/folders', { projectId })
+      requireProjectIds(projectId, 'folder', folderIds, folders)
+      return ok(await desktop.post('/agent/folders/reorder', { projectId, folderIds }))
+    }
     const pins = assetIds!
     const resolved = await resolveAssetRefs(ctx, projectId, pins)
     return ok(await desktop.post('/agent/pins/reorder', { projectId, assetIds: pins.map((ref) => resolved.id(ref)) }))
@@ -12558,6 +12562,10 @@ export const removeTimelineClips: Operation<z.infer<typeof removeTimelineInput>>
         await desktop.requireCapability('timeline-editing', 'ripple delete')
         if (!input.projectId) throw new Error('ripple needs projectId.')
       }
+      if (input.projectId) {
+        const places = await placesOf(desktop, input.projectId, [input.clipId])
+        requireProjectIds(input.projectId, 'clip', [input.clipId], places.map(({ clip, timeline }) => ({ id: clip.id, projectId: timeline.projectId })))
+      }
       return ok(await desktop.post('/agent/timeline/remove-clip', input))
     }
     if (input.ranges) {
@@ -13488,6 +13496,23 @@ export const setFolderCover: Operation<{ folderId: string; assetId: string | nul
 // products, looks…). The character, location and look tools that came before
 // are old names of these (old-names.ts).
 
+type ProjectRow = { id: string; projectId?: string }
+
+/** Before a write by bare id, require every target in the named project's rows. */
+function requireProjectIds(projectId: string, kind: string, ids: string[], rows: ProjectRow[]): void {
+  const own = new Set(rows.filter(row => row.projectId === undefined || row.projectId === projectId).map(row => row.id))
+  for (const id of ids) {
+    if (!own.has(id)) throw new Error(`No ${kind} ${id} in project ${projectId}. Check whether it belongs to another project.`)
+  }
+}
+
+async function requireLibraryRefs(desktop: SlatesDesktopClient, projectId: string | undefined, itemIds: string[], categoryIds: string[] = []): Promise<void> {
+  if (!projectId || !(itemIds.length || categoryIds.length)) return
+  const { items, categories } = await desktop.get<{ items: ProjectRow[]; categories: ProjectRow[] }>('/agent/library', { projectId })
+  if (itemIds.length) requireProjectIds(projectId, 'Library item', itemIds, items)
+  if (categoryIds.length) requireProjectIds(projectId, 'Library category', categoryIds, categories)
+}
+
 export const listLibrary: Operation<{ projectId: string }> = {
   id: 'slates_list_library',
   description:
@@ -13534,6 +13559,7 @@ export const createLibraryItem: Operation<{
     if (made) {
       return ok(await desktop.post('/agent/library/items/update', { id: made.id, data: { ...(input.style ? { style: input.style } : {}), ...image } }))
     }
+    await requireLibraryRefs(desktop, input.projectId, [], [categoryId])
     const created = await desktop.post<{ item: { id: string } }>('/agent/library/items', { ...body, categoryId })
     if (!imageAssetId) return ok(created)
     return ok(await desktop.post('/agent/library/items/update', { id: created.item.id, data: image }))
@@ -13578,6 +13604,7 @@ export const updateLibraryItem: Operation<{
     }
     const { projectId: _project, itemId: _item, retagShots: _retag, ...change } = input
     if (Object.values(change).every((value) => value === undefined)) throw new Error('Nothing to change: give a field to update.')
+    await requireLibraryRefs(ctx.desktop(), input.projectId, [input.itemId], input.categoryId ? [input.categoryId] : [])
     // With a project named, every asset is one of its own. With none only a code needs the list, and the app checks that an id belongs to the item's project.
     const refs = [input.imageAssetId, input.voiceAssetId, ...(input.extraAssetIds ?? [])].filter((r): r is string => typeof r === 'string')
     const resolved = await resolveAssetRefs(ctx, input.projectId, input.projectId ? refs : refs.filter((r) => !UUID_RE.test(r.trim())))
@@ -13647,6 +13674,7 @@ export const manageLibraryCategory: Operation<{
   }),
   async run(input, ctx) {
     await ctx.desktop().requireCapability('library', 'the Library')
+    await requireLibraryRefs(ctx.desktop(), input.projectId, [], input.action === 'reorder' ? input.orderedIds : input.categoryId ? [input.categoryId] : [])
     switch (input.action) {
       case 'create':
         return ok(await ctx.desktop().post('/agent/library/categories', { projectId: input.projectId, name: input.name, kind: input.kind, template: input.template }))
@@ -13873,6 +13901,7 @@ export const breakDownReference: Operation<{
       if (alone.length) throw new Error(`${alone.join(', ')} cannot go with adId. Break the ad down with build false first, then call again with the assetId it was fetched as (breakdown.sourceAssetId) and ${alone.join(', ')}.`)
     }
     const assetId = input.assetId ? (await resolveAssetRefs(ctx, input.projectId, [input.assetId])).id(input.assetId) : input.assetId
+    await requireLibraryRefs(ctx.desktop(), input.projectId, input.roles?.flatMap(role => role.itemId ?? []) ?? [])
     // Every Shot is stored under this id, as the desktop knows it (`desktopModelId`).
     const seat = await desktopModelId(ctx.desktop(), input.model, `a breakdown's Shots on ${input.model}`)
     const request = { ...input, assetId, model: seat.model, cancel: undefined }
@@ -13944,6 +13973,7 @@ export const importProduct: Operation<{
       await ctx.desktop().requireCapability('product-fill', 'filling an item already in the Library from a product page')
       if (input.categoryId || input.name) throw new Error('itemId fills an item that keeps its name and category: leave out categoryId and name.')
     }
+    await requireLibraryRefs(ctx.desktop(), input.projectId, input.itemId ? [input.itemId] : [], input.categoryId ? [input.categoryId] : [])
     const r = await ctx.desktop().post<{
       product: { name: string; mention: string }
       filled?: boolean
@@ -14638,16 +14668,10 @@ function shotReader(desktop: SlatesDesktopClient, ref: string, projectId?: strin
     (read ??= desktop
       .get<{ shot: ShotDetail }>('/agent/shots/get', projectId ? { id: ref, projectId } : { id: ref })
       .then(({ shot }) => {
-        if (projectId && shot.projectId && shot.projectId !== projectId) {
-          throw new Error(`${ref} is a Shot of another project (${shot.projectId}), not ${projectId}. Pass that project as projectId to work on it, or a Shot of this project.`)
-        }
+        // The desktop resolves UUIDs globally. Only the returned row can prove ownership.
+        if (projectId) requireProjectIds(projectId, 'Shot', [shot.id], shot.projectId ? [shot] : [])
         return shot
       }))
-}
-
-/** The row id to send for a Shot ref: an id as given, a code resolved through its reader. */
-async function shotRowId(ref: string, read: () => Promise<ShotDetail>): Promise<string> {
-  return UUID_RE.test(ref.trim()) ? ref : (await read()).id
 }
 
 /** An edit that names no model is checked against the stored Shot's, the gate create runs. */
@@ -15014,7 +15038,7 @@ export const updateShot: Operation<
     // spec over the stored one, so an omitted field is never silently cleared.
     const patch = namedSpecPatch(input, spec)
     const r = await desktop.post<{ shot: Record<string, unknown> }>('/agent/shots/update', {
-      id: await shotRowId(input.shotId, read),
+      id: (await read()).id,
       data: {
         name: input.name,
         ...(Object.keys(patch).length > 0 ? { spec: patch } : {}),
@@ -15079,7 +15103,7 @@ export const duplicateShot: Operation<{
       }
     }
     const r = await desktop.post<{ shot: Record<string, unknown> }>('/agent/shots/duplicate', {
-      id: await shotRowId(input.shotId, read),
+      id: (await read()).id,
       name: input.name,
       ...(Object.keys(spec).length > 0 ? { spec } : {}),
       frameId: input.frameId,
@@ -15331,7 +15355,7 @@ export const splitShot: Operation<{ shotId: string; projectId?: string; caret?: 
     const r = await desktop.post<{
       first: Record<string, unknown>
       second: Record<string, unknown>
-    }>('/agent/shots/split', { id: await shotRowId(input.shotId, shotReader(desktop, input.shotId, input.projectId)), caret: input.caret })
+    }>('/agent/shots/split', { id: (await shotReader(desktop, input.shotId, input.projectId)()).id, caret: input.caret })
     const price = await shotWritePrice(desktop, [r.first, r.second], input.projectId)
     return ok(
       r,
@@ -15369,7 +15393,7 @@ export const splitTake: Operation<{
       source: Record<string, unknown>
       moved: number
       unsavedPaths: string[]
-    }>('/agent/shots/split-take', input)
+    }>('/agent/shots/split-take', { ...input, shotId: (await shotReader(desktop, input.shotId, input.projectId)()).id })
     const unsaved = r.unsavedPaths?.length
       ? ` ${r.unsavedPaths.length} recorded attachment(s) are not project assets and were not carried.`
       : ''
@@ -15394,7 +15418,9 @@ export const refileTake: Operation<{ assetId: string; fromShotId?: string | null
   async run(input, ctx) {
     const desktop = ctx.desktop()
     await desktop.requireCapability('takes', 'moving takes between Shots')
-    const r = await desktop.post<{ moved: number; shot: Record<string, unknown> }>('/agent/shots/refile-take', input)
+    const to = await shotReader(desktop, input.toShotId, input.projectId)()
+    const fromShotId = input.fromShotId == null ? input.fromShotId : (await shotReader(desktop, input.fromShotId, to.projectId)()).id
+    const r = await desktop.post<{ moved: number; shot: Record<string, unknown> }>('/agent/shots/refile-take', { ...input, toShotId: to.id, fromShotId })
     return ok(
       r,
       r.moved > 0
@@ -15416,10 +15442,9 @@ export const mergeShots: Operation<{ firstId: string; secondId: string; projectI
   async run(input, ctx) {
     const desktop = ctx.desktop()
     await desktop.requireCapability('shots', 'saved Shots')
-    const r = await desktop.post<{ shot: Record<string, unknown> }>('/agent/shots/merge', {
-      firstId: await shotRowId(input.firstId, shotReader(desktop, input.firstId, input.projectId)),
-      secondId: await shotRowId(input.secondId, shotReader(desktop, input.secondId, input.projectId)),
-    })
+    const first = await shotReader(desktop, input.firstId, input.projectId)()
+    const second = await shotReader(desktop, input.secondId, first.projectId)()
+    const r = await desktop.post<{ shot: Record<string, unknown> }>('/agent/shots/merge', { firstId: first.id, secondId: second.id })
     const price = await shotWritePrice(desktop, [r.shot], input.projectId)
     return ok(
       r.shot,
@@ -15497,7 +15522,8 @@ export const reuseShotTake: Operation<{ projectId: string; shotId: string; asset
     await ctx.desktop().requireCapability('script-documents', 'script documents')
 
     const assets = await resolveAssetRefs(ctx, input.projectId, [input.assetId])
-    return ok(await ctx.desktop().post('/agent/shots/reuse-take', { ...input, assetId: assets.id(input.assetId) }))
+    const shot = await shotReader(ctx.desktop(), input.shotId, input.projectId)()
+    return ok(await ctx.desktop().post('/agent/shots/reuse-take', { ...input, shotId: shot.id, assetId: assets.id(input.assetId) }))
   },
 }
 
@@ -16786,7 +16812,7 @@ export const loadTools: Operation<{ group?: OperationGroup; query?: string; name
   // Worded to be true on both surfaces: the desktop agent must load an
   // extended tool before calling it, while the MCP server lists every tool, so
   // "missing from your list" never happens there by default.
-  description: 'Find Slates tools in everyday words. Use query to describe the task, group to browse a tool category, and names to get up to five exact schemas. Groups: ' + Object.entries(GROUP_SUMMARY).map(([g, s]) => `${g}: ${s}`).join('; '),
+  description: 'Find Slates tools in everyday words. Use query for a task or group for a short list. Then call slates_load_tools with names (up to five) for their exact schemas. Groups: ' + Object.entries(GROUP_SUMMARY).map(([g, s]) => `${g}: ${s}`).join('; '),
   input: z.object({
     group: z.enum(Object.keys(GROUP_SUMMARY) as [OperationGroup, ...OperationGroup[]]).optional(),
     query: z.string().min(1).max(160).optional().describe('Search for a task such as generate image, create shot, or edit video.'),
