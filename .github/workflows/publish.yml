@@ -1,18 +1,22 @@
 # Publish @slatesvideo/{shared,mcp-server,cli} to npm with Trusted Publishing: GitHub Actions proves who it
 # is to npm with a short-lived OIDC identity, so there is no npm token anywhere and no 2FA prompt, and each
 # version carries a provenance attestation. Eric's account keeps its security key for everything else.
+# npm accepts this only from a GitHub-hosted runner (docs.npmjs.com/trusted-publishers), never from our PC.
 #
-# One-time setup on npmjs.com, per package (shared, mcp-server, cli): Settings → Trusted Publisher →
-# GitHub Actions, organization or user `EricDisero`, repository `slates-mcp`, workflow `publish.yml`.
-# Then: `gh workflow run publish.yml -R EricDisero/slates-mcp` publishes every package whose version in
-# packages/*/package.json is not on the registry yet, shared first (the other two depend on it).
-# Runbook: slates-api/docs/coordinated-release-runbook.md step 2.
+# Start it with `npm run release:npm -- <check|next|latest>` (scripts/release-npm.mjs), which waits for the result.
+# One-time setup: README.md, Publishing. Order in a release: slates-api/docs/coordinated-release-runbook.md step 2.
 #
-# For now it refuses at its first step: publishing is local only, from a machine with slates-api (below).
+# This repo is public and so are its logs: no step may print what a check read from slates-api.
 name: Publish to npm
 
 on:
   workflow_dispatch:
+    inputs:
+      release:
+        description: "check: publishes nothing. next: shared and mcp-server under next. latest: all three, or latest moved to what next holds."
+        type: choice
+        options: [check, next, latest]
+        default: check
 
 permissions:
   contents: read
@@ -22,48 +26,101 @@ concurrency:
   group: npm-publish
   cancel-in-progress: false
 
+defaults:
+  run:
+    shell: bash
+    working-directory: slates-mcp
+
 jobs:
   publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
     steps:
-      # Shared's prepublishOnly runs brain-review.mjs --check, which reads the private slates-api checkout (the brain
-      # and its pin) and exits 1 without it, and brain-leak-check.mjs skips without it. This runner has only this
-      # repo, so every publish here would fail or ship unchecked. Publish from a terminal on a machine with slates-api
-      # beside slates-mcp (slates-api/docs/coordinated-release-runbook.md step 2). What removes this step: checking
-      # out slates-api here with a read-only deploy key, so both checks run.
-      - name: Refuse to publish without slates-api
-        run: |
-          echo "::error::Publish from a machine with slates-api checked out beside slates-mcp: the brain review (brain-review.mjs --check) and the leak check need it, and this runner has only slates-mcp."
-          exit 1
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          path: slates-mcp
           persist-credentials: false
+          fetch-depth: 0 # the brain review and build-plugins read the approved commit from git history
+      # No registry-url: it sets a placeholder token, which hides "npm does not trust this workflow" behind an E404.
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
-          registry-url: https://registry.npmjs.org
-          cache: npm
-      # Trusted Publishing needs npm 11.5.1 or later.
-      - run: npm install -g npm@latest
+      # Trusted Publishing needs npm 11.5.1 or later, and moving a dist-tag with it 11.21.0.
+      - run: npm install -g npm@11.21.3
       - run: npm ci
       - run: npm run typecheck
-      - run: npm run build
+      # Beside slates-mcp, as on our PC: brain-review.mjs --check and brain-leak-check.mjs read it.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: EricDisero/slates-api
+          ssh-key: ${{ secrets.SLATES_API_DEPLOY_KEY }}
+          path: slates-api
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Build and run the release checks (output kept out of the public log)
+        run: |
+          {
+            npm --prefix ../slates-api ci --ignore-scripts &&
+            npm run build &&
+            npm run prepublishOnly -w packages/shared
+          } > "$RUNNER_TEMP/release-checks.log" 2>&1 || {
+            echo "::error::A build or release check failed. Its output can quote the private brain, so it is not shown. On our PC, at this commit: npm run build && npm run prepublishOnly -w packages/shared"
+            exit 1
+          }
+      # --ignore-scripts: every prepublishOnly ran above, where its output stays private.
       - name: Publish what the registry does not have yet
+        env:
+          RELEASE: ${{ inputs.release }}
         run: |
           set -euo pipefail
+          # The document `npm install` reads; a version's own page can answer minutes before it.
+          registry() { curl -sf --retry 5 --max-time 20 -H "Accept: application/vnd.npm.install-v1+json" "https://registry.npmjs.org/${1/\//%2f}"; }
+          untrusted=0
           for dir in packages/shared packages/mcp packages/cli; do
             name=$(node -p "require('./$dir/package.json').name")
             version=$(node -p "require('./$dir/package.json').version")
-            if npm view "$name@$version" version >/dev/null 2>&1; then
-              echo "$name@$version is already published"
+
+            if [ "$RELEASE" = check ]; then
+              # A dry run uploads nothing but still trades this run's identity for an npm token, and warns when npm
+              # refuses. --force lets it rehearse a version that is already published.
+              npm publish -w "$dir" --dry-run --force --ignore-scripts --access public 2>&1 | tee "$RUNNER_TEMP/dry-run.log"
+              if grep -q "requires you to be logged in" "$RUNNER_TEMP/dry-run.log"; then
+                echo "::error::npm does not trust this workflow for $name: set its Trusted Publisher (README.md, Publishing)."
+                untrusted=1
+              fi
               continue
             fi
-            npm publish -w "$dir" --access public
-            # The registry can take a minute to serve a fresh version; the next package depends on it.
-            for i in $(seq 1 36); do
-              npm view "$name@$version" version --prefer-online >/dev/null 2>&1 && break
-              sleep 5
+
+            doc=$(registry "$name")
+            if jq -e --arg v "$version" '.versions | has($v)' <<<"$doc" >/dev/null; then
+              if [ "$RELEASE" = latest ] && jq -e --arg v "$version" '."dist-tags" | .next == $v and .latest != $v' <<<"$doc" >/dev/null; then
+                npm dist-tag add "$name@$version" latest
+              else
+                echo "$name@$version is already published"
+              fi
+              continue
+            fi
+
+            tag=()
+            if [ "$RELEASE" = next ]; then
+              if [ "$dir" = packages/cli ]; then
+                echo "$name@$version waits for latest"
+                continue
+              fi
+              tag=(--tag next)
+            fi
+            npm publish -w "$dir" --ignore-scripts --access public "${tag[@]}"
+
+            # The next package depends on this one, and npm can take ten minutes to serve it.
+            live=0
+            for _ in $(seq 90); do
+              if registry "$name" | jq -e --arg v "$version" '.versions | has($v)' >/dev/null; then live=1; break; fi
+              sleep 10
             done
-            npm view "$name@$version" version --prefer-online
+            if [ "$live" = 0 ]; then
+              echo "::error::$name@$version uploaded but is not on the registry after 15 minutes. Look; never publish it again."
+              exit 1
+            fi
+            echo "$name@$version is live"
           done
+          exit "$untrusted"

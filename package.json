@@ -29,6 +29,7 @@
     "sync-prompt-builder": "npm run build-prompt-builder -w packages/shared",
     "typecheck": "npm run build -w packages/shared && tsc --noEmit",
     "clean": "rimraf --glob \"packages/*/dist\" \"packages/*/tsconfig.tsbuildinfo\"",
+    "release:npm": "node scripts/release-npm.mjs",
     "publish:all": "npm run build && npm publish -w packages/shared --access public && npm publish -w packages/mcp --access public && npm publish -w packages/cli --access public",
     "render-readmes": "node scripts/render-readmes.mjs",
     "check:env": "node scripts/env-example-check.mjs",

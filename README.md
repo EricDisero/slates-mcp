@@ -111,13 +111,22 @@ Operations choose their transport internally. `slates_get_credit_balance` hits t
 
 ## Publishing
 
-Publish order matters: `@slatesvideo/shared` must land before `@slatesvideo/mcp-server` and `@slatesvideo/cli` (both depend on it at an exact version). Always publish from the repo root with:
+`npm run release:npm -- <check|next|latest>` starts [`publish.yml`](.github/workflows/publish.yml) on GitHub's `main` and waits for the result. It publishes with npm Trusted Publishing: no npm token, no 2FA prompt, provenance attached. Bump the versions, commit and push first.
 
-```bash
-npm run publish:all
-```
+- `check` publishes nothing. It runs the build, the release checks and a dry run, and fails if npm does not trust the workflow for a package.
+- `next` publishes `@slatesvideo/shared` and `@slatesvideo/mcp-server` under the `next` tag.
+- `latest` publishes every version the registry lacks, shared first because the other two depend on it, and moves `latest` to the versions `next` holds.
 
-This builds everything first, then publishes shared → mcp → cli with `--access public`. Each package also has a `prepublishOnly` build hook, so a stray `npm publish` from a fresh clone can't ship an empty `dist`.
+After a publish, run `npm run clean && npm run build` before the desktop build: its release check compares this checkout's build with the published files byte for byte, and only a fresh build matches.
+
+npm accepts this only from a GitHub-hosted runner, never from our PC. The runner is free for a public repo.
+
+One-time setup:
+
+1. A read-only deploy key on `EricDisero/slates-api`, its private half saved in this repo as the Actions secret `SLATES_API_DEPLOY_KEY`. The release checks read that repo.
+2. On npmjs.com, for each of the three packages: Settings, Trusted Publisher, GitHub Actions. Organization or user `EricDisero`, repository `slates-mcp`, workflow filename `publish.yml`, environment name empty. Under Allowed actions, tick `npm publish`, and `npm dist-tag` on shared and mcp-server. A new entry expires unless that package publishes through it within 2 days, so set it up just before a release that bumps all three.
+
+`npm run publish:all` is the older path: it builds and publishes all three from this machine with the npm token in `~/.npmrc`, which expires 2026-12-31.
 
 ## Privacy + security
 
