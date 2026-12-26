@@ -2,7 +2,6 @@
   "note": "Tools no guide needs to name: plain reads, lists, renames and deletes an agent finds from the tool list. brain-lint fails on any other unnamed tool. Take a line out when a guide names it.",
   "housekeeping": [
     "slates_get_view",
-    "slates_set_view",
     "slates_get_composer",
     "slates_set_composer",
     "slates_reorder_folders",
@@ -16,7 +15,6 @@
     "slates_list_packs",
     "slates_get_pack",
     "slates_set_project_pack",
-    "slates_update_asset",
     "slates_list_folders",
     "slates_unpin_reference",
     "slates_list_characters",
@@ -42,7 +40,6 @@
     "slates_reload_window",
     "slates_get_audio_analysis",
     "slates_list_timeline_checkpoints",
-    "slates_mute_clips",
     "slates_link_clips",
     "slates_list_motion_tracks",
     "slates_delete_motion_track",
