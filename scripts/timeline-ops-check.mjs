@@ -311,8 +311,16 @@ assert.match((await call('edit_voice', { action: 'rename', voice: 'x' })).error.
 // The recorder, against a stand-in: an agent is never told that it records while it waits for the person.
 {
   const status = '/agent/recorder/status', off = { phase: 'off', seconds: 0, recording: [] }
-  const waits = await call('start_recording', { projectId, camera: true }, { answers: { '/agent/recorder/start': { phase: 'waiting', seconds: 0, recording: ['camera'], next: 'Ask the person to press Start recording.' } } })
-  assert.match(waits.text, /^NOT recording yet.*press Start recording/)
+  const waiting = { phase: 'waiting', seconds: 0, recording: [] }
+  const waits = async (input, answer) => (await call('start_recording', { projectId, ...input }, { answers: { '/agent/recorder/start': { ...waiting, ...answer, next: 'Ask the person to press Start recording.' } } })).text
+  const asked = { screen: 'screen:0:0', microphone: true, camera: false, computerSound: true }
+  assert.match(await waits(asked, { ready: ['screen', 'mic', 'computer'] }), /^NOT recording yet.*ready to record screen, microphone, computer sound.*press Start recording/)
+  // An app from before it said so: what was asked for is what it was filled in with.
+  assert.match(await waits(asked), /^NOT recording yet.*ready to record screen, microphone, computer sound.*press Start recording/)
+  for (const [answer, says] of [[{ ready: ['camera'] }, /ready to record camera/], [{}, /^NOT recording yet: the recorder is open and waits for the person/]]) {
+    const { text } = await call('get_recorder', {}, { answers: { [status]: { ...waiting, ...answer } } })
+    assert.match(text, says); assert.doesNotMatch(text, /nothing chosen/)
+  }
   const read = await call('get_recorder', {}, { answers: { [status]: { ...off, saved: { clips: [{}, {}], clipIds: [] } } } })
   assert.match(read.text, /^Not recording\. The last one is saved as 2 clips/); assert.deepEqual(read.sent.map((s) => s.path), [status])
   const listed = await call('get_recorder', { sources: true }, { answers: { [status]: off, '/agent/recorder/sources': { screens: [], cameras: [{ id: 'c1', name: 'Webcam' }], microphones: [], computerSound: 'yes' } } })

@@ -12264,13 +12264,17 @@ interface RecorderAnswer {
   phase: 'off' | 'waiting' | 'starting' | 'counting' | 'recording' | 'paused' | 'saving'
   seconds: number
   recording: string[]
+  /** While it waits for the person: what it is filled in with. */
+  ready?: string[]
   saved?: { clips: unknown[]; clipIds: string[]; note?: string }
   error?: string
   next?: string
 }
-const describeRecorder = (r: RecorderAnswer): string => {
-  const at = `${Math.round(r.seconds)} s`, what = r.recording?.length ? r.recording.join(', ') : 'nothing chosen'
-  const now = r.phase === 'waiting' ? `NOT recording yet: the recorder is open and waits for the person to press Start recording (${what}).`
+const RECORDED_WORDS: Record<string, string> = { mic: 'microphone', computer: 'computer sound' }
+/** `asked`: what this start asked for. An older app does not say what its waiting recorder is filled in with. */
+const describeRecorder = (r: RecorderAnswer, asked: string[] = []): string => {
+  const at = `${Math.round(r.seconds)} s`, what = (r.phase === 'waiting' ? r.ready ?? asked : r.recording ?? []).map((kind) => RECORDED_WORDS[kind] ?? kind).join(', ')
+  const now = r.phase === 'waiting' ? `NOT recording yet: the recorder is open${what ? `, ready to record ${what},` : ''} and waits for the person to press Start recording.`
     : r.phase === 'starting' || r.phase === 'counting' ? `Starting: ${what}.`
     : r.phase === 'recording' ? `Recording ${what}, ${at} so far.`
     : r.phase === 'paused' ? `Paused at ${at} (${what}).`
@@ -12284,7 +12288,7 @@ export const getRecorder: Operation<{ sources?: boolean }> = {
   id: 'slates_get_recorder',
   billable: false,
   description:
-    "See whether Slates is recording the screen, camera, microphone or computer sound, for how long, and what the last recording became (saved, with its clips). sources: true also lists what can be recorded: screens and windows, cameras and microphones with their ids, whether computer sound can be had, and blocked, what the computer has turned off, such as a Mac's screen permission. Requires recorder; update Slates on capability refusal.",
+    "See whether Slates is recording the screen, camera, microphone or computer sound, for how long, what it is ready to record while it waits for the person (ready), and what the last recording became (saved, with its clips). sources: true also lists what can be recorded: screens and windows, cameras and microphones with their ids, whether computer sound can be had, and blocked, what the computer has turned off, such as a Mac's screen permission. Requires recorder; update Slates on capability refusal.",
   input: z.object({ sources: z.boolean().optional().describe('true: also what there is to record. Ask before slates_start_recording.') }).strict(),
   async run(input, ctx) {
     const desktop = ctx.desktop()
@@ -12310,14 +12314,15 @@ export const startRecording: Operation<{
     microphone: z.union([z.boolean(), z.string().min(1)]).optional().describe("true for the computer's own default, or a microphone's id."),
     computerSound: z.boolean().optional().describe('What the computer plays.'),
     playTimeline: z.boolean().optional().describe('Plays the timeline from the playhead while it records, for a voiceover.'),
-    hideSlates: z.boolean().optional().describe("true leaves Slates' own window out of a recorded screen."),
+    hideSlates: z.boolean().optional().describe("Slates' own window is left out of a recorded screen by default. false shows it, for a film of Slates itself; the first time, that waits for the person's Start."),
     startFrame: z.number().int().min(0).optional().describe('The timeline frame the clips start at.'),
   }).strict().refine((d) => !!(d.screen || d.camera || d.microphone || d.computerSound), { message: 'Choose at least one of screen, camera, microphone and computerSound' }),
   async run(input, ctx) {
     const desktop = ctx.desktop()
     await desktop.requireCapability('recorder', RECORDER)
     const r = await desktop.post<RecorderAnswer>('/agent/recorder/start', input)
-    return ok(r, describeRecorder(r))
+    const asked = [input.screen && 'screen', input.camera && 'camera', input.microphone && 'mic', input.computerSound && 'computer'].filter((kind) => typeof kind === 'string')
+    return ok(r, describeRecorder(r, asked))
   },
 }
 

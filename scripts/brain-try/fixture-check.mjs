@@ -198,7 +198,7 @@ const refused = async (id, input) => {
   report('recorder', [
     ['it is off, and lists screens, cameras and microphones', before.data.phase === 'off' && screens.length > 0 && before.data.sources.cameras.length > 0 && before.data.sources.microphones.length > 0],
     ['a first start waits for Start recording', start.data.phase === 'waiting' && /^NOT recording yet/.test(start.text) && /press Start recording/.test(start.data.next)],
-    ['it still waits when read again', after.data.phase === 'waiting'],
+    ['it still waits when read again, and names what it is ready to record', after.data.phase === 'waiting' && /ready to record screen, microphone/.test(after.text)],
     ['a second start says it already waits', again?.status === 400 && /^The recorder is already open, waiting/.test(again.detail)],
     ['nothing can be stopped while it waits', stop?.status === 400 && stop.detail === 'Nothing is being recorded'],
   ])
