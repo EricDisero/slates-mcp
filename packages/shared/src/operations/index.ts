@@ -8975,6 +8975,8 @@ interface ExportRun {
 /** A finished export in words, with the stills its check took and pictures of the sound at its speech joins. */
 async function exportedAnswer(desktop: SlatesDesktopClient, where: { projectId?: string; timelineId?: string }, r: VideoExportAnswer, askedPath: string, verify: boolean): Promise<OperationResult> {
   if (r.canceled) return ok(r, 'The video export was stopped. It left no output file.')
+  const sound = /\.(wav|mp3)$/i.exec(r.outputPath ?? askedPath)?.[1].toUpperCase()
+  if (sound) return ok(r, `Exported ${r.durationSec ?? '?'}s of sound (${sound}) to ${r.outputPath ?? askedPath}.${r.outputKept ? ` ${r.outputKept} was left as it was.` : ''}`)
   const check = await speechOf(desktop, where), speech = describeSpeech(check)
   const joins = await joinPictures(desktop, check, 1, JOINS_SENT_ALONG)
   const mb = r.fileSizeBytes != null ? (r.fileSizeBytes / (1024 * 1024)).toFixed(1) : '?'
@@ -9002,12 +9004,12 @@ async function exportedAnswer(desktop: SlatesDesktopClient, where: { projectId?:
 const CHECKS_FIT_MS = 25_000
 
 export const getExportBatch: Operation<{ projectId: string; batchId?: string; exportId?: string; waitSeconds?: number }> = {
-  id: 'slates_get_export_batch', description: 'How an export stands. exportId (from slates_export_video) with waitSeconds 45: waiting, running with its percent, completed with the file, its size and checks (checksLeft: true: ask once more for those), or failed with the reason. batchId (from slates_export_cuts): an ad variant batch, its receipts and per-output states, after a desktop restart too; neither id lists the saved batches in the project. Never starts or retries a render and never spends credits. Requires export-background or ad-variant-export; update Slates on capability refusal.',
+  id: 'slates_get_export_batch', description: 'How an export stands. exportId (from slates_export_video or slates_export_sound) with waitSeconds 45: waiting, running with its percent, completed with the file, its size and checks (checksLeft: true: ask once more for those), or failed with the reason. batchId (from slates_export_cuts): an ad variant batch, its receipts and per-output states, after a desktop restart too; neither id lists the saved batches in the project. Never starts or retries a render and never spends credits. Requires export-background or ad-variant-export; update Slates on capability refusal.',
   billable: false,
   input: z.object({
     projectId: z.string().uuid(),
     batchId: z.string().min(1).optional(),
-    exportId: z.string().uuid().optional().describe('One video export, from slates_export_video.'),
+    exportId: z.string().uuid().optional().describe('One export, from slates_export_video or slates_export_sound.'),
     waitSeconds: z.number().int().min(0).max(50).optional().describe('With exportId: wait up to this many seconds, returning early when it ends. Use 45.'),
   }).strict().refine((d) => !d.batchId || !d.exportId, { message: 'Pass batchId or exportId, not both' }),
   async run(input, ctx) {
@@ -12112,6 +12114,13 @@ async function exportTimelineTarget(
   throw new Error('Pass projectId or timelineId.')
 }
 
+const EXPORT_RANGE = 'exporting part of a timeline'
+const exportRangeInput = z.object({
+  from: z.number().int().min(0).describe('First timeline frame.'),
+  to: z.number().int().min(1).describe('The timeline frame it stops before; past the end is the end.'),
+}).strict().refine((r) => r.to > r.from, { message: 'range: to must be after from' })
+  .optional().describe('Only this part, in timeline frames (seconds times the timeline\'s frameRate). Omit for all of it.')
+
 export const exportVideo: Operation<{
   projectId?: string
   timelineId?: string
@@ -12123,6 +12132,7 @@ export const exportVideo: Operation<{
   verifyIncludeFrames?: boolean
   headless?: boolean
   captionFile?: z.infer<typeof captionFileInput>
+  range?: z.infer<typeof exportRangeInput>
 } & z.infer<typeof exportEncodingInput>> = {
   id: 'slates_export_video',
   billable: false,
@@ -12142,6 +12152,7 @@ export const exportVideo: Operation<{
       verifyIncludeFrames: z.boolean().optional().describe('Also returns sampled output frames inline as images; turns verify on.'),
       headless: z.boolean().optional().describe('true renders out of sight: the window keeps the project and timeline it shows. Requires retiming-and-headless.'),
       captionFile: captionFileInput.describe("The captions as a file beside the video, under its name; null for none. Omit for the timeline's own setting. captionPath in the answer is that file, or null when the timeline has no captions."),
+      range: exportRangeInput,
       ...exportEncodingShape,
     })
     .refine((d) => !!(d.projectId || d.timelineId), {
@@ -12165,6 +12176,8 @@ export const exportVideo: Operation<{
     if (input.captionFile != null) await desktop.requireCapability('subtitle-files', SUBTITLE_FILES)
     // An older desktop ignores headless and would move the window.
     if (input.headless) await desktop.requireCapability('retiming-and-headless', RETIMING_AND_HEADLESS)
+    // An older desktop ignores the range and would write the whole timeline.
+    if (input.range) await desktop.requireCapability('export-range', EXPORT_RANGE)
     const background = await desktop.hasCapability('export-background')
     const target = await exportTimelineTarget(desktop, input)
     const r = await desktop.post<VideoExportAnswer & Partial<ExportRun>>('/agent/timeline/export-video', {
@@ -12181,6 +12194,7 @@ export const exportVideo: Operation<{
       verifyIncludeFrames: input.verifyIncludeFrames,
       headless: input.headless,
       captionFile: input.captionFile,
+      range: input.range,
       background: background || undefined,
     }).catch((error: unknown) => {
       if (error instanceof DesktopTimeoutError && !background) {
@@ -12195,6 +12209,90 @@ export const exportVideo: Operation<{
   },
 }
 
+export const exportSound: Operation<{
+  projectId?: string; timelineId?: string; outputPath: string; overwrite?: boolean; audioBitrate?: typeof AUDIO_BITRATES[number]; headless?: boolean; range?: z.infer<typeof exportRangeInput>
+}> = {
+  id: 'slates_export_sound',
+  billable: false,
+  timelineOwnsProject: true,
+  description:
+    "Save only the finished sound of a timeline, for a podcast, a radio ad, a music mix or another editor: a WAV at full quality or a small MP3, by the ending of outputPath. It is the mix the video export plays, whole or in part (range). A Mac cannot write MP3; ask for a WAV there. A taken name gets a numbered copy; overwrite: true replaces it. It answers an exportId at once: ask slates_get_export_batch until it says completed. Free. Requires export-sound; update Slates on capability refusal.",
+  input: z.object({
+    projectId: z.string().uuid().optional().describe("The project's default timeline. This or timelineId."),
+    timelineId: z.string().uuid().optional().describe('A named cut.'),
+    outputPath: localFile('outputPath', ['wav', 'mp3']).describe('Absolute path ending in .wav or .mp3. slates_get_project_directory gives a sensible default folder.'),
+    overwrite: z.boolean().optional(),
+    audioBitrate: audioBitrateInput.optional().describe(`An MP3's kb/s (${AUDIO_BITRATES.join(', ')}); omit for the timeline's Sound bitrate. Not for a WAV.`),
+    headless: z.boolean().optional().describe('true works out of sight: the window keeps what it shows.'),
+    range: exportRangeInput,
+  }).refine((d) => !!(d.projectId || d.timelineId), { message: 'Pass projectId or timelineId' })
+    .refine((d) => d.audioBitrate === undefined || !/\.wav$/i.test(d.outputPath), { message: 'audioBitrate is for an MP3: a WAV is written whole' }),
+  async run(input, ctx) {
+    const desktop = ctx.desktop()
+    await desktop.requireCapability('export-sound', 'exporting only the sound')
+    if (input.range) await desktop.requireCapability('export-range', EXPORT_RANGE)
+    const { projectId: _projectId, timelineId: _timelineId, ...rest } = input
+    const r = await desktop.post<VideoExportAnswer & Partial<ExportRun>>('/agent/timeline/export-sound', { ...await exportTimelineTarget(desktop, input), ...rest, background: true })
+    if (!r.exportId) return exportedAnswer(desktop, input, r, input.outputPath, false)
+    return ok(r, `The sound export has started, exportId ${r.exportId}. It writes ${r.outputPath ?? input.outputPath}: ask slates_get_export_batch with projectId ${r.projectId}, that exportId and waitSeconds 45 until it says completed or failed.`)
+  },
+}
+
+export const importTimeline: Operation<{ projectId: string; path: string; sequence?: string; frameRate?: number }> = {
+  id: 'slates_import_timeline',
+  billable: false,
+  description:
+    "Open an edit made in Premiere, DaVinci Resolve or Final Cut 7 as a new timeline in this project, from an XML (Final Cut 7 XML, the kind Premiere and Resolve export) or an EDL. Nothing that is already here changes. It uses the media where the file says it is; clips whose file is not there come in as missing, and slates_find_missing_files reconnects them. notCarried lists in words what did not come over: tell the person. It runs at 24, 30 or 60 frames a second. Free. Requires timeline-import; update Slates on capability refusal.",
+  input: z.object({
+    projectId: z.string().uuid(),
+    path: localFile('path', ['xml', 'edl']).describe('Absolute path of the .xml or .edl file.'),
+    sequence: z.string().min(1).optional().describe('Which timeline, by name, when the file holds more than one.'),
+    frameRate: z.number().min(10).max(120).optional().describe("The rate an EDL was cut at, which the file does not say. Omit unless the clips land in the wrong places."),
+  }).strict(),
+  async run(input, ctx) {
+    await ctx.desktop().requireCapability('timeline-import', "opening another editor's timeline")
+    return ok(await ctx.desktop().post('/agent/timeline/import', input))
+  },
+}
+
+export const exportTimelineEdl: Operation<{ projectId?: string; timelineId?: string; outputPath: string; overwrite?: boolean }> = {
+  id: 'slates_export_timeline_edl',
+  billable: false,
+  timelineOwnsProject: true,
+  description:
+    "Save the timeline's cuts as an EDL, the plain list of cuts older editors and colour or sound houses ask for. It holds one picture track and four sound tracks, and notCarried says what was left out. For DaVinci Resolve or Premiere use slates_export_timeline_xml, which carries more. A timeline that hides a face or a plate is refused, because the file points at the footage where it still shows: export a video, or let the person turn Hide off. Never take Hide off yourself to get past it. Free. Requires timeline-import; update Slates on capability refusal.",
+  input: z.object({
+    projectId: z.string().uuid().optional(),
+    timelineId: z.string().uuid().optional(),
+    outputPath: localFile('outputPath', ['edl']).describe('Absolute path ending in .edl.'),
+    overwrite: z.boolean().optional().describe('true replaces a file already there; without it that is refused.'),
+  }).refine((d) => !!(d.projectId || d.timelineId), { message: 'Pass projectId or timelineId' }),
+  async run(input, ctx) {
+    const desktop = ctx.desktop()
+    await desktop.requireCapability('timeline-import', 'saving an EDL')
+    return ok(await desktop.post('/agent/timeline/export-edl', { ...await exportTimelineTarget(desktop, input), outputPath: input.outputPath, overwrite: input.overwrite }))
+  },
+}
+
+export const findMissingFiles: Operation<{ projectId?: string; timelineId?: string; foundAt?: string; missing?: string; apply?: boolean }> = {
+  id: 'slates_find_missing_files',
+  billable: false,
+  description:
+    "Reconnect clips whose file was moved, renamed or is on another drive. With no foundAt it lists the project's missing files. With foundAt, a folder to look in or one file's new place, it answers what it would connect (found, notFound) and changes nothing until apply: true, which reconnects every clip of the project that uses those files. Finding one file finds the others that moved with it. Applying clears Undo on the timelines it touches, so show the person what was found first. Free. Requires find-missing; update Slates on capability refusal.",
+  input: z.object({
+    projectId: z.string().uuid().optional().describe('This or timelineId.'),
+    timelineId: z.string().uuid().optional().describe('Any timeline of the project.'),
+    foundAt: absolutePath('foundAt').optional().describe("A folder to look in, or the missing file's new place."),
+    missing: z.string().min(1).optional().describe('One missing file, by the path it had, when foundAt is a file. Needs foundAt.'),
+    apply: z.boolean().optional().describe('true reconnects what was found. Needs foundAt.'),
+  }).strict().refine((d) => !!(d.projectId || d.timelineId), { message: 'Pass projectId or timelineId' })
+    .refine((d) => d.foundAt !== undefined || (d.missing === undefined && d.apply === undefined), { message: "Give foundAt: the file's new place, or a folder to look in" }),
+  async run(input, ctx) {
+    await ctx.desktop().requireCapability('find-missing', 'finding moved files')
+    return ok(await ctx.desktop().post('/agent/timeline/find-missing', input))
+  },
+}
+
 export const exportTimelineXml: Operation<{
   projectId?: string
   timelineId?: string
@@ -12204,7 +12302,7 @@ export const exportTimelineXml: Operation<{
   id: 'slates_export_timeline_xml',
   timelineOwnsProject: true,
   description:
-    "Export the project's timeline as FCP7/XMEML XML — the file DaVinci Resolve imports directly (File → Import → Timeline) to recreate the edit with references to the original clip media on disk. Use this for DaVinci Resolve or Premiere; current Final Cut Pro requires FCPXML, which this tool does not export. Newer apps write each file's own timecode, switch off muted clips, and export constant speed changes and ramps as Time Remap on picture and sound. In 1.6.27 and older, a ramp's sound plays at one average speed. Each graded shot's colour goes beside the XML as a LUT, named in the clip's comment, because this file format cannot hold a grade: tell the person to put them on in Resolve or Premiere, and what leftOut says a LUT could not hold. Pass an absolute outputPath ending in .xml; fails if the file exists unless overwrite=true. Use projectId for the default timeline or timelineId for a named cut. If you give both, the timeline must belong to that project.",
+    "Export the project's timeline as FCP7/XMEML XML — the file DaVinci Resolve imports directly (File → Import → Timeline) to recreate the edit with references to the original clip media on disk. Use this for DaVinci Resolve or Premiere; current Final Cut Pro requires FCPXML, which this tool does not export. Newer apps write each file's own timecode, switch off muted clips, and export constant speed changes and ramps as Time Remap on picture and sound. In 1.6.27 and older, a ramp's sound plays at one average speed. Each graded shot's colour goes beside the XML as a LUT, named in the clip's comment, because this file format cannot hold a grade: tell the person to put them on in Resolve or Premiere, and what leftOut says a LUT could not hold. A timeline that hides a face or a plate is refused, because the file points at the footage where it still shows: export a video, or let the person turn Hide off; never take Hide off yourself to get past it. Pass an absolute outputPath ending in .xml; fails if the file exists unless overwrite=true. Use projectId for the default timeline or timelineId for a named cut. If you give both, the timeline must belong to that project.",
   input: z
     .object({
       projectId: z.string().uuid().optional(),
@@ -17528,6 +17626,10 @@ export const ALL_OPERATIONS: ReadonlyArray<Operation<unknown>> = [
   previsPatch as unknown as Operation<unknown>,
   previsBake as unknown as Operation<unknown>,
   exportTimelineXml as unknown as Operation<unknown>,
+  exportSound as unknown as Operation<unknown>,
+  importTimeline as unknown as Operation<unknown>,
+  exportTimelineEdl as unknown as Operation<unknown>,
+  findMissingFiles as unknown as Operation<unknown>,
   revealFile as unknown as Operation<unknown>,
   updateProject as unknown as Operation<unknown>,
   deleteProject as unknown as Operation<unknown>,

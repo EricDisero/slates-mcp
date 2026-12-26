@@ -86,6 +86,11 @@ refuses('slates_export_video', { projectId, outputPath: 'C:\\Users\\me\\AppData\
 refuses('slates_export_video', { projectId, outputPath: 'ad.mp4' }, /absolute path/)
 accepts('slates_export_timeline_xml', { projectId, outputPath: '/Users/me/ad.xml' })
 refuses('slates_export_timeline_xml', { projectId, outputPath: '/Users/me/ad.mp4' }, /must end in \.xml/)
+accepts('slates_export_timeline_edl', { projectId, outputPath: '/Users/me/ad.edl' })
+refuses('slates_export_timeline_edl', { projectId, outputPath: '/Users/me/run.sh' }, /must end in \.edl/)
+refuses('slates_export_sound', { projectId, outputPath: '/Users/me/run.sh' }, /must end in \.wav/)
+refuses('slates_import_timeline', { projectId, path: '/Users/me/.ssh/id_ed25519' }, /must end in \.xml/)
+refuses('slates_find_missing_files', { projectId, foundAt: '\\\\server\\share' }, /network path/)
 accepts('slates_get_template', {})
 accepts('slates_get_template', { path: '/Users/me/board.slatestemplate' })
 refuses('slates_get_template', { path: '/Users/me/board.json' }, /must end in/)
@@ -213,7 +218,7 @@ for (const id of ['slates_blender_execute', 'slates_export_template']) {
     `${id} is advertised as destructive`
   )
 }
-for (const id of ['slates_export_assets', 'slates_export_video', 'slates_export_timeline_xml']) {
+for (const id of ['slates_export_assets', 'slates_export_video', 'slates_export_timeline_xml', 'slates_export_timeline_edl', 'slates_export_sound']) {
   assert.equal(op(id).annotations.destructiveHint, false, `${id} never overwrites unasked, so it stays routine`)
 }
 assert.equal(op('slates_blender_scene').annotations.readOnlyHint, true)
