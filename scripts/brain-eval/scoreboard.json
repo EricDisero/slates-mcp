@@ -1,17 +1,17 @@
 {
   "about": "The approved brain's slates-mcp commit, slates-api commit and brain hash. brain-review.mjs --approve moves both repos' pins once the free checks pass, --back returns them to `previous`.",
-  "approvedCommit": "cea0e94",
-  "approvedBrainHash": "8db2d72234add6ed",
-  "approvedApiCommit": "de36f15c2873c768cf695ecc583ade4e5edc5e7e",
+  "approvedCommit": "1e4c650",
+  "approvedBrainHash": "e11248260839e5d6",
+  "approvedApiCommit": "7fb8342eb8633713516465f2adb4633eb833f985",
   "approvedOn": "2026-12-26",
   "lastApproval": {
-    "from": "619f874",
-    "why": "A pin lies flat on the surface it tracked: seen on the alley fight ad, where the standing letters needed their own 3D render"
+    "from": "cea0e94",
+    "why": "Eric on the fight ads: music that switches back and forth is unacceptable, every film needs a through line"
   },
   "previous": {
-    "approvedCommit": "619f874",
-    "approvedBrainHash": "b305e7fa30caada3",
-    "approvedApiCommit": "b4983b83eed7e906436011ccfd9cd031eab4da0d",
+    "approvedCommit": "cea0e94",
+    "approvedBrainHash": "8db2d72234add6ed",
+    "approvedApiCommit": "de36f15c2873c768cf695ecc583ade4e5edc5e7e",
     "approvedOn": "2026-12-26"
   }
 }
