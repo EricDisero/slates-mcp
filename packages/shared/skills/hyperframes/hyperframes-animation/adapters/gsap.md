@@ -49,7 +49,7 @@ Always use **camelCase** property names (e.g. `backgroundColor`, `rotationX`).
 - **repeat** — finite number; never `-1` in HyperFrames. Compute repeats from the visible duration.
 - **yoyo** — alternates direction with repeat.
 - **overwrite** — `false` (default), `true`, or `"auto"`.
-- **immediateRender** — default `true` for from()/fromTo(). Set `false` on later tweens targeting the same property+element.
+- **immediateRender** — default `true` for from()/fromTo(). So a `fromTo` shows its from-state from 0 s, not from its position. Set `false` on a later tween of the same property+element, and on any later `fromTo` whose from-state is visible (a montage layer, a white flash, an exit), or it covers everything before it.
 - **onComplete**, **onStart**, **onUpdate** — callbacks.
 
 For transforms, autoAlpha, clearProps, and SVG specifics see `./gsap-transforms-and-perf.md`.

@@ -33,7 +33,18 @@ itself (render-time, source file untouched) instead of re-encoding with ffmpeg.
 
 ```bash
 printf "file '%s'\n" a.mp4 b.mp4 c.mp4 > list.txt
-ffmpeg -f concat -safe 0 -i list.txt -c copy out.mp4
+ffmpeg -f concat -safe 0 -i list.txt -c:v copy -af aresample=async=1:min_hard_comp=0.01 -c:a aac out.mp4
+```
+
+This copies the picture and re-encodes only the sound. With `-c copy` each clip keeps its AAC padding, so the
+sound drifts as joins add up.
+
+Every clip needs sound with the same sample rate and channel count. Convert any that isn't 48 kHz stereo, and give a
+silent clip a silent track: if the first clip has none, the whole file has none.
+
+```bash
+ffmpeg -i in.mp4 -c:v copy -c:a aac -ar 48000 -ac 2 out.mp4                                   # has sound
+ffmpeg -i in.mp4 -f lavfi -i anullsrc=r=48000:cl=stereo -c:v copy -c:a aac -shortest out.mp4  # no sound
 ```
 
 ## Silence-cut / highlight: trim dead air, grab the best moment
