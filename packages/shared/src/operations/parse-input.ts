@@ -2,6 +2,7 @@ import { z } from 'zod/v3'
 import type { Operation, OperationContext, OperationResult } from './index.js'
 import { onItsAccount } from './approved-account.js'
 import { refusingUnknown } from './known-fields.js'
+import { oldView } from './old-names.js'
 
 /**
  * THE ONE PATH FROM A CALLER'S RAW ARGUMENTS TO `op.run`.
@@ -178,6 +179,10 @@ export function prepareOperation<I>(
 ): { ok: true; call: PreparedOperation<I> } | { ok: false; message: string } {
   const parsed = parseOperationInput(op, raw)
   if (!parsed.ok) return parsed
+  // Zod copies the declared fields. Keep the old name's reply shape on this call alone.
+  if (raw && typeof raw === 'object' && oldView in raw && parsed.input && typeof parsed.input === 'object') {
+    Object.assign(parsed.input, { [oldView]: raw[oldView] })
+  }
   const call: PreparedOperation<I> = {
     op,
     input: parsed.input,

@@ -116,7 +116,7 @@ import {
 import {
   annotate, groupFor, tierFor, toolDefinitions, nearestTools, searchTools, GROUP_SUMMARY, OPERATION_GROUPS,
 } from './surface.js'
-import { currentName, oldName, OLD_NAMES } from './old-names.js'
+import { currentName, oldName, oldViewOf, OLD_NAMES } from './old-names.js'
 
 export interface OperationContext {
   cloud: () => SlatesCloudClient
@@ -3780,10 +3780,16 @@ export const lookAtAssets: Operation<{ assets: string[]; projectId?: string; fra
       return [{ ...row, pictures: shown.map(({ data: _pixels, ...picture }) => picture) }]
     })
     const skipped = errors.length ? ` Not shown: ${errors.map((e) => `${e.asset_id} (${e.error})`).join('; ')}.` : ''
+    const view = oldViewOf(input)
+    const thumbnails = () => assets.map(({ pictures, ...row }) => ({ ...row, ...pictures[0] }))
+    const data = view === 'batch' ? { images: thumbnails(), errors }
+      : view === 'image' ? thumbnails()[0]
+        : view === 'frames' ? { ...seen.get(ids[0])?.row, frames: assets[0].pictures }
+          : { assets, errors }
     return {
       text: `${said.join(' ')}${skipped} Use these names with the user: they match the badges in Media.`,
       images: images.map(({ data, mimeType }) => ({ data, mimeType })),
-      data: { assets, errors },
+      data,
     }
   },
 }
@@ -13520,7 +13526,10 @@ export const listLibrary: Operation<{ projectId: string }> = {
   input: z.object({ projectId: z.string().uuid() }),
   async run(input, ctx) {
     await ctx.desktop().requireCapability('library', 'the Library')
-    return ok(await ctx.desktop().get('/agent/library', { projectId: input.projectId }))
+    // The app owns the category filters and the original row shapes (identityAssetId, referenceAssetId, ...).
+    const view = oldViewOf(input)
+    const route = view === 'character' ? '/agent/characters' : view === 'environment' ? '/agent/environments' : view === 'style' ? '/agent/styles' : '/agent/library'
+    return ok(await ctx.desktop().get(route, { projectId: input.projectId }))
   },
 }
 
@@ -13557,6 +13566,8 @@ export const createLibraryItem: Operation<{
         : categoryId === 'looks' ? (await desktop.post<{ style: { id: string } }>('/agent/styles', body)).style
           : null
     if (made) {
+      const view = oldViewOf(input)
+      if (view) return imageAssetId ? updateTypedItem(desktop, view, made.id, image) : ok({ [view]: made })
       return ok(await desktop.post('/agent/library/items/update', { id: made.id, data: { ...(input.style ? { style: input.style } : {}), ...image } }))
     }
     await requireLibraryRefs(desktop, input.projectId, [], [categoryId])
@@ -13564,6 +13575,20 @@ export const createLibraryItem: Operation<{
     if (!imageAssetId) return ok(created)
     return ok(await desktop.post('/agent/library/items/update', { id: created.item.id, data: image }))
   },
+}
+
+// These routes check the kind at the write itself, even with no open project,
+// and return the same typed row as the old list.
+async function updateTypedItem(desktop: SlatesDesktopClient, view: ReturnType<typeof oldViewOf>, id: string, change: {
+  name?: string; description?: string; style?: string; imageAssetId?: string | null; sheetAssetId?: null; voiceAssetId?: string | null
+}): Promise<OperationResult> {
+  const { name, description, style, imageAssetId, sheetAssetId, voiceAssetId } = change
+  if (view === 'style') return ok(await desktop.post('/agent/styles/update', { id, data: { name, description, imageAssetId } }))
+  if (view === 'environment') return ok(await desktop.post('/agent/environments/update', { id, data: { name, description, style, referenceAssetId: imageAssetId } }))
+  if (view !== 'character') throw new Error('Unknown Library item kind.')
+  return ok(await desktop.post('/agent/characters/update', {
+    id, data: { name, description, style, identityAssetId: imageAssetId, expressionAssetId: sheetAssetId, voiceAssetId },
+  }))
 }
 
 export const updateLibraryItem: Operation<{
@@ -13610,6 +13635,13 @@ export const updateLibraryItem: Operation<{
     const resolved = await resolveAssetRefs(ctx, input.projectId, input.projectId ? refs : refs.filter((r) => !UUID_RE.test(r.trim())))
     const assetId = (ref: string): string => resolved.get(ref)?.id ?? ref.trim()
     const asset = (ref: string | null | undefined): string | null | undefined => (typeof ref === 'string' ? assetId(ref) : ref)
+    const view = oldViewOf(input)
+    if (view) {
+      if (input.categoryId || input.retagShots !== undefined || input.extraAssetIds || input.palette ||
+          (view !== 'character' && (input.sheetAssetId !== undefined || input.voiceAssetId !== undefined)) ||
+          (view === 'style' && input.style !== undefined)) throw new Error('Use slates_update_library_item for those fields.')
+      return updateTypedItem(ctx.desktop(), view, input.itemId, { ...change, imageAssetId: asset(input.imageAssetId), voiceAssetId: asset(input.voiceAssetId) })
+    }
     return ok(
       await ctx.desktop().post('/agent/library/items/update', {
         id: input.itemId,

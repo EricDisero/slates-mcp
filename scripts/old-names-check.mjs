@@ -32,6 +32,11 @@ const second = { id: id(12), code: 'IMG-A2', type: 'image', label: 'Door', proje
 const clip = { id: id(13), code: 'VID-V1', type: 'video', label: 'Walk', projectId }
 const sound = { id: id(14), code: 'AUD-S1', type: 'audio', label: 'Rain', projectId }
 const assets = [picture, second, clip, sound]
+const library = {
+  character: { id: itemId, identityAssetId: picture.id },
+  environment: { id: id(20), referenceAssetId: second.id },
+  style: { id: id(21), imageAssetId: picture.id },
+}
 
 // ── 1. One tool, two names ──
 const listed = new Set(ALL_OPERATIONS.map((op) => op.id))
@@ -80,14 +85,20 @@ async function call(name, given, { flags, without, shots = {}, usual = null, spe
     'GET /agent/shots/get': (q) => ({ shot: { id: q.id === elsewhere ? elsewhere : shotId, code: q.id, projectId: q.id === elsewhere ? id(98) : projectId, frameIds: Object.keys(shots) } }),
     'GET /agent/timeline': (q) => ({ timeline: { id: other, projectId: q.projectId, tracks: [{ clips: [{ id: clip.id }] }] } }),
     'GET /agent/folders': () => ({ folders: [{ id: itemId }, { id: other }] }),
-    'GET /agent/library': () => ({ categories: [{ id: other }], items: [{ id: itemId, projectId, kind: 'thing' }] }),
+    'GET /agent/library': () => ({ categories: [{ id: other }], items: Object.values(library) }),
     'GET /agent/shots': (q) => ({ shots: shots[q.frameId] }),
     'GET /agent/storyboards': () => ({ storyboards: [{ id: other }] }),
     'GET /agent/scenes/full': () => ({ scenes: [{ frames: [{ id: frameId }] }] }),
-    'POST /agent/characters': () => ({ character: { id: itemId } }),
-    'POST /agent/environments': () => ({ environment: { id: itemId } }),
-    'POST /agent/styles': () => ({ style: { id: itemId } }),
     'POST /agent/library/items': () => ({ item: { id: itemId } }),
+  }
+  for (const [kind, row] of Object.entries(library)) {
+    const route = '/agent/' + kind + 's'
+    answers['GET ' + route] = () => ({ [kind + 's']: [row] })
+    answers['POST ' + route] = () => ({ [kind]: row })
+    answers['POST ' + route + '/update'] = ({ id, data }) => {
+      if ((kind === 'style') !== (id === library.style.id)) throw new Error(kind + ' not found')
+      return { [kind]: { ...row, ...data } }
+    }
   }
   const quiet = ['GET /agent/account/read', 'GET /agent/assets', 'GET /agent/assets/path', 'GET /agent/shots/get', 'GET /agent/shots', 'GET /agent/storyboards', 'GET /agent/scenes/full']
   quiet.push('GET /agent/timeline', 'GET /agent/timelines', 'GET /agent/timeline/variants', 'GET /agent/folders')
@@ -166,10 +177,10 @@ await sends('slates_update_library_item', { projectId, itemId, name: 'Here' }, [
 
 // ── 2. The old shapes ──
 const image = ['GET /agent/assets/image', { id: picture.id, fullRes: false }]
-await sends('slates_get_asset_image', { id: picture.id }, [image])
+const thumbnail = await sends('slates_get_asset_image', { id: picture.id }, [image])
 await sends('slates_get_asset_image', { assetId: picture.id, fullRes: true }, [['GET /agent/assets/image', { id: picture.id, fullRes: true }]])
-await sends('slates_get_assets_batch', { ids: [picture.id, second.id] }, [['POST /agent/assets/batch-images', { ids: [picture.id, second.id] }]])
-await sends('slates_get_asset_video_frames', { id: clip.id }, [['GET /agent/assets/video-frames', { id: clip.id, count: 3 }]])
+const batch = await sends('slates_get_assets_batch', { ids: [picture.id, second.id] }, [['POST /agent/assets/batch-images', { ids: [picture.id, second.id] }]])
+const stills = await sends('slates_get_asset_video_frames', { id: clip.id }, [['GET /agent/assets/video-frames', { id: clip.id, count: 3 }]])
 await sends('slates_get_asset_video_frames', { id: clip.id, count: 8 }, [['GET /agent/assets/video-frames', { id: clip.id, count: 8 }]])
 await refuses('slates_get_assets_batch', { ids: Array.from({ length: 9 }, (_, i) => id(20 + i)) }, /at most 8/)
 await sends('slates_delete_frame', { frameId }, [['POST /agent/frames/delete', { id: frameId }]])
@@ -178,20 +189,36 @@ await sends('slates_get_ad_winners', { projectId }, [['GET /agent/meta/winners',
 const brokenDown = await sends('slates_break_down_winning_ad', { adId: '123', platform: 'google', build: false, name: 'n'.repeat(90), model: '' },
   [['POST /agent/reference/winning-ads/breakdown', { adId: '123', platform: 'google', build: false, name: 'n'.repeat(90) }]])
 assert.equal(brokenDown.data.ad, '123', 'the ad it read is still in the answer')
-for (const kind of ['characters', 'environments', 'styles']) await sends(`slates_list_${kind}`, { projectId }, [['GET /agent/library', { projectId }]])
-for (const [old, route, extra] of [['character', '/agent/characters', { style: 'anime' }], ['environment', '/agent/environments', { style: 'anime' }], ['style', '/agent/styles', {}]]) {
-  await sends(`slates_create_${old}`, { projectId, name: 'Mara', description: 'tall', ...extra },
-    [[`POST ${route}`, { projectId, name: 'Mara', description: 'tall', ...extra }], ['POST /agent/library/items/update', { id: itemId, data: extra }]])
+const identity = 'slates_set_character_identity_asset'
+const cliIdentity = await call(identity, undefined, { flags: ['--characterId', itemId, '--assetId', elsewhere], usual: projectId })
+assert.equal(cliIdentity.data?.character?.identityAssetId, elsewhere, 'the saved project does not constrain the old identity command')
+assert.equal(thumbnail.data.asset_id, picture.id)
+assert.deepEqual(batch.data.images.map(i => i.asset_id), [picture.id, second.id])
+assert.deepEqual(stills.data.frames.map(f => f.timestamp_seconds), [0, 1, 2])
+assert.equal((await call('slates_list_library', { projectId })).data.items.length, 3)
+const update = (kind, data) => [[`POST /agent/${kind}s/update`, { id: library[kind].id, data }]]
+for (const [kind, row] of Object.entries(library)) {
+  const route = '/agent/' + kind + 's'
+  const list = await sends(`slates_list_${kind}s`, { projectId }, [[`GET ${route}`, { projectId }]])
+  assert.deepEqual(list.data, { [kind + 's']: [row] })
+  assert.deepEqual(JSON.parse(list.text), list.data)
+  const body = { projectId, name: 'Mara', description: 'tall', ...(kind === 'style' ? {} : { style: 'anime' }) }
+  assert.deepEqual((await sends('slates_create_' + kind, body, [['POST ' + route, body]])).data, { [kind]: row })
+  const name = 'slates_update_' + kind
+  const field = kind + 'Id'
+  const changed = await sends(name, undefined, update(kind, { name: 'New' }), { flags: ['--' + field, row.id, '--name', 'New'], usual: elsewhere })
+  assert.deepEqual(changed.data, { [kind]: { ...row, name: 'New' } })
+  assert.match((await call(name, { [field]: kind === 'style' ? itemId : library.style.id, name: 'Wrong' })).refused, /not found/)
+  await refuses(name, { [field]: elsewhere, projectId, name: 'Wrong' }, /project/)
 }
-const update = (data) => [['POST /agent/library/items/update', { id: itemId, data }]]
-await sends('slates_set_character_identity_asset', { characterId: itemId, assetId: picture.id }, update({ imageAssetId: picture.id, sheetAssetId: null }))
-await sends('slates_update_character', { characterId: itemId, name: 'Mara', voiceAssetId: null }, update({ name: 'Mara', voiceAssetId: null }))
-await sends('slates_update_environment', { environmentId: itemId, referenceAssetId: null }, update({ imageAssetId: null }))
-await sends('slates_set_character_identity_asset', { characterId: itemId, assetId: null }, update({ imageAssetId: null, sheetAssetId: null }))
+await sends(identity, { characterId: itemId, assetId: picture.id }, update('character', { identityAssetId: picture.id, expressionAssetId: null }))
+await sends('slates_update_character', { characterId: itemId, name: 'Mara', voiceAssetId: null }, update('character', { name: 'Mara', voiceAssetId: null }))
+await sends('slates_update_environment', { environmentId: library.environment.id, referenceAssetId: null }, update('environment', { referenceAssetId: null }))
+await sends(identity, { characterId: itemId, assetId: null }, update('character', { identityAssetId: null, expressionAssetId: null }))
 await refuses('slates_set_character_identity_asset', { characterId: itemId }, /Nothing to change/)
-await sends('slates_update_style', { styleId: itemId, imageAssetId: picture.id }, update({ imageAssetId: picture.id }))
+await sends('slates_update_style', { styleId: library.style.id, imageAssetId: picture.id }, update('style', { imageAssetId: picture.id }))
 // An id needs no open project to be read in; the app checks whose it is.
-await sends('slates_update_character', { characterId: itemId, voiceAssetId: elsewhere }, update({ voiceAssetId: elsewhere }))
+await sends('slates_update_character', { characterId: itemId, voiceAssetId: elsewhere }, update('character', { voiceAssetId: elsewhere }))
 // The old deletes took their own kind only, and the app checks it as it deletes.
 for (const [old, field, route] of [['character', 'characterId', 'characters'], ['environment', 'environmentId', 'characters'], ['style', 'styleId', 'styles']]) {
   await sends(`slates_delete_${old}`, { [field]: itemId }, [[`POST /agent/${route}/delete`, { id: itemId }]])
@@ -273,7 +300,7 @@ assert.deepEqual(OLD_NAMES.map((old) => old.id).filter((old) => !tried.has(old))
 // The CLI's flags are the old ones, and are read by the new tool's types: a list splits on commas, null is null.
 await sends('slates_get_assets_batch', undefined, [['POST /agent/assets/batch-images', { ids: [picture.id, second.id] }]], { flags: ['--ids', `${picture.id},${second.id}`] })
 await sends('slates_get_asset_video_frames', undefined, [['GET /agent/assets/video-frames', { id: clip.id, count: 2 }]], { flags: ['--input', JSON.stringify({ id: clip.id }), '--count', '2'] })
-await sends('slates_update_style', undefined, update({ imageAssetId: null }), { flags: ['--styleId', itemId, '--imageAssetId', 'null'] })
+await sends('slates_update_style', undefined, update('style', { imageAssetId: null }), { flags: ['--styleId', library.style.id, '--imageAssetId', 'null'] })
 // A field neither shape has is refused by name, as for any tool that changes something.
 await refuses('slates_delete_character', { characterId: itemId, colour: 'red' }, /colour/)
 
@@ -309,7 +336,7 @@ await refuses('slates_look_at_assets', { projectId, assets: [picture.id, elsewhe
 await refuses('slates_delete_shot', { shotId: 'SHOT-A1', frameId }, /one of shotId or frameId/)
 
 await sends('slates_create_library_item', { projectId, categoryId: 'looks', name: 'Grain', style: 'anime', imageAssetId: 'IMG-A1' },
-  [['POST /agent/styles', { projectId, name: 'Grain', style: 'anime' }], ['POST /agent/library/items/update', { id: itemId, data: { style: 'anime', imageAssetId: picture.id } }]])
+  [['POST /agent/styles', { projectId, name: 'Grain', style: 'anime' }], ['POST /agent/library/items/update', { id: library.style.id, data: { style: 'anime', imageAssetId: picture.id } }]])
 await sends('slates_create_library_item', { projectId, categoryId: other, name: 'Candle' }, [['POST /agent/library/items', { projectId, categoryId: other, name: 'Candle' }]])
 await refuses('slates_create_library_item', { projectId, categoryId: 'props', name: 'Candle' }, /categoryId/)
 await refuses('slates_create_library_item', { projectId, categoryId: 'looks', name: 'Grain', imageAssetId: 'IMG-Z9' }, /IMG-Z9/)
@@ -338,7 +365,8 @@ for (const [file, start, end, name] of [
     req.on('data', (part) => { body += part }).on('end', () => {
       if (req.url.startsWith('/agent/frames/delete')) asked.push(JSON.parse(body))
       res.setHeader('content-type', 'application/json')
-      res.end(JSON.stringify(req.url.startsWith('/agent/healthz') ? { ok: true, service: 'slates-agent', agentApiVersion: 2, capabilities: [] } : { success: true, deleted: frameId }))
+      if (req.url.startsWith('/agent/characters?')) return res.end(JSON.stringify({ characters: [library.character] }))
+      res.end(JSON.stringify(req.url.startsWith('/agent/healthz') ? { ok: true, service: 'slates-agent', agentApiVersion: 2, capabilities: ['library'] } : { success: true, deleted: frameId }))
     })
   })
   await new Promise((up) => app.listen(0, '127.0.0.1', up))
@@ -377,6 +405,8 @@ for (const [file, start, end, name] of [
     assert.equal(asked.length, 3, 'the MCP server runs both names')
     assert.ok(!old.isError)
     assert.deepEqual(old.structuredContent, now.structuredContent, 'and answers them alike')
+    const people = await answer(6, { method: 'tools/call', params: { name: 'slates_list_characters', arguments: { projectId } } })
+    assert.deepEqual(people.structuredContent, { characters: [library.character] })
     const { tools } = await answer(4, { method: 'tools/list', params: {} })
     assert.deepEqual(tools.filter((tool) => OLD_NAMES.some((row) => row.id === tool.name)), [])
   } finally {

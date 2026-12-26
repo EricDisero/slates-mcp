@@ -26,6 +26,14 @@ export interface OldName {
 const renamed = (names: Record<string, string>) => (given: Fields): Fields =>
   Object.fromEntries(Object.entries(given).map(([field, value]) => [names[field] && !(names[field] in given) ? names[field] : field, value]))
 const same = renamed({})
+// Only the adapter can request a historical reply. A symbol stays out of the
+// tool schema, command-line flags and JSON sent to the app.
+export const oldView = Symbol('oldView')
+type View = 'character' | 'environment' | 'style' | 'image' | 'batch' | 'frames'
+const asView = (view: View, convert: OldName['input'] = same) => (given: Fields) => ({ ...convert(given), [oldView]: view })
+export function oldViewOf(input: object): View | undefined {
+  return (input as { [oldView]?: View })[oldView]
+}
 /** One asset, which was `id` (or `assetId`, the name most tools use), in the list the new tool takes. */
 const oneAsset = ({ id, assetId = id, ...rest }: Fields): Fields => ({ ...rest, ...(assetId === undefined ? {} : { assets: [assetId] }) })
 const inCategory = (categoryId: string) => (given: Fields): Fields => ({ ...given, categoryId })
@@ -56,26 +64,26 @@ export const OLD_NAMES: readonly OldName[] = [
   { id: 'slates_blender_search_docs', to: 'slates_blender_docs', input: sameTarget('query', 'identifier') },
   { id: 'slates_delete_frame', to: 'slates_delete_shot', input: sameTarget('frameId', 'shotId'), since: MERGED_IN, noProject: true },
 
-  { id: 'slates_get_asset_image', to: 'slates_look_at_assets', input: oneAsset, since: MERGED_IN, noProject: true },
-  { id: 'slates_get_assets_batch', to: 'slates_look_at_assets', input: renamed({ ids: 'assets' }), since: MERGED_IN, noProject: true },
-  { id: 'slates_get_asset_video_frames', to: 'slates_look_at_assets', input: (given) => renamed({ count: 'frames' })(oneAsset(given)), since: MERGED_IN, noProject: true },
+  { id: 'slates_get_asset_image', to: 'slates_look_at_assets', input: asView('image', oneAsset), since: MERGED_IN, noProject: true },
+  { id: 'slates_get_assets_batch', to: 'slates_look_at_assets', input: asView('batch', renamed({ ids: 'assets' })), since: MERGED_IN, noProject: true },
+  { id: 'slates_get_asset_video_frames', to: 'slates_look_at_assets', input: asView('frames', (given) => renamed({ count: 'frames' })(oneAsset(given))), since: MERGED_IN, noProject: true },
 
   { id: 'slates_get_ad_winners', to: 'slates_get_my_ad_results', input: same, since: MERGED_IN },
   { id: 'slates_break_down_winning_ad', to: 'slates_break_down_reference', input: (given) =>
     Object.fromEntries(Object.entries(given).filter(([field, value]) => value !== '' || !BLANK_IS_ABSENT.has(field))) },
 
-  { id: 'slates_list_characters', to: 'slates_list_library', input: same },
-  { id: 'slates_list_environments', to: 'slates_list_library', input: same },
-  { id: 'slates_list_styles', to: 'slates_list_library', input: same },
-  { id: 'slates_create_character', to: 'slates_create_library_item', input: inCategory('characters') },
-  { id: 'slates_create_environment', to: 'slates_create_library_item', input: inCategory('locations') },
-  { id: 'slates_create_style', to: 'slates_create_library_item', input: inCategory('looks') },
+  { id: 'slates_list_characters', to: 'slates_list_library', input: asView('character') },
+  { id: 'slates_list_environments', to: 'slates_list_library', input: asView('environment') },
+  { id: 'slates_list_styles', to: 'slates_list_library', input: asView('style') },
+  { id: 'slates_create_character', to: 'slates_create_library_item', input: asView('character', inCategory('characters')) },
+  { id: 'slates_create_environment', to: 'slates_create_library_item', input: asView('environment', inCategory('locations')) },
+  { id: 'slates_create_style', to: 'slates_create_library_item', input: asView('style', inCategory('looks')) },
   // A new identity, or none, also dropped the expression sheet drawn from the old one.
-  { id: 'slates_set_character_identity_asset', to: 'slates_update_library_item', input: (given) =>
-    ({ ...renamed({ characterId: 'itemId', assetId: 'imageAssetId' })(given), ...('assetId' in given ? { sheetAssetId: null } : {}) }) },
-  { id: 'slates_update_character', to: 'slates_update_library_item', input: renamed({ characterId: 'itemId' }) },
-  { id: 'slates_update_environment', to: 'slates_update_library_item', input: renamed({ environmentId: 'itemId', referenceAssetId: 'imageAssetId' }) },
-  { id: 'slates_update_style', to: 'slates_update_library_item', input: renamed({ styleId: 'itemId' }) },
+  { id: 'slates_set_character_identity_asset', to: 'slates_update_library_item', noProject: true, input: asView('character', (given) =>
+    ({ ...renamed({ characterId: 'itemId', assetId: 'imageAssetId' })(given), ...('assetId' in given ? { sheetAssetId: null } : {}) })) },
+  { id: 'slates_update_character', to: 'slates_update_library_item', noProject: true, input: asView('character', renamed({ characterId: 'itemId' })) },
+  { id: 'slates_update_environment', to: 'slates_update_library_item', noProject: true, input: asView('environment', renamed({ environmentId: 'itemId', referenceAssetId: 'imageAssetId' })) },
+  { id: 'slates_update_style', to: 'slates_update_library_item', noProject: true, input: asView('style', renamed({ styleId: 'itemId' })) },
   { id: 'slates_delete_character', to: 'slates_delete_library_item', input: ofKind('thing', 'characterId') },
   { id: 'slates_delete_environment', to: 'slates_delete_library_item', input: ofKind('thing', 'environmentId') },
   { id: 'slates_delete_style', to: 'slates_delete_library_item', input: ofKind('look', 'styleId') },
