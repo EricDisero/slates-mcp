@@ -3081,7 +3081,8 @@ export const estimateGenerationCost: Operation<{
     // paid for on every turn of every session and read once — this is paid for
     // only by the call that is about to use the model.
     // A tool or engine key (upscale, the reasoning model) has no guide and gets no card.
-    const skill = resolveGuideTopic(input.model)
+    // Of the model that would run: bare `seedance` is 2.0 to generate, and the 2.5 guide to somebody asking about Seedance.
+    const skill = resolveGuideTopic(video?.model ?? input.model)
     // From the user's brain: their My brain card for this model rides first when they wrote one (craft-cards.ts).
     const repeated = !!skill && !input.includeGuide && hasGuide(ctx, skill)
     const card = skill && !repeated ? describeCraftCard(skill, brainSkills().skills[skill]) : ''
@@ -3720,9 +3721,8 @@ export const lookAtAssets: Operation<{ assets: string[]; projectId?: string; fra
   async run(input, ctx) {
     const desktop = ctx.desktop()
     const refs = [...new Set(input.assets.map((ref) => ref.trim()))]
-    // Only a code needs the project's list: an id may be from any project.
-    const codes = refs.filter((ref) => !UUID_RE.test(ref))
-    const resolved = await resolveAssetRefs(ctx, input.projectId, codes)
+    // With a project named, everything asked for is in it. With none, an id may be from any project and only a code needs the list.
+    const resolved = await resolveAssetRefs(ctx, input.projectId, input.projectId ? refs : refs.filter((ref) => !UUID_RE.test(ref)))
     const errors: Array<{ asset_id: string; error: string }> = []
     let refusal: unknown
     const orNote = <T,>(id: string, read: Promise<T>): Promise<T | null> => read.catch((error: unknown) => {
@@ -13536,6 +13536,7 @@ export const updateLibraryItem: Operation<{
   categoryId?: string
   retagShots?: boolean
   imageAssetId?: string | null
+  sheetAssetId?: null
   voiceAssetId?: string | null
   extraAssetIds?: string[]
   palette?: string[]
@@ -13552,6 +13553,7 @@ export const updateLibraryItem: Operation<{
     categoryId: z.string().uuid().optional(),
     retagShots: z.boolean().optional().describe('Only with categoryId or name. Default true: Shots that mention the item follow a move or a rename that changes how it is mentioned.'),
     imageAssetId: z.string().min(1).nullable().optional().describe('UUID or badge code; null clears.'),
+    sheetAssetId: z.null().optional().describe("null drops a character's expression sheet: pass it when the new picture is of a different face, or to leave the character with no picture at all."),
     voiceAssetId: z.string().min(1).nullable().optional().describe('An AUDIO asset, UUID or badge code; null detaches.'),
     extraAssetIds: z.array(z.string().min(1)).max(24).optional().describe('More pictures of it, in order: UUIDs or badge codes of pictures in this project. [] clears.'),
     palette: z.array(z.string().min(1)).max(6).optional().describe('Its colours: #rrggbb, #rgb or rgb(r, g, b). [] clears.'),
@@ -13561,10 +13563,13 @@ export const updateLibraryItem: Operation<{
     if (input.extraAssetIds !== undefined || input.palette !== undefined) {
       await ctx.desktop().requireCapability('product-intake', "a Library item's extra pictures and colours")
     }
-    const refs = [input.imageAssetId, input.voiceAssetId, ...(input.extraAssetIds ?? [])].filter((r): r is string => typeof r === 'string')
-    const resolved = await resolveAssetRefs(ctx, input.projectId, refs, { anyProject: true })
-    const asset = (ref: string | null | undefined): string | null | undefined =>
-      typeof ref === 'string' ? resolved.id(ref) : ref
+    const { projectId: _project, itemId: _item, retagShots: _retag, ...change } = input
+    if (Object.values(change).every((value) => value === undefined)) throw new Error('Nothing to change: give a field to update.')
+    // Only a code needs a project to be read in; the app checks that an id belongs to the item's project.
+    const codes = [input.imageAssetId, input.voiceAssetId, ...(input.extraAssetIds ?? [])].filter((r): r is string => typeof r === 'string' && !UUID_RE.test(r.trim()))
+    const resolved = await resolveAssetRefs(ctx, input.projectId, codes, { anyProject: true })
+    const assetId = (ref: string): string => resolved.get(ref)?.id ?? ref.trim()
+    const asset = (ref: string | null | undefined): string | null | undefined => (typeof ref === 'string' ? assetId(ref) : ref)
     return ok(
       await ctx.desktop().post('/agent/library/items/update', {
         id: input.itemId,
@@ -13577,10 +13582,9 @@ export const updateLibraryItem: Operation<{
           // Sent only when given: the route treats presence as intent, and an
           // explicit null is the clear.
           ...(input.imageAssetId !== undefined ? { imageAssetId: asset(input.imageAssetId) } : {}),
-          // The expression sheet was drawn from the picture this one replaces.
-          ...(input.imageAssetId ? { sheetAssetId: null } : {}),
+          ...(input.sheetAssetId !== undefined ? { sheetAssetId: input.sheetAssetId } : {}),
           ...(input.voiceAssetId !== undefined ? { voiceAssetId: asset(input.voiceAssetId) } : {}),
-          ...(input.extraAssetIds !== undefined ? { extraAssetIds: input.extraAssetIds.map((ref) => resolved.id(ref)) } : {}),
+          ...(input.extraAssetIds !== undefined ? { extraAssetIds: input.extraAssetIds.map(assetId) } : {}),
           ...(input.palette !== undefined ? { palette: input.palette } : {}),
         },
       })
@@ -13588,13 +13592,20 @@ export const updateLibraryItem: Operation<{
   },
 }
 
-export const deleteLibraryItem: Operation<{ itemId: string }> = {
+export const deleteLibraryItem: Operation<{ itemId: string; kind?: 'thing' | 'look' }> = {
   id: 'slates_delete_library_item',
   description: 'Delete a Library item. Saved Shots that mention it stop attaching it, so tell the user how many. Its images and voice clip stay in the project as ordinary assets.',
-  input: z.object({ itemId: z.string().uuid() }),
+  input: z.object({
+    itemId: z.string().uuid(),
+    kind: z.enum(['thing', 'look']).optional().describe('Delete it only if it is this kind.'),
+  }),
   async run(input, ctx) {
     await ctx.desktop().requireCapability('library', 'the Library')
-    return ok(await ctx.desktop().post('/agent/library/items/delete', { id: input.itemId }))
+    // The app checks the kind as it deletes on the first two, and takes any kind on the last.
+    const named = { id: input.itemId }
+    if (input.kind === 'look') return ok(await ctx.desktop().post('/agent/styles/delete', named))
+    if (input.kind === 'thing') return ok(await ctx.desktop().post('/agent/characters/delete', named))
+    return ok(await ctx.desktop().post('/agent/library/items/delete', named))
   },
 }
 
@@ -13796,7 +13807,7 @@ export const breakDownReference: Operation<{
       platform: z.enum(['meta', 'google']).optional().describe('Where the adId is from. Default meta.'),
       build: z.boolean().optional().describe('false: save the frames and return the cuts, with no board. Default true.'),
       transcribe: z.boolean().optional().describe('Hear the words when no transcript is stored. Default true.'),
-      name: z.string().min(1).max(80).optional().describe("The board's name. Defaults to the reference's."),
+      name: z.string().min(1).max(200).optional().describe("The board's name. Defaults to the reference's."),
       model: z.string().min(1).optional().describe("A video model id for every Shot; defaults to the app's default video model."),
       cuts: z
         .array(
@@ -13826,7 +13837,7 @@ export const breakDownReference: Operation<{
         )
         .optional()
         .describe('Who or what recurs. Without itemId a role becomes a new Library item to fill in.'),
-      jobId: z.string().min(1).max(120).optional().describe('A name for this run, so a later call with cancel can stop it.'),
+      jobId: z.string().min(1).max(200).optional().describe('A name for this run, so a later call with cancel can stop it.'),
       cancel: z.boolean().optional().describe('true: stop the run named by jobId instead of starting one.'),
     })
     .strict(),
@@ -14126,20 +14137,28 @@ export const deleteShot: Operation<{ shotId?: string; frameId?: string; projectI
   async run(input, ctx) {
     if (!input.shotId === !input.frameId) throw new Error('Give one of shotId or frameId.')
     const desktop = ctx.desktop()
-    const remove = async (frameId: string) => ok(await desktop.post('/agent/frames/delete', { id: frameId }))
-    if (input.frameId) return remove(input.frameId)
-    const shot = await shotReader(desktop, input.shotId!, input.projectId)()
-    // The app deletes a Shot by its slot, and a slot takes every Shot in it.
-    const sharing = new Set<string>()
-    for (const frameId of shot.frameIds ?? []) {
-      const others = (await desktop.get<{ shots: ShotSummary[] }>('/agent/shots', { frameId })).shots.filter((other) => other.id !== shot.id)
-      if (others.length === 0) return remove(frameId)
-      for (const other of others) sharing.add(other.code ?? other.id)
+    const remove = (frameId: string) => desktop.post('/agent/frames/delete', { id: frameId })
+    const shotsIn = async (frameId: string) => (await desktop.get<{ shots: ShotSummary[] }>('/agent/shots', { frameId })).shots
+    if (input.frameId) {
+      // The app deletes a slot by its id alone, so the project named here is checked against a Shot in it.
+      const [first] = input.projectId ? await shotsIn(input.frameId) : []
+      if (first) await shotReader(desktop, first.id, input.projectId)()
+      return ok(await remove(input.frameId))
     }
+    // A read looks a code up in every project, and what follows is no read.
+    if (!input.projectId && !UUID_RE.test(input.shotId!.trim())) throw new Error(`${input.shotId} is a code, unique only within its project: pass projectId too.`)
+    const shot = await shotReader(desktop, input.shotId!, input.projectId)()
     const name = shot.code ?? shot.id
-    throw new Error(sharing.size
-      ? `${name} was not deleted: it shares its slot with ${[...sharing].join(', ')}, which would go too. Ask the user to delete it in the app, or pass the slot's frameId to delete them all.`
-      : `${name} was not deleted: it has no slot on a board.`)
+    const slots = shot.frameIds ?? []
+    if (!slots.length) throw new Error(`${name} was not deleted: it has no slot on a board.`)
+    // The app deletes a Shot by its slot, and a slot takes every Shot in it.
+    const sharing = (await Promise.all(slots.map(shotsIn))).flat().filter((other) => other.id !== shot.id).map((other) => other.code ?? other.id)
+    if (sharing.length) {
+      throw new Error(`${name} was not deleted: it shares its slot with ${[...new Set(sharing)].join(', ')}, which would go too. Ask the user to delete it in the app, or pass the slot's frameId to delete them all.`)
+    }
+    // On two boards it has two slots, and it is gone only when both are.
+    for (const frameId of slots) await remove(frameId)
+    return ok({ deleted: shot.id, slots })
   },
 }
 

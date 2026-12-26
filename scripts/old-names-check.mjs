@@ -25,6 +25,7 @@ const { ALL_OPERATIONS, OLD_NAMES, operationNamed } = shared
 
 const id = (n) => `aaaaaaaa-aaaa-4aaa-8aaa-${String(n).padStart(12, '0')}`
 const [projectId, itemId, frameId, shotId, other] = [1, 2, 3, 4, 5].map(id)
+const elsewhere = id(99) // nothing of this project
 const picture = { id: id(11), code: 'IMG-A1', type: 'image', label: 'Bench', projectId }
 const second = { id: id(12), code: 'IMG-A2', type: 'image', label: 'Door', projectId }
 const clip = { id: id(13), code: 'VID-V1', type: 'video', label: 'Walk', projectId }
@@ -43,6 +44,11 @@ for (const { id: old, to } of OLD_NAMES) {
   assert.ok(shared.toolDefinitions(ALL_OPERATIONS, { surface: 'desktop', names: [old] }).some((tool) => tool.name === to), `the Director keeps ${to} loaded under ${old}`)
 }
 assert.equal(operationNamed('slates_missing'), undefined)
+// A host asks before a delete by this flag, so a merge must not lose it.
+for (const [tool, readOnly, destructive] of [['slates_look_at_assets', true, false], ['slates_delete_shot', false, true], ['slates_delete_library_item', false, true]]) {
+  const { annotations } = shared.toolDefinition(operationNamed(tool).op)
+  assert.deepEqual([!!annotations.readOnlyHint, !!annotations.destructiveHint], [readOnly, destructive], tool)
+}
 
 /** Calls a tool by any name, as a host does, against an app that notes what it is sent. */
 async function call(name, given, { flags, without, shots = {} } = {}) {
@@ -117,7 +123,7 @@ await sends('slates_delete_frame', { frameId }, [['POST /agent/frames/delete', {
 await refuses('slates_delete_frame', {}, /shotId or frameId/)
 await sends('slates_get_ad_winners', { projectId }, [['GET /agent/meta/winners', { projectId }]])
 const brokenDown = await sends('slates_break_down_winning_ad', { adId: '123', platform: 'google', build: false, name: 'n'.repeat(90), model: '' },
-  [['POST /agent/reference/winning-ads/breakdown', { adId: '123', platform: 'google', build: false, name: 'n'.repeat(80) }]])
+  [['POST /agent/reference/winning-ads/breakdown', { adId: '123', platform: 'google', build: false, name: 'n'.repeat(90) }]])
 assert.equal(brokenDown.data.ad, '123', 'the ad it read is still in the answer')
 for (const kind of ['characters', 'environments', 'styles']) await sends(`slates_list_${kind}`, { projectId }, [['GET /agent/library', { projectId }]])
 for (const [old, route, extra] of [['character', '/agent/characters', { style: 'anime' }], ['environment', '/agent/environments', { style: 'anime' }], ['style', '/agent/styles', {}]]) {
@@ -128,10 +134,17 @@ const update = (data) => [['POST /agent/library/items/update', { id: itemId, dat
 await sends('slates_set_character_identity_asset', { characterId: itemId, assetId: picture.id }, update({ imageAssetId: picture.id, sheetAssetId: null }))
 await sends('slates_update_character', { characterId: itemId, name: 'Mara', voiceAssetId: null }, update({ name: 'Mara', voiceAssetId: null }))
 await sends('slates_update_environment', { environmentId: itemId, referenceAssetId: null }, update({ imageAssetId: null }))
-await sends('slates_update_style', { styleId: itemId, imageAssetId: picture.id }, update({ imageAssetId: picture.id, sheetAssetId: null }))
-for (const [old, field] of [['character', 'characterId'], ['environment', 'environmentId'], ['style', 'styleId']]) {
-  await sends(`slates_delete_${old}`, { [field]: itemId }, [['POST /agent/library/items/delete', { id: itemId }]])
+await sends('slates_set_character_identity_asset', { characterId: itemId, assetId: null }, update({ imageAssetId: null, sheetAssetId: null }))
+await refuses('slates_set_character_identity_asset', { characterId: itemId }, /Nothing to change/)
+await sends('slates_update_style', { styleId: itemId, imageAssetId: picture.id }, update({ imageAssetId: picture.id }))
+// An id needs no open project to be read in; the app checks whose it is.
+await sends('slates_update_character', { characterId: itemId, voiceAssetId: elsewhere }, update({ voiceAssetId: elsewhere }))
+// The old deletes took their own kind only, and the app checks it as it deletes.
+for (const [old, field, route] of [['character', 'characterId', 'characters'], ['environment', 'environmentId', 'characters'], ['style', 'styleId', 'styles']]) {
+  await sends(`slates_delete_${old}`, { [field]: itemId }, [[`POST /agent/${route}/delete`, { id: itemId }]])
+  await refuses(`slates_delete_${old}`, { [field]: itemId, itemId: elsewhere }, new RegExp(field))
 }
+await sends('slates_delete_library_item', { itemId }, [['POST /agent/library/items/delete', { id: itemId }]])
 assert.deepEqual(OLD_NAMES.map((old) => old.id).filter((old) => !tried.has(old)), [], 'every old name has a call in its old shape above')
 // The CLI's flags are the old ones, and are read by the new tool's types: a list splits on commas, null is null.
 await sends('slates_get_assets_batch', undefined, [['POST /agent/assets/batch-images', { ids: [picture.id, second.id] }]], { flags: ['--ids', `${picture.id},${second.id}`] })
@@ -157,6 +170,10 @@ const sharing = { [frameId]: [{ id: shotId, code: 'SHOT-A1' }, { id: other, code
 await sends('slates_delete_shot', { shotId: 'SHOT-A1', projectId }, [['POST /agent/frames/delete', { id: frameId }]], { shots: alone })
 await refuses('slates_delete_shot', { shotId: 'SHOT-A1', projectId }, /shares its slot with SHOT-A2/, { shots: sharing })
 await refuses('slates_delete_shot', { shotId: 'SHOT-A1', projectId }, /no slot/)
+await refuses('slates_delete_shot', { shotId: 'SHOT-A1' }, /pass projectId/, { shots: alone })
+await refuses('slates_delete_shot', { frameId, projectId: elsewhere }, /another project/, { shots: alone })
+await sends('slates_delete_shot', { shotId: 'SHOT-A1', projectId }, [frameId, elsewhere].map((slot) => ['POST /agent/frames/delete', { id: slot }]), { shots: { ...alone, [elsewhere]: Object.values(alone)[0] } })
+await refuses('slates_look_at_assets', { projectId, assets: [picture.id, elsewhere] }, /No asset|no asset/)
 await refuses('slates_delete_shot', { shotId: 'SHOT-A1', frameId }, /one of shotId or frameId/)
 
 await sends('slates_create_library_item', { projectId, categoryId: 'looks', name: 'Grain', style: 'anime', imageAssetId: 'IMG-A1' },

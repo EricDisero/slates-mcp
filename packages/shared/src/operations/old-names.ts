@@ -20,13 +20,16 @@ export interface OldName {
   since?: string
 }
 
-/** Fields under the names the new tool gives them; the rest as they are. */
+/** Fields under the names the new tool gives them; the rest as they are. Sent under both names, the old one stays and is refused. */
 const renamed = (names: Record<string, string>) => (given: Fields): Fields =>
-  Object.fromEntries(Object.entries(given).map(([field, value]) => [names[field] ?? field, value]))
+  Object.fromEntries(Object.entries(given).map(([field, value]) => [names[field] && !(names[field] in given) ? names[field] : field, value]))
 const same = renamed({})
 /** One asset, which was `id` (or `assetId`, the name most tools use), in the list the new tool takes. */
 const oneAsset = ({ id, assetId = id, ...rest }: Fields): Fields => ({ ...rest, ...(assetId === undefined ? {} : { assets: [assetId] }) })
 const inCategory = (categoryId: string) => (given: Fields): Fields => ({ ...given, categoryId })
+/** The old deletes took an item of their own kind only. */
+const ofKind = (kind: 'thing' | 'look', idField: string) => (given: Fields): Fields => ({ ...renamed({ [idField]: 'itemId' })(given), kind })
+const BLANK_IS_ABSENT = new Set(['name', 'model', 'jobId'])
 
 const MERGED_IN = '0.7.40'
 
@@ -38,9 +41,8 @@ export const OLD_NAMES: readonly OldName[] = [
   { id: 'slates_get_asset_video_frames', to: 'slates_look_at_assets', input: (given) => renamed({ count: 'frames' })(oneAsset(given)), since: MERGED_IN },
 
   { id: 'slates_get_ad_winners', to: 'slates_get_my_ad_results', input: same, since: MERGED_IN },
-  // It took a blank field as one left out, and a board name of any length.
-  { id: 'slates_break_down_winning_ad', to: 'slates_break_down_reference', input: (given) => Object.fromEntries(
-    Object.entries(given).filter(([, value]) => value !== '').map(([field, value]) => [field, field === 'name' && typeof value === 'string' ? value.slice(0, 80) : value])) },
+  { id: 'slates_break_down_winning_ad', to: 'slates_break_down_reference', input: (given) =>
+    Object.fromEntries(Object.entries(given).filter(([field, value]) => value !== '' || !BLANK_IS_ABSENT.has(field))) },
 
   { id: 'slates_list_characters', to: 'slates_list_library', input: same },
   { id: 'slates_list_environments', to: 'slates_list_library', input: same },
@@ -48,13 +50,15 @@ export const OLD_NAMES: readonly OldName[] = [
   { id: 'slates_create_character', to: 'slates_create_library_item', input: inCategory('characters') },
   { id: 'slates_create_environment', to: 'slates_create_library_item', input: inCategory('locations') },
   { id: 'slates_create_style', to: 'slates_create_library_item', input: inCategory('looks') },
-  { id: 'slates_set_character_identity_asset', to: 'slates_update_library_item', input: renamed({ characterId: 'itemId', assetId: 'imageAssetId' }) },
+  // A new identity, or none, also dropped the expression sheet drawn from the old one.
+  { id: 'slates_set_character_identity_asset', to: 'slates_update_library_item', input: (given) =>
+    ({ ...renamed({ characterId: 'itemId', assetId: 'imageAssetId' })(given), ...('assetId' in given ? { sheetAssetId: null } : {}) }) },
   { id: 'slates_update_character', to: 'slates_update_library_item', input: renamed({ characterId: 'itemId' }) },
   { id: 'slates_update_environment', to: 'slates_update_library_item', input: renamed({ environmentId: 'itemId', referenceAssetId: 'imageAssetId' }) },
   { id: 'slates_update_style', to: 'slates_update_library_item', input: renamed({ styleId: 'itemId' }) },
-  { id: 'slates_delete_character', to: 'slates_delete_library_item', input: renamed({ characterId: 'itemId' }) },
-  { id: 'slates_delete_environment', to: 'slates_delete_library_item', input: renamed({ environmentId: 'itemId' }) },
-  { id: 'slates_delete_style', to: 'slates_delete_library_item', input: renamed({ styleId: 'itemId' }) },
+  { id: 'slates_delete_character', to: 'slates_delete_library_item', input: ofKind('thing', 'characterId') },
+  { id: 'slates_delete_environment', to: 'slates_delete_library_item', input: ofKind('thing', 'environmentId') },
+  { id: 'slates_delete_style', to: 'slates_delete_library_item', input: ofKind('look', 'styleId') },
 ]
 
 const BY_ID = new Map(OLD_NAMES.map((old) => [old.id, old]))
