@@ -16,8 +16,8 @@
 //
 //   node scripts/security-check.mjs      (needs a built dist)
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir, userInfo } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -152,6 +152,35 @@ if (process.platform !== 'win32') {
   assert.ok(entries[0].trim().toLowerCase().endsWith(`\\${userInfo().username.toLowerCase()}:(f)`), `and nothing is inherited: ${entries}`)
 }
 assert.equal(readConnection().cloud.token, 'slates_sk_x')
+// The app and a sign-in in a terminal write this one file. What the app wrote while the sign-in was setting the file's
+// permissions stays, and a reader never meets half a file (it would read as "not signed in" and "app closed").
+{
+  const index = pathToFileURL(join(root, 'packages', 'shared', 'dist', 'index.js')).href
+  const child = (code) => {
+    const run = spawn(process.execPath, ['--input-type=module', '-e', `const s = await import(${JSON.stringify(index)}); ${code}`], { stdio: ['ignore', 'pipe', 'inherit'], env: process.env })
+    const said = new Promise((done) => run.stdout.once('data', done))
+    return { said, ended: new Promise((done) => run.once('exit', done)) }
+  }
+  const signIn = child(`await new Promise((r) => process.stdout.write('go', r)); s.setCloudToken('slates_sk_both')`)
+  await signIn.said
+  await new Promise((r) => setTimeout(r, 20)) // Inside the permission step, which starts three Windows programs.
+  if (process.platform === 'win32') writeFileSync(CONNECTION_FILE, JSON.stringify({ ...empty, desktop: { enabled: true, port: 4242, token: 'fresh' } }))
+  assert.equal(await signIn.ended, 0)
+  assert.equal(readConnection().cloud.token, 'slates_sk_both')
+  if (process.platform === 'win32') assert.equal(readConnection().desktop.port, 4242, "the app's new port survives a sign-in that began before it")
+
+  const writer = child(`await new Promise((r) => process.stdout.write('go', r)); for (let i = 0; i < 12; i++) s.setCloudToken('slates_sk_' + 'n'.repeat(20000) + i)`)
+  await writer.said
+  let over = false, torn = 0
+  void writer.ended.then(() => { over = true })
+  while (!over) {
+    for (let i = 0; i < 200; i++) { try { JSON.parse(readFileSync(CONNECTION_FILE, 'utf8')) } catch { torn++ } }
+    await new Promise((r) => setImmediate(r))
+  }
+  assert.equal(torn, 0, `no reader meets half a file (${torn} did)`)
+  assert.deepEqual(readdirSync(AGENT_DIR).filter((f) => f.endsWith('.tmp')), [], 'nothing is left beside it')
+  writeConnection(empty)
+}
 if (existsSync(cli)) {
   const login = runCli(['login', '--token-stdin'], 'slates_sk_from_stdin\n')
   assert.equal(login.status, 0, login.stderr)

@@ -1,3 +1,4 @@
+import { moveOver, tempBeside } from './shared-file.js'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
@@ -6,6 +7,7 @@ import {
   chmodSync,
   existsSync,
   readFileSync,
+  rmSync,
   writeFileSync,
   mkdirSync,
 } from 'node:fs'
@@ -124,28 +126,25 @@ function restrictToCurrentUser(path: string): void {
   }
 }
 
-export function writeConnection(data: AgentConnectionFile): void {
+/** Writes the sides given, and leaves the other as the desktop app or another sign-in last wrote it. */
+export function writeConnection(data: Partial<AgentConnectionFile>): void {
   mkdirSync(AGENT_DIR, { recursive: true, mode: 0o700 })
   // Owner-only, because this file holds both tokens. `mode` applies only when a file or folder is
-  // created, and the desktop may have made them first, so the modes are set before the tokens land.
-  if (process.platform === 'win32') {
-    if (!existsSync(CONNECTION_FILE)) writeFileSync(CONNECTION_FILE, '')
-    restrictToCurrentUser(CONNECTION_FILE)
-  } else {
-    chmodSync(AGENT_DIR, 0o700)
-    if (existsSync(CONNECTION_FILE)) chmodSync(CONNECTION_FILE, 0o600)
-  }
+  // created, so the modes are set before the tokens land.
+  const temp = tempBeside(CONNECTION_FILE)
+  rmSync(temp, { force: true })
+  writeFileSync(temp, '', { mode: 0o600 })
+  if (process.platform === 'win32') restrictToCurrentUser(temp)
+  else chmodSync(AGENT_DIR, 0o700)
+  // Read after the step above, which starts three Windows programs: the app may have written its port meanwhile.
   // Laid over the file as it stands: a field another writer added (a newer app or CLI) survives.
-  const merged = { ...readJsonObject(CONNECTION_FILE), cloud: data.cloud, desktop: data.desktop }
-  writeFileSync(CONNECTION_FILE, JSON.stringify(merged, null, 2), { mode: 0o600 })
+  const { cloud, desktop } = { ...readConnection(), ...data }
+  writeFileSync(temp, JSON.stringify({ ...readJsonObject(CONNECTION_FILE), cloud, desktop }, null, 2))
+  moveOver(temp, CONNECTION_FILE)
 }
 
 export function setCloudToken(token: string | null): void {
-  const cur = readConnection()
-  writeConnection({
-    ...cur,
-    cloud: { token },
-  })
+  writeConnection({ cloud: { token } })
 }
 
 export function clearCloudToken(): void {

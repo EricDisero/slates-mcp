@@ -17,7 +17,8 @@
 //                     desktop-connected server goes on serving). Signing out does the same (clearServedBrain).
 // With none of them, only the card and the router are here, and the guide op says why.
 
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { moveOver, tempBeside } from '../shared-file.js'
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { AGENT_DIR, readConnection, tokenHash } from '../auth.js'
 import type { BrainBundleResponse, BrainIndexResponse } from '../clients/cloud.js'
@@ -138,7 +139,7 @@ interface CloudGet {
 
 /** Write what this process holds to BRAIN_CACHE, tagged with the credential that fetched it. */
 function writeCache(key: string | null): void {
-  const tmp = `${BRAIN_CACHE}.tmp`
+  const tmp = tempBeside(BRAIN_CACHE)
   try {
     mkdirSync(AGENT_DIR, { recursive: true })
     writeFileSync(tmp, JSON.stringify({ ...state, token: key, fetchedAt: new Date().toISOString() }), { mode: 0o600 })
@@ -146,7 +147,7 @@ function writeCache(key: string | null): void {
     // created (a .tmp a crash left keeps its old mode), so it is set on every write. Windows has no POSIX modes;
     // there the cache relies on the user-profile folder's ACL.
     if (process.platform !== 'win32') chmodSync(tmp, 0o600)
-    renameSync(tmp, BRAIN_CACHE)
+    moveOver(tmp, BRAIN_CACHE)
   } catch {
     // A cache that cannot be written leaves this process served; the next start fetches again.
   }
