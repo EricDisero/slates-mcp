@@ -11064,7 +11064,7 @@ const clipPanel = z.object({
     blur: z.number().min(0).max(0.25).optional().describe('Softness; default 0.04.'),
     opacity: z.number().min(0).max(1).optional().describe('Default 0.5.'),
     color: HEX.describe('#rrggbb; default black.'),
-    shape: z.union([z.boolean(), z.literal('auto')]).optional().describe("What casts it. auto, the default for a new shadow: the picture's own shape where some of it is cut out or see-through, else its rectangle. true: always its shape. false: always the rectangle."),
+    shape: z.union([z.boolean(), z.literal('auto')]).optional().describe("What casts it. auto, the default for a new shadow: the picture's own shape where some of it is cut out or see-through, else its rectangle; null goes back to it. true: always its shape. false: always the rectangle."),
   }).strict().optional().describe('Present is on: {} is the default shadow.'),
   border: z.object({
     width: z.number().min(0).max(0.05).optional().describe('Drawn inside the edge; default 0.002.'),
@@ -11092,17 +11092,10 @@ const clipPanel = z.object({
     amount: z.number().min(0).max(0.05).optional(),
     angle: z.number().min(-180).max(180).optional().describe('The way red goes, degrees clockwise from left; default 0.'),
   }).strict().optional().describe('Red and blue pulled apart at the edges, for a glitch or a cheap lens. The app has no button to add it: put it on when the person asks.'),
-  tape: z.object({
-    amount: z.number().min(0).max(1).optional().describe('All of it; 0 or absent is off.'),
-    lines: z.number().min(0).max(1).optional().describe('This and the next three: default 0.5.'),
-    noise: z.number().min(0).max(1).optional(),
-    bleed: z.number().min(0).max(1).optional().describe('Smeared colour.'),
-    wobble: z.number().min(0).max(1).optional(),
-  }).strict().optional().describe('The look of a worn video tape.'),
 }).strict()
 /** The panel's picture effects, which a desktop before them refuses. */
-const PICTURE_EFFECT_FIELDS = ['outline', 'glow', 'hide', 'sharpen', 'split', 'tape'] as const
-const PICTURE_EFFECTS = 'outline, glow, hiding a face, sharpen, colour split, tape look, masks that move and the newer blends'
+const PICTURE_EFFECT_FIELDS = ['outline', 'glow', 'hide', 'sharpen', 'split'] as const
+const PICTURE_EFFECTS = 'outline, glow, hiding a face, sharpen, colour split, masks that move and the newer blends'
 
 
 const clipSpaceInput = z.object({
@@ -11149,7 +11142,7 @@ export const updateClip: Operation<{
     matte: clipMatteInput.nullable().optional().describe('A subject mask ({ maskId }), a shape ({ shape }) or a colour key ({ chroma }); null draws the whole picture.'),
     reversed: z.boolean().nullable().optional().describe("true plays the clip's media backward (its linked sound too); false or null forward."),
     space: clearable(clipSpaceInput).nullable().optional().describe('The clip turned in 3D about its centre. A field left out keeps its value; null lays it flat.'),
-    panel: clearable(clipPanel).nullable().optional().describe('Rounded corners, shadow, border, outline, glow, a hidden face or plate, sharpen, colour split and tape look. A field left out keeps its value; null clears it. hide: null, or panel: null, shows what was hidden.'),
+    panel: clearable(clipPanel).nullable().optional().describe('Rounded corners, shadow, border, outline, glow, a hidden face or plate, sharpen and colour split. A field left out keeps its value; null clears it. hide: null, or panel: null, shows what was hidden.'),
     blur: clearable(clipBlurInput).nullable().optional().describe('A lens blur with bright soft highlights. A field left out keeps its value; null takes it off.'),
     effects: audioEffectList.nullable().optional().describe("A clip with sound: its effect list, sent whole; null clears it. A split picture's go to its sound clip."),
     speedRamp: keyframeKeys.max(4000).nullable().optional().describe("Speeds (0.1 to 16) keyed in frames from the clip's start; null goes back to one speed. Its linked sound follows. Refused where somebody talks, as speed is."),
@@ -11520,7 +11513,7 @@ const KEYFRAME_PROPERTY_IDS = ['positionX', 'positionY', 'scale', 'rotation', 'o
   'pitch', 'yaw', 'perspective', 'radius', 'shadowX', 'shadowY', 'shadowBlur', 'shadowOpacity', 'borderWidth', 'borderOpacity',
   'shadowRed', 'shadowGreen', 'shadowBlue', 'borderRed', 'borderGreen', 'borderBlue',
   'outlineWidth', 'outlineOpacity', 'outlineRed', 'outlineGreen', 'outlineBlue', 'glowSize', 'glowOpacity', 'glowRed', 'glowGreen', 'glowBlue', 'blur', 'shakeIntensity',
-  'sharpen', 'splitAmount', 'splitAngle', 'tapeAmount', 'tapeLines', 'tapeNoise', 'tapeBleed', 'tapeWobble',
+  'sharpen', 'splitAmount', 'splitAngle',
   'hideBlur', 'pixelate', 'coverX', 'coverY', 'coverWidth', 'coverHeight', 'coverRotation', 'coverFeather',
   'matteX', 'matteY', 'matteWidth', 'matteHeight', 'matteRotation',
   'liftRed', 'liftGreen', 'liftBlue', 'gammaRed', 'gammaGreen', 'gammaBlue', 'gainRed', 'gainGreen', 'gainBlue', 'offsetRed', 'offsetGreen', 'offsetBlue',
@@ -11582,11 +11575,6 @@ const PICTURE_EFFECT_KEY_RANGES = {
   sharpen: { min: 0, max: 1 },
   splitAmount: { min: 0, max: 0.05 },
   splitAngle: { min: -180, max: 180 },
-  tapeAmount: { min: 0, max: 1 },
-  tapeLines: { min: 0, max: 1 },
-  tapeNoise: { min: 0, max: 1 },
-  tapeBleed: { min: 0, max: 1 },
-  tapeWobble: { min: 0, max: 1 },
   hideBlur: { min: 0, max: 1 },
   pixelate: { min: 0, max: 1 },
   coverX: { min: 0, max: 1 },
@@ -13330,7 +13318,7 @@ export const applyAudioPreset: Operation<{
     "Make a voice or a whole mix sound finished in one call, as the Inspector's audio presets do: it listens to the sound and sets every effect to suit it. Use this first for a voiceover, talking head, VSL, ad or podcast, and pick by the recording, not by the effect. standardize-dialogue (Make voice clear) for any raw talking video: voice isolation on a clip or across a track, EQ, the dialogue level, a compressor, a de-esser, and a limiter on the master at the chosen loudness. echoey-room (Phone in an echoey room) for a phone or webcam in a hard, bare room: voice isolation on a clip or across a track, the room turned down between words, and a limiter on the master. podcast-dialogue (Podcast or interview) for a long talk: warmer and firmer, no isolation, no limiter. voice-over for a dry read close to a good microphone, no isolation, no limiter. master-broadcast (Finish the mix, with master: true) last, once every track sounds right. deeper-voice to phone-voice change who a voice sounds like, and own-voice undoes that: only when asked, for the app has no button for them, and never as a fix for a person talking. presetId also takes a saved voice's id or name; one made on this person's own microphone beats any preset (slates_list_saved_voices). Name a track's trackId for a voice cut from many takes: the chain goes on the track, and each clip is leveled. It replaces the EQ, Voice tone, de-esser and compressor there and keeps other effects, each still editable with slates_update_clip, slates_update_timeline_track or slates_update_timeline_settings. Returns the effects written, calibrations, leveled, and notIsolated (clipId, name and reason for each clip it could not isolate). Long recordings on a track may exceed the 300-second wait. Finished isolation is kept so you can call again to continue. Slates 1.6.27 and older isolate one clip and use -14 LUFS on the master. Returns checkpointId, which slates_timeline_restore goes back to. Free. Requires audio-presets; update Slates on capability refusal.",
   input: z.object({
     ...audioTargetInput,
-    presetId: z.string().trim().min(1).describe(`${AUDIO_PRESET_IDS.join(', ')}, or a saved voice's id or name. The character voices: deeper and higher; disguised hides who it is and stays easy to follow; robot says every word on one metallic note; whisper has no voice behind the words; monster is huge, low and rough; radio is an old radio, small and warm; phone is the far end of a call.`),
+    presetId: z.string().trim().min(1).describe(`${AUDIO_PRESET_IDS.join(', ')}, or a saved voice's id or name. The character voices: deeper and higher; disguised makes the speaker harder to recognise and stays easy to follow (never promise it keeps them anonymous); robot says every word on one metallic note; whisper has no voice behind the words; monster is huge, low and rough; radio is an old radio, small and warm; phone is the far end of a call.`),
     clipIds: z.array(z.string().uuid()).min(1).optional().describe('A saved voice only, in place of clipId: several clips of one timeline.'),
     includeVoiceIsolation: z.boolean().optional().describe('Dialogue presets. Defaults on for standardize-dialogue and echoey-room on a clip or track, except where the person turned isolation off. Set true to isolate those clips too. Slates 1.6.27 and older isolate one clip.'),
     includeMasterLimiter: z.boolean().optional().describe('Dialogue presets, never a saved voice: also a limiter on the master. Default: standardize-dialogue and echoey-room.'),
