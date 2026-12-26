@@ -14706,6 +14706,11 @@ function shotReader(desktop: SlatesDesktopClient, ref: string, projectId?: strin
       }))
 }
 
+/** A Shot sent to a route that reads its own code. Named with a project, its row must belong there; without one the app reads the
+ *  code as it writes, so a code another project also uses is never settled here first. */
+const namedShot = async (desktop: SlatesDesktopClient, ref: string, projectId?: string): Promise<string> =>
+  projectId ? (await shotReader(desktop, ref, projectId)()).id : ref
+
 /** An edit that names no model is checked against the stored Shot's, the gate create runs. */
 async function assertStoredShotCapabilities(
   model: string | undefined,
@@ -15425,7 +15430,7 @@ export const splitTake: Operation<{
       source: Record<string, unknown>
       moved: number
       unsavedPaths: string[]
-    }>('/agent/shots/split-take', { ...input, shotId: (await shotReader(desktop, input.shotId, input.projectId)()).id })
+    }>('/agent/shots/split-take', { ...input, shotId: await namedShot(desktop, input.shotId, input.projectId) })
     const unsaved = r.unsavedPaths?.length
       ? ` ${r.unsavedPaths.length} recorded attachment(s) are not project assets and were not carried.`
       : ''
@@ -15450,9 +15455,9 @@ export const refileTake: Operation<{ assetId: string; fromShotId?: string | null
   async run(input, ctx) {
     const desktop = ctx.desktop()
     await desktop.requireCapability('takes', 'moving takes between Shots')
-    const to = await shotReader(desktop, input.toShotId, input.projectId)()
-    const fromShotId = input.fromShotId == null ? input.fromShotId : (await shotReader(desktop, input.fromShotId, to.projectId)()).id
-    const r = await desktop.post<{ moved: number; shot: Record<string, unknown> }>('/agent/shots/refile-take', { ...input, toShotId: to.id, fromShotId })
+    const toShotId = await namedShot(desktop, input.toShotId, input.projectId)
+    const fromShotId = input.fromShotId == null ? input.fromShotId : await namedShot(desktop, input.fromShotId, input.projectId)
+    const r = await desktop.post<{ moved: number; shot: Record<string, unknown> }>('/agent/shots/refile-take', { ...input, toShotId, fromShotId })
     return ok(
       r,
       r.moved > 0
@@ -15554,8 +15559,8 @@ export const reuseShotTake: Operation<{ projectId: string; shotId: string; asset
     await ctx.desktop().requireCapability('script-documents', 'script documents')
 
     const assets = await resolveAssetRefs(ctx, input.projectId, [input.assetId])
-    const shot = await shotReader(ctx.desktop(), input.shotId, input.projectId)()
-    return ok(await ctx.desktop().post('/agent/shots/reuse-take', { ...input, shotId: shot.id, assetId: assets.id(input.assetId) }))
+    const shotId = await namedShot(ctx.desktop(), input.shotId, input.projectId)
+    return ok(await ctx.desktop().post('/agent/shots/reuse-take', { ...input, shotId, assetId: assets.id(input.assetId) }))
   },
 }
 

@@ -172,6 +172,9 @@ for (const [tool, args] of foreign) {
 assert.deepEqual(missed, [], 'a foreign id is refused before any write')
 await sends('slates_remove_timeline_clips', { clipId: clip.id, projectId }, [['POST /agent/timeline/remove-clip', { clipId: clip.id, projectId }]])
 await sends('slates_remove_clip', { clipId: clip.id }, [['POST /agent/timeline/remove-clip', { clipId: clip.id }]])
+// With no project named the app reads a Shot's code itself, as it writes.
+await sends('slates_split_take', { shotId: 'SHOT-A9', assetId: 'VID-V1' }, [['POST /agent/shots/split-take', { shotId: 'SHOT-A9', assetId: 'VID-V1' }]])
+await sends('slates_refile_take', { fromShotId: 'SHOT-A8', toShotId: 'SHOT-A9', assetId: 'VID-V1' }, [['POST /agent/shots/refile-take', { fromShotId: 'SHOT-A8', toShotId: 'SHOT-A9', assetId: 'VID-V1' }]])
 await sends('slates_split_shot', { shotId, projectId }, [['POST /agent/shots/split', { id: shotId }]])
 await sends('slates_update_library_item', { projectId, itemId, name: 'Here' }, [['POST /agent/library/items/update', { id: itemId, data: { name: 'Here' } }]])
 
