@@ -7,19 +7,22 @@
 // traced and reverted. A lesson already there is not written twice; one that
 // replaces an older line removes it, and the older line is kept in
 // .history.jsonl (the newest wins, the loser is logged). After every write the
-// file is checked with the loader's own checks; a write that would leave it
-// unloaded (over a cap, a passage the shared brain already holds) is undone and
-// the reason returned, so the agent consolidates instead.
+// folder is checked with the loader's own checks; a write that would leave this
+// file, or another of theirs, unloaded (over a cap, a passage the shared brain
+// already holds) is undone and the reason returned, so the agent consolidates
+// instead. Two chats saving at once take turns, so neither lesson is lost.
 // ============================================================
 
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
+import { oneAtATime, writeWhole } from '../shared-file.js'
 import { MY_BRAIN_PROFILE, loadMyBrain, myBrainDir } from './my-brain.js'
 
 const NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const SUMMARY_RE = /(<!--\s*@operative:start\s*-->\r?\n)([\s\S]*?)(<!--\s*@operative:end\s*-->)/
 const LESSON_RE = /^- (.*?) _\(from (.*?), (\d{4}-\d{2}-\d{2})\)_$/
 const HISTORY_FILE = '.history.jsonl'
+const LOCK_FILE = '.writing'
 
 /** The file a lesson goes to when the agent names none. */
 export const MY_BRAIN_RULES = 'my-rules'
@@ -31,12 +34,6 @@ function newFile(name: string): string {
   const title = name === MY_BRAIN_PROFILE ? 'My profile' : name === MY_BRAIN_RULES ? 'My rules' : `My ${name.replace(/-/g, ' ')}`
   const what = name === MY_BRAIN_PROFILE ? 'who they are, what they make, for whom, in what voice' : 'rules and presets they taught Slates'
   return `---\nname: ${name}\ndescription: "${title}: ${what}. Theirs, and it wins over the shared brain."\n---\n\n# ${title}\n\n<!-- @operative:start -->\n**Operative summary.**\n<!-- @operative:end -->\n`
-}
-
-function writeAtomic(path: string, text: string): void {
-  const temp = `${path}.${process.pid}.tmp`
-  writeFileSync(temp, text)
-  renameSync(temp, path)
 }
 
 export interface RememberInput {
@@ -70,7 +67,7 @@ export function myBrainLearning(dir = myBrainDir()): boolean {
 
 export function setMyBrainLearning(on: boolean, dir = myBrainDir()): void {
   mkdirSync(dir, { recursive: true })
-  writeAtomic(join(dir, SETTINGS_FILE), JSON.stringify({ learning: on }, null, 2))
+  writeWhole(join(dir, SETTINGS_FILE), JSON.stringify({ learning: on }, null, 2))
 }
 
 export interface MyBrainLesson { text: string; source: string; date: string }
@@ -97,6 +94,11 @@ export function remember(input: RememberInput, dir = myBrainDir(), now = new Dat
   if (!lesson && !replaces) throw new Error('pass a lesson to save, or replaces alone to remove a line')
   if (lesson.includes('_(from ')) throw new Error('write the lesson alone; the source goes in source')
 
+  mkdirSync(dir, { recursive: true })
+  return oneAtATime(join(dir, LOCK_FILE), () => change({ input, file, lesson, replaces }, dir, now))
+}
+
+function change({ input, file, lesson, replaces }: { input: RememberInput; file: string; lesson: string; replaces: string }, dir: string, now: Date): RememberResult {
   const path = join(dir, `${file}.md`)
   const before = existsSync(path) ? readFileSync(path, 'utf8') : null
   if (before === null && !lesson) throw new Error(`${file}.md does not exist, so there is nothing to remove`)
@@ -124,17 +126,21 @@ export function remember(input: RememberInput, dir = myBrainDir(), now = new Dat
   if (lesson) lines.push(`- ${lesson} _(from ${oneLine(input.source || 'the user')}, ${now.toISOString().slice(0, 10)})_`)
 
   const next = text.replace(SUMMARY_RE, (_all, start: string, _body: string, end: string) => `${start}${lines.join('\n')}\n${end}`)
-  mkdirSync(dir, { recursive: true })
+  const unloaded = new Set(loadMyBrain(dir).skipped.map((s) => s.file))
   // A file this op made, left with no lesson, is removed whole; a file with anything else of theirs is kept.
   const empty = next.trim() === newFile(file).trim()
   if (empty) rmSync(path)
-  else writeAtomic(path, next)
+  else writeWhole(path, next)
 
-  const problem = empty ? undefined : loadMyBrain(dir).skipped.find((s) => s.file === `${file}.md`)
-  if (problem) {
+  // A lesson can also push another of their files past the folder's cap, which would stop being read without a word.
+  const skipped = empty || !lesson ? [] : loadMyBrain(dir).skipped
+  const problem = skipped.find((s) => s.file === `${file}.md`)
+  const pushedOut = problem ? undefined : skipped.find((s) => !unloaded.has(s.file))
+  if (problem || pushedOut) {
     if (before === null) rmSync(path)
-    else writeAtomic(path, before)
-    throw new Error(`not saved: ${problem.reason}. Merge it into a line ${file}.md already has (pass replaces), or remove one first.`)
+    else writeWhole(path, before)
+    if (pushedOut) throw new Error(`not saved: with it, their ${pushedOut.file} would no longer be read (${pushedOut.reason}). Merge it into a line ${file}.md already has (pass replaces), or remove one first.`)
+    throw new Error(`not saved: ${problem!.reason}. Merge it into a line ${file}.md already has (pass replaces), or remove one first.`)
   }
   try {
     appendFileSync(join(dir, HISTORY_FILE), `${JSON.stringify({ at: now.toISOString(), file, saved: lesson || undefined, removed, source: input.source })}\n`)

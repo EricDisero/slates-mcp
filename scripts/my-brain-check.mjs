@@ -9,6 +9,8 @@
 // from a server start. Runs against the built package, and a real stdio server, in throwaway folders.
 //
 //   node scripts/my-brain-check.mjs     (part of npm run build)
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -219,6 +221,45 @@ try {
     let refused = ''
     try { await run({ lesson: 'x '.repeat(140).trim(), file: 'hooks' }); for (let i = 0; i < 60; i++) await run({ lesson: `Rule ${i} ${'word '.repeat(40)}`, file: 'hooks' }) } catch (error) { refused = error.message }
     check(/^not saved: /.test(refused) && shared.loadMyBrain(taught).skipped.length === 0, 'a lesson past the cap is refused with its reason and the file still loads')
+
+    // A lesson that pushes ANOTHER of their files past the folder's cap is refused too: that file would silently stop being read.
+    const full = join(scratch, 'crowded')
+    mkdirSync(full)
+    const { layerWords, fileWords } = BRAIN_SHAPE.caps.mine
+    const seen = shared.loadMyBrain(full)
+    check(seen.skipped.length === 0, 'an empty folder skips nothing')
+    const { words: wordsIn } = await import(pathToFileURL(join(import.meta.dirname, '..', 'packages', 'shared', 'dist', 'skills', 'brain-check.js')).href)
+    let left = layerWords, n = 0
+    const filler = (name, size) => {
+      const head = skill(name, `Notes ${name}.`, `Notes ${name}`, 'BODY')
+      return head.replace('BODY', Array.from({ length: size }, () => `w${n++}`).join(' '))
+    }
+    shared.remember({ lesson: 'Open on the product', file: 'aaa' }, full)
+    left -= wordsIn(readFileSync(join(full, 'aaa.md'), 'utf8'))
+    for (let i = 0; left > 60; i++) {
+      const size = Math.min(fileWords - 60, left - 60)
+      put(full, `zz-${i}`, filler(`zz-${i}`, size))
+      left -= wordsIn(readFileSync(join(full, `zz-${i}.md`), 'utf8'))
+    }
+    const loaded = Object.keys(shared.loadMyBrain(full).files).length
+    check(shared.loadMyBrain(full).skipped.length === 0, 'the filled folder loads whole before the lesson')
+    let pushed = ''
+    try { shared.remember({ lesson: `Close on ${Array.from({ length: 70 }, (_, i) => `q${i}`).join(' ')}`, file: 'aaa' }, full) } catch (error) { pushed = error.message }
+    check(/^not saved: .*zz-/.test(pushed) && Object.keys(shared.loadMyBrain(full).files).length === loaded, `a lesson that stops another of their files loading is refused and names it (${pushed || 'it was saved'})`)
+
+    // Two chats teaching at once keep every lesson.
+    const both = join(scratch, 'both')
+    const index = pathToFileURL(join(import.meta.dirname, '..', 'packages', 'shared', 'dist', 'index.js')).href
+    const teach = `const { remember, useBrainSource } = await import(${JSON.stringify(index)}); useBrainSource(${JSON.stringify(sharedBrain)});
+      process.stdout.write('ready'); await new Promise((go) => process.stdin.once('data', go));
+      for (let i = 0; i < 6; i++) remember({ lesson: 'Rule ' + process.argv[1] + i, file: 'hooks' }, ${JSON.stringify(both)}); process.exit(0)`
+    const chats = ['a', 'b', 'c'].map((who) => spawn(process.execPath, ['--input-type=module', '-e', teach, who], { stdio: ['pipe', 'pipe', 'inherit'], env: process.env }))
+    await Promise.all(chats.map((chat) => once(chat.stdout, 'data')))
+    const ended = chats.map((chat) => once(chat, 'exit'))
+    for (const chat of chats) chat.stdin.write('go')
+    const codes = (await Promise.all(ended)).map(([code]) => code)
+    const kept = shared.myBrainLessons(both).find((f) => f.file === 'hooks')?.lessons.length ?? 0
+    check(codes.every((code) => code === 0) && kept === 18, `three chats teaching six lessons each keep all 18 (kept ${kept}, exits ${codes})`)
   } finally {
     process.env.SLATES_MY_BRAIN_DIR = was
   }
@@ -231,4 +272,4 @@ if (fail.length) {
   console.error(`✗ my-brain check:\n  ${fail.join('\n  ')}`)
   process.exit(1)
 }
-console.log("✓ my-brain check: a same-name file is served over the shared guide (theirs first), new ones are served and found, the router stays shared and its answer carries the preload, the estimate and the gate carry their card, the shape is held on load as the lint holds it, every serve dates the file, unused files archive at 60 days at most once a day, and slates_remember saves, dedupes, replaces, undoes and refuses past the cap")
+console.log("✓ my-brain check: a same-name file is served over the shared guide (theirs first), new ones are served and found, the router stays shared and its answer carries the preload, the estimate and the gate carry their card, the shape is held on load as the lint holds it, every serve dates the file, unused files archive at 60 days at most once a day, and slates_remember saves, dedupes, replaces, undoes, refuses past the cap or when another file would stop loading, and keeps every lesson when chats teach at once")
