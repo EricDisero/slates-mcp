@@ -184,6 +184,10 @@ async function fastCheck() {
     assert.match((await ask('slates_get_export_batch', { projectId, exportId })).text, /40% done/)
     assert.match((await ask('slates_get_export_batch', { projectId, exportId, waitSeconds: 45 })).text, /Exported 396s MP4 \(462\.0 MB\) to \/fixture\/long\.mp4/)
     const failed = { ...background, get: async () => ({ ...run, status: 'failed', error: 'The disk is full' }) }
+    for (const [ended, status] of [[{ outputPath: '/fixture/long.wav', durationSec: 396 }, 'completed'], [{ outputPath, durationSec: 396 }, 'completed'], [{ canceled: true }, 'cancelled']]) {
+      const { data } = await ask('slates_get_export_batch', { projectId, exportId }, { ...background, get: async (path) => path === '/agent/timeline/export-cuts/status' ? { ...run, status: 'completed', result: ended } : {} })
+      assert.deepEqual([data.status, data.exportId, data.outputPath], [status, exportId, ended.outputPath], 'an agent told to wait for completed is told it')
+    }
     assert.match((await ask('slates_get_export_batch', { projectId, exportId, waitSeconds: 45 }, failed)).text, /The export failed: The disk is full/)
     assert.throws(() => byId.get('slates_get_export_batch').input.parse({ projectId, exportId, batchId: 'check-batch' }), /not both/)
     // The same id stops it, and the first answer says so where the app can.

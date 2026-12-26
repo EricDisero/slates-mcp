@@ -107,7 +107,7 @@ export const PLAIN_WORDS: Readonly<Record<string, string>> = {
   slates_sync_audio_waveform: 'recorded sound separately line up match microphone camera out of multicam',
 
   // How a clip looks and plays
-  slates_update_clip: 'speed up faster slower slow motion fast twice half brighter darker lighter colour black white green screen reverse backwards volume louder quieter loud fade in out blur blurry filter crop warm warmer cold colder cool cooler temperature orange yellow blue bluer red contrast pop punchy vivid tone down sky blown shadows highlights lut film grain harsh light golden hour saturation sharpen sharper crisp glitch colour split pitch higher lower',
+  slates_update_clip: 'speed up faster slower slow motion fast twice half brighter darker lighter colour black white green screen reverse backwards volume louder quieter loud fade in out blur blurry filter crop warm warmer cold colder cool cooler temperature orange yellow blue bluer red contrast pop punchy vivid tone down sky blown shadows highlights lut film grain harsh light golden hour saturation sharpen sharper crisp glitch colour split pitch higher lower hide face plate censor pixelate mosaic',
   slates_set_optical_flow: 'slow motion choppy jerky smooth smoother',
   slates_punch_in: 'zoom closer slowly slow push emphasise face when say',
   slates_set_clip_keyframes: 'zoom move slowly closer animate pan slide grow drift ken burns push keyframe keyframed ease',
@@ -125,7 +125,7 @@ export const PLAIN_WORDS: Readonly<Record<string, string>> = {
   slates_manage_look: 'save saved keep colour grade preset next put delete rename',
   slates_export_look: 'save give grade colour lut cube file resolve monitor',
   slates_add_adjustment_layer: 'look filter over whole everything warm old film vintage cinematic mood moody moodier darker warmer colder contrast shot on lut grade',
-  slates_mask_subject: 'behind person head text title cut out background blur blurry blurred focus green screen',
+  slates_mask_subject: 'hide face behind person head text title cut out background blur blurry blurred focus green screen',
   slates_add_transition: 'fade dissolve melt blend swipe wipe between two clips into each other black smooth',
   slates_update_transition: 'change longer shorter fade dissolve swipe between clips',
   slates_remove_transition: 'delete get rid of take out fade dissolve swipe wipe effect between clips',
@@ -200,7 +200,7 @@ export const PLAIN_WORDS: Readonly<Record<string, string>> = {
   slates_get_usage: 'how much spent this month used credits money',
   slates_set_spend_limits: 'stop dont let me more than cap maximum budget credits limit go over project',
   slates_remember: 'always never from now on every time dont again rule prefer',
-  slates_track_motion: 'follow stick attach phone screen sign moving object replace',
+  slates_track_motion: 'hide number licence plate follow stick attach phone screen sign moving object replace',
   slates_pin_clip_to_track: 'follow stick attach phone screen sign moving object replace',
   slates_create_compound_clip: 'nest group together as one',
   slates_decompose_compound_clip: 'unnest ungroup',
