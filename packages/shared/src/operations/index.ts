@@ -28,6 +28,7 @@ import { creditCost, listCredits, priceOf } from './price.js'
 import { JOINS_ASKED_FOR, JOINS_SENT_ALONG, joinPictures } from './join-pictures.js'
 import { agreedPauses, CUT_AIR_SEC, describeSpeech, doubtfulPauses, Pauses, type Doubt, rangesInsideWords, speechAround, speechOf } from './speech-cuts.js'
 import { placesOf, type Word } from './speech.js'
+import { clearable, refuseLosing, type Clearable } from './clip-merge.js'
 import { refuseAppliedVoiceSpeed, refuseHeardSpeed, refuseHeardStretch, refusePastedSpeed, refuseVoiceInSlowedPlace, refuseVoiceSpeed, refuseWakingLane } from './voice-speed.js'
 import { DesktopTimeoutError, SlatesDesktopClient } from '../clients/desktop.js'
 import { DesktopUnreachableError } from '../auth.js'
@@ -10967,7 +10968,7 @@ async function requireEffects(desktop: ReturnType<OperationContext['desktop']>, 
 const BLEND_MODES = ['normal', 'multiply', 'screen', 'overlay', 'soft-light', 'add', 'darken', 'lighten', 'difference', 'hard-light', 'color-dodge', 'color-burn', 'luminosity', 'color'] as const
 /** The blends every desktop with a clip's look has; the rest came with the picture effects. */
 const FIRST_BLENDS: readonly string[] = BLEND_MODES.slice(0, 5)
-const newerBlend = (look: { blend?: string } | null | undefined): boolean => look?.blend !== undefined && !FIRST_BLENDS.includes(look.blend)
+const newerBlend = (look: { blend?: string | null } | null | undefined): boolean => !!look?.blend && !FIRST_BLENDS.includes(look.blend)
 const GRADE_DESCRIBE = '-1 to 1; 0 is as shot.'
 const clipLookInput = z.object({
   blend: z.enum(BLEND_MODES).optional().describe('How it mixes with what is under it. add and screen lay light, fire or smoke on black over a picture.'),
@@ -11110,17 +11111,27 @@ const PICTURE_EFFECT_FIELDS = ['outline', 'glow', 'hide', 'sharpen', 'split', 't
 const PICTURE_EFFECTS = 'outline, glow, hiding a face, sharpen, colour split, tape look, wave, masks that move and the newer blends'
 
 
+const clipSpaceInput = z.object({
+  pitch: z.number().min(-85).max(85).optional().describe('Degrees; positive leans the top away.'),
+  yaw: z.number().min(-85).max(85).optional().describe('Degrees; positive turns the right edge away.'),
+  perspective: z.number().min(0).max(1).optional().describe('0 flat, 0.5 a normal lens (default), 1 very wide.'),
+}).strict()
+const clipBlurInput = z.object({
+  amount: z.number().min(0).max(1).describe('0 sharp to 1 very soft: a point spreads over 5% of the frame height.'),
+  maskId: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/).optional().describe('A subject mask of the clip: only what is around the subject blurs.'),
+}).strict()
+
 export const updateClip: Operation<{
   projectId: string; clipId: string
   speed?: number | null; volume?: number | null; audioOffsetFrames?: number | null
   fadeInFrames?: number | null; fadeOutFrames?: number | null; audioFadeInFrames?: number | null; audioFadeOutFrames?: number | null
-  look?: z.infer<typeof clipLookInput> | null
-  grade?: z.infer<typeof clipGradeInput> | null
+  look?: Clearable<z.infer<typeof clipLookInput>> | null
+  grade?: Clearable<z.infer<typeof clipGradeInput>> | null
   matte?: z.infer<typeof clipMatteInput> | null
   reversed?: boolean | null
-  space?: { pitch?: number; yaw?: number; perspective?: number } | null
-  panel?: z.infer<typeof clipPanel> | null
-  blur?: { amount: number; maskId?: string } | null
+  space?: Clearable<z.infer<typeof clipSpaceInput>> | null
+  panel?: Clearable<z.infer<typeof clipPanel>> | null
+  blur?: Clearable<z.infer<typeof clipBlurInput>> | null
   effects?: z.infer<typeof audioEffectList> | null
   speedRamp?: z.infer<typeof keyframeKeys> | null
   speedSound?: 'tape' | 'keep-pitch' | null
@@ -11128,7 +11139,7 @@ export const updateClip: Operation<{
 } & SoundEdges> = {
   id: 'slates_update_clip',
   description:
-    "Speed up or slow down a timeline clip, play it backwards, make it warmer or brighter, turn it down, fade it or change its green screen. Each field explains its range. Send only the fields to change. null resets a field. speed keeps the start and media in and out, and changes length. Use ripple to move later clips. Without it a longer clip covers what follows. speedRamp keys speed and changes the length and sound together. Use speedSound 'tape' for pitch to follow constant speed. audioOffsetFrames makes a J-cut below zero or an L-cut above zero. Use fadeInFrames/fadeOutFrames for the picture and audioFadeInFrames/audioFadeOutFrames for sound. volume is linear gain (1 is unchanged). Send each of look (blend, colour, exposure, grain and LUT), grade (wheels, curves and targeted changes), matte, space (3D tilt), panel, blur and effects whole. Use slates_get_subject_mask to find a subject mask. Stack a matted copy over a title to show the title behind a person, or use blur.maskId to keep a subject sharp. This tool takes an ordered sound effects list, including EQ, reverb and delay, with fixed or keyed values. To animate the picture use slates_set_clip_keyframes. On an audio track, startSec, sourceInSec and sourceOutSec (or sourceInSample and sourceOutSample) place sound between frames. Set those separately from speed.",
+    "Speed up or slow down a timeline clip, play it backwards, make it warmer or brighter, turn it down, fade it or change its green screen. Each field explains its range. Send only the fields to change. null resets a field. speed keeps the start and media in and out, and changes length. Use ripple to move later clips. Without it a longer clip covers what follows. speedRamp keys speed and changes the length and sound together. Use speedSound 'tape' for pitch to follow constant speed. audioOffsetFrames makes a J-cut below zero or an L-cut above zero. Use fadeInFrames/fadeOutFrames for the picture and audioFadeInFrames/audioFadeOutFrames for sound. volume is linear gain (1 is unchanged). In look (blend, colour, exposure, grain and LUT), grade (wheels, curves and targeted changes), space (3D tilt), panel and blur, a field left out keeps its value and null clears it. A list, matte and effects are sent whole. Read removed and kept in the answer: what went and what stayed. Use slates_get_subject_mask to find a subject mask. Stack a matted copy over a title to show the title behind a person, or use blur.maskId to keep a subject sharp. This tool takes an ordered sound effects list, including EQ, reverb and delay, with fixed or keyed values. To animate the picture use slates_set_clip_keyframes. On an audio track, startSec, sourceInSec and sourceOutSec (or sourceInSample and sourceOutSample) place sound between frames. Set those separately from speed.",
   input: z.object({
     projectId: z.string().uuid(),
     clipId: z.string().uuid(),
@@ -11139,20 +11150,13 @@ export const updateClip: Operation<{
     fadeOutFrames: z.number().int().min(0).nullable().optional(),
     audioFadeInFrames: z.number().int().min(0).nullable().optional(),
     audioFadeOutFrames: z.number().int().min(0).nullable().optional(),
-    look: clipLookInput.nullable().optional().describe('The whole look, at least one field; a field left out is its default (normal, no grain, colour 1, exposure 0, no grade, no LUT). null clears it.'),
-    grade: clipGradeInput.nullable().optional().describe("The Colour room's whole grade: send the clip's current grade with your change in it, because what you leave out is taken off; null clears it. Set input first on log or HDR footage: a grey, flat picture is unconverted, and no wheel fixes that (slates_read_colour names the camera). Then exposure and white balance in look, then wheels, then curves, and read the numbers again. Requires colour-grade."),
+    look: clearable(clipLookInput).nullable().optional().describe('At least one field. A field left out keeps its value; null clears it, or the whole look.'),
+    grade: clearable(clipGradeInput).nullable().optional().describe("The Colour room's grade. A field left out keeps its value; null clears it, or the whole grade. Each curve and the list of parts is sent whole. Set input first on log or HDR footage: a grey, flat picture is unconverted, and no wheel fixes that (slates_read_colour names the camera). Then exposure and white balance in look, then wheels, then curves, and read the numbers again. Requires colour-grade."),
     matte: clipMatteInput.nullable().optional().describe('A subject mask ({ maskId }), a shape ({ shape }) or a colour key ({ chroma }); null draws the whole picture.'),
     reversed: z.boolean().nullable().optional().describe("true plays the clip's media backward (its linked sound too); false or null forward."),
-    space: z.object({
-      pitch: z.number().min(-85).max(85).optional().describe('Degrees; positive leans the top away.'),
-      yaw: z.number().min(-85).max(85).optional().describe('Degrees; positive turns the right edge away.'),
-      perspective: z.number().min(0).max(1).optional().describe('0 flat, 0.5 a normal lens (default), 1 very wide.'),
-    }).strict().nullable().optional().describe('The clip turned in 3D about its centre; null lays it flat.'),
-    panel: clipPanel.nullable().optional().describe('Rounded corners, shadow, border, outline, glow, a hidden face or plate, sharpen, colour split, tape look and wave, sent whole; null takes them all off, and shows what was hidden.'),
-    blur: z.object({
-      amount: z.number().min(0).max(1).describe('0 sharp to 1 very soft: a point spreads over 5% of the frame height.'),
-      maskId: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/).optional().describe('A subject mask of the clip: only what is around the subject blurs.'),
-    }).strict().nullable().optional().describe('A lens blur with bright soft highlights; null takes it off.'),
+    space: clearable(clipSpaceInput).nullable().optional().describe('The clip turned in 3D about its centre. A field left out keeps its value; null lays it flat.'),
+    panel: clearable(clipPanel).nullable().optional().describe('Rounded corners, shadow, border, outline, glow, a hidden face or plate, sharpen, colour split, tape look and wave. A field left out keeps its value; null clears it. hide: null, or panel: null, shows what was hidden.'),
+    blur: clearable(clipBlurInput).nullable().optional().describe('A lens blur with bright soft highlights. A field left out keeps its value; null takes it off.'),
     effects: audioEffectList.nullable().optional().describe("A clip with sound: its effect list, sent whole; null clears it. A split picture's go to its sound clip."),
     speedRamp: keyframeKeys.max(4000).nullable().optional().describe("Speeds (0.1 to 16) keyed in frames from the clip's start; null goes back to one speed. Its linked sound follows. Refused where somebody talks, as speed is."),
     speedSound: z.enum(['tape', 'keep-pitch']).nullable().optional().describe("How a constant speed's sound plays: tape moves pitch with speed; keep-pitch (or null) holds it. A ramp's is always tape."),
@@ -11187,6 +11191,7 @@ export const updateClip: Operation<{
       if (input.speed !== undefined || input.speedRamp !== undefined) throw new Error("Set a clip's speed and its edges in seconds or samples in two calls.")
       await requireSoundPrecision(desktop)
     }
+    await refuseLosing(desktop, input)
     await refuseHeardSpeed(desktop, { projectId: input.projectId, clipIds: [input.clipId], change: { speed: input.speed, speedRamp: input.speedRamp, volume: input.volume, audioOffsetFrames: input.audioOffsetFrames } })
     return ok(await desktop.post('/agent/timeline/update-clip', input))
   },

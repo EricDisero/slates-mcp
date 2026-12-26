@@ -205,6 +205,33 @@ for (const [name, input, method, path, token, body = input] of [
   assert.match(older.error?.message ?? '', /Update Slates/, `${name} says a desktop without ${token} needs updating`)
   assert.deepEqual(older.sent, [], `${name} sends nothing to a desktop without ${token}`)
 }
+// A clip's grouped settings are a change: null at any depth goes through, and nothing is dropped without a word on a desktop that replaces them whole.
+{
+  const path = '/agent/timeline/update-clip', has = { panel: { shadow: { color: '#112233' }, hide: { pixelate: 0.6 } }, look: { exposure: 0.5, contrast: null }, grade: { wheels: { lift: [0, 0, 0.1] } } }
+  const answers = { '/agent/timeline': { timeline: { id: timelineId, projectId, frameRate: 24, tracks: [{ id: trackId, type: 'video', clips: [{ id: clipId, startFrame: 0, endFrame: 48, ...has }] }] } }, '/agent/timelines': { timelines: [{ id: timelineId, projectId }] } }
+  const border = { panel: { border: { width: 0.004 } } }
+  const schema = opOf('update_clip').input.shape
+  // Every field of the five groups takes null, so a new one cannot be left without it.
+  const unwrap = (t) => (t._def.innerType ? unwrap(t._def.innerType) : t)
+  let fields = 0
+  const walk = (type, at) => { for (const [name, field] of Object.entries(unwrap(type).shape ?? {})) { fields++; assert.ok(field.isNullable() && field.isOptional(), `${at}.${name} can be left out or null`); assert.equal(unwrap(field)._def.unknownKeys ?? 'strict', 'strict'); if (name !== 'cover') walk(field, `${at}.${name}`) } }
+  for (const group of ['look', 'grade', 'space', 'panel', 'blur']) walk(schema[group], group)
+  assert.ok(fields > 80, `${fields} fields read`)
+  for (const change of [border, { panel: { hide: null, shadow: { color: null } } }, { grade: { wheels: { lift: null }, input: null, parts: null }, look: { lutPath: null, blend: null } }, { blur: { maskId: null } }, { space: { yaw: null } }, { panel: { hide: { cover: null } } }]) {
+    const now = await call('update_clip', { projectId, clipId, ...change }, { answers })
+    assert.ifError(now.error)
+    assert.deepEqual(now.sent, [{ method: 'POST', path, body: { projectId, clipId, ...change } }], 'sent as it was asked, with nothing read first')
+  }
+  const old = (change) => call('update_clip', { projectId, clipId, ...change }, { without: 'clip-merge', answers }), posted = ({ sent }) => sent.filter((s) => s.method === 'POST').map((s) => s.body)
+  for (const [change, names] of [[border, /panel\.shadow, panel\.hide/], [{ panel: { shadow: { opacity: 0.4 }, hide: { pixelate: 0.6 } } }, /take off panel\.shadow\.color\. Update Slates/], [{ look: { grain: 0.2 } }, /look\.exposure\. /], [{ grade: { wheels: { gain: [1, 1, 1.1] } } }, /grade\.wheels\.lift/]]) {
+    const refused = await old(change)
+    assert.match(refused.error?.message ?? '', names); assert.match(refused.error.message, /^Nothing was changed.*Update Slates/); assert.deepEqual(posted(refused), [], 'nothing is sent')
+  }
+  for (const change of [{ panel: { ...has.panel, ...border.panel } }, { panel: { ...border.panel, hide: null, shadow: null } }, { panel: null }, { blur: { amount: 0.2 } }, { matte: null }]) {
+    const sent = await old(change)
+    assert.ifError(sent.error); assert.deepEqual(posted(sent), [{ projectId, clipId, ...change }], 'a call that loses nothing goes through')
+  }
+}
 // The older halves of the extended tools still work on a desktop from before this batch.
 for (const [name, input] of [['auto_duck', { projectId, trackId, duckDb: -9 }], ['match_loudness', { projectId }], ['get_timeline_loudness', { projectId }]]) {
   assert.equal((await call(name, input, { without: 'audio-mix' })).sent.length, 1, `${name} without a new field needs no new desktop`)
