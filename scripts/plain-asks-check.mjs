@@ -20,22 +20,27 @@ const real = new Set(ALL_OPERATIONS.map((op) => op.id))
 const gone = [...new Set([...Object.keys(PLAIN_WORDS), ...asks.flatMap(([, tools]) => tools.split(' ').map((t) => `slates_${t}`))])].filter((id) => !real.has(id))
 assert.deepEqual(gone, [], 'plain-words.ts and plain-asks.json name only tools that exist: rename or remove these')
 
-// An agent picks these by name in its first call, before the router reaches it: what it reads there names the guide.
-const guideFirst = { slates_apply_audio_preset: 'slates-cuts', slates_start_recording: 'slates-project-organization' }
+// Each of these seems to answer a whole ask, so an agent goes straight to it, before the router; and its guide changes
+// how it is used. What the agent reads there names the guide. A tool that needs others first, or says it all itself, needs none.
+const guideFirst = {
+  slates_apply_audio_preset: 'slates-cuts', slates_start_recording: 'slates-project-organization', slates_clean_up_dialogue: 'slates-cuts',
+  slates_join_on_whip: 'slates-whip-pans', slates_auto_duck: 'slates-cuts', slates_reframe_clip: 'slates-cuts',
+  slates_add_transition: 'slates-transitions', slates_break_down_reference: 'slates-storyboard-from-script', slates_previs_create: 'slates-previs-blocking',
+}
 for (const [id, guide] of Object.entries(guideFirst)) {
   const { description } = ALL_OPERATIONS.find((op) => op.id === id)
   assert.ok(description.slice(0, 160).includes(`slates_get_prompting_guide (topic: ${guide})`), `${id} opens by naming its guide, ${guide}`)
 }
+
+// Some clients keep the first 2,048 characters of a description: past that an agent never reads it. What belongs to one field goes in that field's own.
+const long = toolDefinitions(ALL_OPERATIONS, { surface: 'mcp' }).filter((tool) => tool.description.length > 2048).map((tool) => `${tool.name} ${tool.description.length}`)
+assert.deepEqual(long, [], 'every tool description is at most 2,048 characters')
 
 const missed = []
 const firstMisses = new Map()
 let one = 0, three = 0, ten = 0, oneWithout = 0, threeWithout = 0, tenWithout = 0
 for (const [ask, tools] of asks) {
   const right = new Set(tools.split(' ').map((t) => `slates_${t}`))
-// Some clients keep the first 2,048 characters of a description: past that an agent never reads it. What belongs to one field goes in that field's own.
-const long = toolDefinitions(ALL_OPERATIONS, { surface: 'mcp' }).filter((tool) => tool.description.length > 2048).map((tool) => `${tool.name} ${tool.description.length}`)
-assert.deepEqual(long, [], 'every tool description is at most 2,048 characters')
-
   const found = searchTools(ALL_OPERATIONS, ask).map(({ op }) => op.id)
   const at = found.findIndex((id) => right.has(id))
   const without = searchTools(ALL_OPERATIONS, ask, {}).findIndex(({ op }) => right.has(op.id))
