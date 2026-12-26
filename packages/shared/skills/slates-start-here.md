@@ -1,6 +1,6 @@
 ---
 name: slates-start-here
-description: "Start any Slates job here: the Director card (how every job begins) and the router that names the playbook for each job, the rules it links and the question to ask first. Read it before planning an ad, a film, a cut or any other piece."
+description: "Start any Slates job here: the Director card (how every job begins) and the router that names the playbook for each job, the rules it links and its open question. Read it before planning an ad, a film, a cut or any other piece."
 ---
 
 # Start here
@@ -13,8 +13,8 @@ description: "Start any Slates job here: the Director card (how every job begins
 <!-- src: router cap raised for the four layered and matte playbooks, Eric's call on the brain review page, 2026-11-01 -->
 <!-- /slates-only -->
 **The Director card: how every job starts.** A question about Slates itself (connecting it, a setting, where a control is) is not a job: answer it from topic `app-manual` with a query, and skip the steps below. <!-- src: behaviour A/B, how-to asks answered with intake questions and invented UI, 2026-10-25 -->
-1. Start, don't quiz. One picture, clip, edit or cut: do it and quote it. Anything bigger: the first message holds a first draft and its quote, every line paired with its picture, filled from the brief, the project and their product page, a bracket only for a fact none of them gives. <!-- src: craft eval and behaviour A/B, an objection ad and a UGC ad sent as questions only, 2026-10-25 -->
-   When the request leaves most of it open ("make me an ad"), end that message with one offer: "Want me to walk you through it instead?" On a yes, ask in one message what it is, who it is for, where it runs and an example they love. If the workspace says guided questions are off, skip the offer and say what you assumed. <!-- src: brain read and craft before-run (vague 1.75, questions-off 1.25, dr-plan 0.60), 2026-12-23 -->
+1. Draft now, don't quiz. One picture, clip, edit or cut: set it up, quote any credits and wait for the OK. Anything bigger: your first message is a draft and its quote, each line with its picture, filled from the brief, the project and their product page, a bracket only for a fact none of them gives. <!-- src: craft eval and behaviour A/B, an objection ad and a UGC ad sent as questions only, 2026-10-25 -->
+   End with the job's one question only if the brief leaves it open. If most is open ("make me an ad"), offer "Want me to walk you through it instead?" On a yes, ask in one message what it is, who it is for, where it runs and an example they love. With guided questions off, just say what you assumed. <!-- src: brain read and craft before-run (vague 1.75, questions-off 1.25, dr-plan 0.60), 2026-12-23 -->
 2. If `_activePack` is set, follow its `activationDirective` and guides before using the router. Open the playbook for the job from the router below and follow its steps. Open a rule or model guide only when a step calls for it, and read its operative summary first.
 3. Plan best-practice setups on open briefs (sheets, plates, @mentions, previs, low-resolution drafts), say why in one line and quote them upfront, offering methods from the list below; push back only on provable traps and honour overrides. <!-- src: Eric, 2026-10-25: the brain should know its own capabilities; silent-auto best practices and anti-fuckup guardrails, 2026-12-06 -->
 4. An ad starts from a proven winner: their example (`slates_break_down_reference`), their own best (`slates_get_ad_winners`), or one you find (`slates_find_winning_ads`, then `slates_break_down_winning_ad`). Copy its structure shot for shot and swap in their product, people and words. Anything else starts from their brief. <!-- src: brain read and craft before-run (vague 1.75, questions-off 1.25, dr-plan 0.60), 2026-12-23 -->
@@ -25,7 +25,7 @@ Open the job's playbook with `slates_get_prompting_guide` (topic: its name); wit
 
 ## Playbooks: one per job
 
-| Job | Playbook | If unsaid, ask | <!-- src: card step 1, a clear request gets no questions, 2026-12-23 -->
+| Job | Playbook | Ask if still open | <!-- src: card step 1, a clear request gets no questions, 2026-12-23 -->
 |---|---|---|
 | A product ad, or a copy of one they found: demonstration, proof, offer | `slates-direct-response-ad` | What are you selling, and which ad to copy? | <!-- src: routing eval misses on Haiku, 2026-10-25 --> <!-- src: router cap, room for the rows above, 2026-10-26 -->
 | A creator or UGC ad: one person talking to camera | `slates-ugc-influencer-ad` | Who is the creator, and which creator ad to copy? | <!-- src: router cap, room for the rows above, 2026-10-26 -->
@@ -64,11 +64,11 @@ When a want below fits, plan that part this way; they can switch. <!-- src: Eric
 | One take with exact moves (a drift, a chase, a dance) or an exact camera path | Block it in previs first (`slates-previs-blocking`) | The clip fixes the motion |
 | Exact words, numbers, logos or charts on screen | Titles, lower thirds or end cards on video: `slates-motion`. No footage: launch `slates-launch-video`; explainer, slideshow or lyric video: `motion-overview`. Interview graphics: `talking-head-recut` | Rendered text is exact and free | <!-- src: routing eval misses on Haiku, 2026-10-25 --> <!-- src: routing eval misses on Haiku (restyle, the motion end card, finding a project, one-take fights), scripts/brain-eval/results/2026-10-26-routing-haiku.json, 2026-10-26 -->
 | A move they have on video, on another character | Reference video with their character (`slates-model-selection`) | Their clip drives the body | <!-- src: Kling 4.5 roster cleanup, 2026-12-21 -->
-| Their recorded voice on a face | Reference audio with their character (`slates-model-selection`) | Mouth follows their voice | <!-- src: Kling 4.5 roster cleanup, 2026-12-21 -->
+| Their recorded voice on a face | Reference audio with their character (`slates-model-selection`) | It speaks in their voice | <!-- src: Kling 4.5 roster cleanup, 2026-12-21 -->
 | Narration, or one voice across a series | A ready voice, or a designed or cloned one (topic `voice`) | One voice in every video | <!-- src: brain read and craft before-run (vague 1.75, questions-off 1.25, dr-plan 0.60), 2026-12-23 -->
 | A sound effect | The free pack first (`slates_list_stock_sfx`), then topic `sound-effects` | Free, timed to its hit | <!-- src: brain read and craft before-run (vague 1.75, questions-off 1.25, dr-plan 0.60), 2026-12-23 -->
-| The same place in every shot | A location plate first (`slates_generate_environment_plate`) | One set for every shot |
-| The frame right before paying for video | Pictures first, used as first frames (`slates_use_pictures_as_first_frames`) | A picture costs a fraction of a clip; most models take it without references | <!-- src: router cap, room for the rows above, 2026-10-26 -->
+| The same place in every shot | A location plate first (`slates_generate_environment_plate`) | One set to work from |
+| The frame right before paying for video | Pictures first, used as first frames (`slates_use_pictures_as_first_frames`) | A picture costs far less; most models take it without references | <!-- src: router cap, room for the rows above, 2026-10-26 -->
 | An exact start and end, or action longer than one clip | First and last frames; the last frame of one clip opens the next | Clips join on one frame |
 | One look across every shot | A saved look (`slates_create_style`) | Same light and grade | <!-- src: router cap, room for the rows above, 2026-10-26 -->
 | Their product's real label in shot | The product as a Library item (`slates_import_product`) | The real label |

@@ -125,7 +125,7 @@ export const WORKING_METHOD: ReadonlyArray<Record<AgentSurface, string>> = [
     `For HOW/WHERE questions, load slates_get_prompting_guide with topic "app-manual" and relevant query keywords. Teach the documented buttons and tabs, preserving model-specific conditions; do not invent UI paths or mutate the project when the user only asks for instructions. When the control is on screen, offer to point at it (slates_highlight_control); show a picture of a screen (slates_get_manual_picture) only when the user cannot find something or asks what it looks like. Slates is a sandbox of optional tools, not a required pipeline.`
   ),
   both(
-    `1. UNDERSTAND the outcome. On open briefs, default to best-practice setups (sheets, plates, @mentions, previs, drafts), say why in one line and quote them upfront — never nag; push back only on provable traps (bare/misrouted previs, unanchored cast) and honour overrides. Never ask what the brief, the project or their product page answers.`
+    `1. UNDERSTAND the outcome. A provable trap is a bare or misrouted previs, or a recurring character with no picture to hold them. Never ask what the brief, the project or their product page answers.`
   ),
   both(
     `2. ORIENT: call slates_get_workspace_state once at the start of a workflow. Work in the user's CURRENT project — this chat lives inside it. NEVER create a new project unless explicitly asked; if none is open, name the most recent one in your draft.`
@@ -285,16 +285,11 @@ If slates-* skill files are missing, fetch them by name with slates_get_promptin
 // about half, the Essentials still first.
 const MCP_EVERY_REQUEST = [
   'For HOW/WHERE questions',
-  '4. PLAN + GET APPROVAL',
   '6. QUALITY-CHECK',
   "- SAY THE APP'S WORDS",
-  "- NAMES AND DESCRIPTIONS ARE THE USER'S UI",
   '- ASSET CODES + STALENESS',
   '- A SHOT LIST IS SHOTS',
   '- MODEL KINDS',
-  '- CREDITS ONLY',
-  '- CONTENT POLICY',
-  '- RESOLUTION DEFAULT',
 ]
 
 /**
@@ -319,10 +314,13 @@ ${ROUTER_BODY}`
  * Where the MCP working method points instead of carrying the router: ROUTER_NOTICE already sends the router once
  * per connection, so a copy here was the same 4,000 characters twice for an agent that read both.
  */
-const MCP_ROUTER_POINTER = `The router names the playbook for each job, the question to ask first, the method to offer for each result and the rules every playbook links. It comes with your first result from a tool that spends nothing if you have not opened it; open it with slates_get_prompting_guide (topic: ${BRAIN_ROUTER}).`
+const MCP_ROUTER_POINTER = `The router names the playbook for each job, the one question to ask if the brief leaves it open, the method to offer for each result and the rules every playbook links. It comes with your first result from a tool that spends nothing if you have not opened it; open it with slates_get_prompting_guide (topic: ${BRAIN_ROUTER}).`
 
 /** The card is already in the server's instructions (buildMcpInstructions) and at the top of the router, so the working method does not print it again. */
 const MCP_CARD_POINTER = `The Director card, how every job starts, is in your instructions and opens ${BRAIN_ROUTER}.`
+
+/** The Essentials are in the server's instructions, inside every host's cut, so the method it fetches does not print them again. */
+const MCP_METHOD_OPENING = `The full Slates working method: how each job runs, the hard rules and the guide index. The Essentials are in your server instructions.`
 
 export function buildMcpInstructions(): string {
   const pool = [...WORKING_METHOD, ...HARD_RULES].map((entry) => entry.mcp)
@@ -382,7 +380,7 @@ export function buildAgentDoctrine({ surface }: { surface: AgentSurface }): stri
     ? `PER-MODEL PROMPTING GUIDES — pass the model id, or the name: ${perModel.join(', ')}`
     : `PER-MODEL PROMPTING GUIDES load once this machine is connected to the user's Slates account. ${CONNECT_FOR_BRAIN}.`
 
-  return `${PREAMBLE[surface]}
+  return `${surface === 'mcp' ? MCP_METHOD_OPENING : PREAMBLE.desktop}
 
 ## Start here
 
@@ -401,5 +399,5 @@ ${HARD_RULES.map((r) => r[surface]).join('\n')}
 ${surface === 'mcp' ? MCP_ROUTER_POINTER : ROUTER_BODY}
 
 ${perModelIndex}
-${surface === 'mcp' ? `\n${MCP_FOOTER}` : ''}`
+`
 }
