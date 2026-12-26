@@ -159,6 +159,54 @@ const ctxFor = (d, registry = cloud(), key = d.asksAccount ? null : registry) =>
   cloud: key ? () => key : noKey,
 })
 
+{
+  const projectId = '95427315-6cfe-4b59-ab53-d218ad602547'
+  const shot = { id: 'a9547315-6cfe-4b59-ab53-d218ad602547', projectId, code: 'SHOT-A1', name: 'Opening' }
+  const other = { ...shot, id: 'b9547315-6cfe-4b59-ab53-d218ad602547', code: 'SHOT-A2' }
+  const quoteRoute = 'POST /agent/shots/quote'
+  const d = await desktop({
+    'POST /agent/shots': () => ({ shot }),
+    'POST /agent/shots/update': () => ({ shot }),
+    'POST /agent/shots/split': () => ({ first: shot, second: other }),
+    [quoteRoute]: ({ input }) => ({
+      total: 19,
+      items: input.shotIds.map(id => ({
+        shotId: id, code: id === shot.id ? shot.code : other.code, model: 'kling-3',
+        credits: id === shot.id ? 19 : null, blocked: id === shot.id ? null : 'Add a first frame.',
+      })),
+    }),
+  })
+  try {
+    const ctx = ctxFor(d)
+    const shotInput = { projectId, name: shot.name, prompt: 'An opening shot' }
+    const created = await operations.createShot.run(shotInput, ctx)
+    assert.match(created.text, /SHOT-A1: 19 credits/)
+    const split = await operations.splitShot.run({ shotId: shot.id }, ctx)
+    assert.match(split.text, /SHOT-A1: 19 credits; SHOT-A2: Add a first frame\./)
+    await operations.updateShot.run({ projectId, shotId: shot.id, name: 'New name' }, ctx)
+    assert.deepEqual(d.sent(quoteRoute), [
+      { input: { projectId, shotIds: [shot.id] } },
+      { input: { projectId, shotIds: [shot.id, other.id] } },
+    ])
+    const shots = Array.from({ length: 6 }, (_, index) => ({ ...shot, id: `made-${index}`, code: `SHOT-B${index + 1}` }))
+    d.routes['POST /agent/script/break'] = () => ({ shots, shotIds: shots.map(row => row.id) })
+    d.routes[quoteRoute] = ({ input }) => ({
+      total: 0.45,
+      items: input.shotIds.map(id => ({ shotId: id, model: 'kling-3', credits: 19 })),
+    })
+    const brokenDown = await operations.breakScriptIntoShots.run({ storyboardId: projectId }, ctx)
+    assert.match(brokenDown.text, /114 credits for the set/)
+    assert.doesNotMatch(brokenDown.text, /0\.45 credits/)
+    d.routes[quoteRoute] = () => { throw new Error('Quote unavailable') }
+    const saved = await operations.createShot.run(shotInput, ctx)
+    assert.deepEqual(saved.data, shot)
+    assert.doesNotMatch(saved.text, /credits|unavailable/)
+    console.log('quote-ops: Shot writes show one desktop quote, skip rename and survive a failed quote')
+  } finally {
+    await new Promise(done => servers.pop().close(done))
+  }
+}
+
 const projectId = '11111111-1111-4111-8111-111111111111'
 const otherProject = '33333333-3333-4333-8333-333333333333'
 const id = (n) => `aaaaaaaa-aaaa-4aaa-8aaa-${String(n).padStart(12, '0')}`

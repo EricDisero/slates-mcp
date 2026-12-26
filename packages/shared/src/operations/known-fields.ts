@@ -1,4 +1,5 @@
 import type { z } from 'zod/v3'
+import { truncateText } from '../truncate-text.js'
 import { lettersApart } from './surface.js'
 
 /**
@@ -91,7 +92,7 @@ function noSuchFields(unknown: string[], fields: Record<string, z.ZodTypeAny>, g
     }
     const near = (pictures ?? open.filter((field) => alike(name, field) === best)).map((field) => {
       const says = fields[field].description?.split(/[.:](?:\s|$)/, 1)[0] ?? ''
-      return `\`${field}\`${says ? ` (${says.length > MOST_LETTERS_OF_A_HINT ? `${says.slice(0, MOST_LETTERS_OF_A_HINT)}…` : says})` : ''}`
+      return `\`${field}\`${says ? ` (${says.length > MOST_LETTERS_OF_A_HINT ? `${truncateText(says, MOST_LETTERS_OF_A_HINT)}…` : says})` : ''}`
     })
     return `there is no \`${name}\` field. Did you mean ${near.join(' or ')}?`
   })

@@ -41,6 +41,55 @@ async function call(name, input, { without, answers = {} } = {}) {
 
 // ── 0. Linked sound in a reorder: said to have gone along only by an app that announces it and moved some ──
 {
+  for (const [name, extension, path] of [
+    ['export_video', 'mp4', '/agent/timeline/export-video'],
+    ['export_timeline_xml', 'xml', '/agent/timeline/export-xml'],
+  ]) {
+    const input = { projectId, timelineId, outputPath: `C:\\exports\\cut.${extension}` }
+    const timelinePath = '/agent/timeline'
+    const allowed = await call(name, input, { answers: { [timelinePath]: { timeline: { id: timelineId } }, [path]: { exportId: 'export', success: true } } })
+    assert.ifError(allowed.error)
+    const sent = allowed.sent.find(request => request.path === path)
+    assert.equal(sent.body.timelineId, timelineId)
+    assert.equal(sent.body.projectId, undefined)
+    const refused = await call(name, input)
+    assert.match(refused.error?.message ?? '', /does not belong/)
+    assert.ok(!refused.sent.some(request => request.path === path))
+  }
+  const description = opOf('update_clip').description
+  assert.doesNotMatch(description, /\b(?:audioFadeIn|audioFadeOut|fadeIn|fadeOut)\b/)
+  assert.match(description, /audioFadeInFrames\/audioFadeOutFrames/)
+  const invalid = parseOperationInput(opOf('estimate_generation_cost'), { voiceClone: true })
+  assert.match(invalid.message, /activate.*first.*reuse.*repeat/i)
+}
+
+{
+  const videoPath = '/agent/timeline/export-video'
+  const outputPath = 'C:\\exports\\result.mp4'
+  const send = async (reply) => call('export_video', { projectId, outputPath }, { without: 'export-background', answers: { [videoPath]: reply } })
+  const stopped = await send({ canceled: true })
+  assert.equal(stopped.data.canceled, true)
+  assert.match(stopped.text, /stopped.*no output file/)
+  const done = await send({ outputPath, notInReview: 'disk full', segments: { parts: 3, reused: 2 } })
+  assert.equal(done.data.notInReview, 'disk full')
+  assert.deepEqual(done.data.segments, { parts: 3, reused: 2 })
+  assert.match(done.text, /Review: disk full.*3 parts, reusing 2/)
+  const slidePath = '/agent/timeline/slide-clip'
+  const slideInput = { projectId, clipId, deltaFrames: 3 }
+  const slide = await call('slide_clip', slideInput)
+  assert.deepEqual(slide.sent, [{ method: 'POST', path: slidePath, body: slideInput }])
+  assert.match(opOf('slide_clip').description, /Unrelated sound.*locked track.*1\.6\.27/)
+  const folders = { deleted: projectId, foldersLeft: ['C:\\locked'], foldersNotTouched: ['D:\\backup'] }
+  const removed = await call('delete_project', { id: projectId, confirm: true }, { answers: { '/agent/projects/delete': folders } })
+  assert.deepEqual(removed.data, folders)
+  assert.match(removed.text, /Could not remove.*locked.*May be backups.*backup/)
+  assert.match(opOf('apply_audio_preset').description, /notIsolated.*300-second.*1\.6\.27/)
+  assert.match(opOf('auto_calibrate_effect').description, /2 LU below.*1\.6\.27.*-14 LUFS/)
+  assert.match(opOf('export_timeline_xml').description, /Time Remap on picture and sound.*average speed/)
+  assert.match(opOf('fit_music').description, /half a percent.*Song:/)
+}
+
+{
   const input = { trackId, clipIds: [other, clipId] }, path = '/agent/timeline/reorder-clips', track = { id: trackId, clips: [{ id: clipId, linkId: 'l1' }, { id: other }] }
   const said = async (answer, without) => (await call('reorder_clips', input, { without, answers: { [path]: answer } })).text.split('{')[0]
   assert.match(await said({ track, clips: [{ id: clipId, trackId }, { id: 'sound', trackId: timelineId }] }), /linked sound went with/i)

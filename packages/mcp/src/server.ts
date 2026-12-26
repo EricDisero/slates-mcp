@@ -32,11 +32,13 @@ import {
   noteUsed,
   APP_MANUAL,
   defaultContext,
+  GuideNotReadError,
   operationNamed,
   prepareOperation,
   operations,
   runOperation,
   toolDefinitions,
+  truncateText,
   cachedLatestVersion,
   refreshLatestVersion,
   updateNotice,
@@ -288,6 +290,7 @@ const person = personAt({
 // as a guide tool result, a prompt or a skill resource.
 const guidesRead = new Set<string>()
 const guideEvidence = { cards: new Set<string>(), full: new Set<string>(), rejected: new Set<string>() }
+const loadedToolNames = new Set<string>()
 
 server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
   // A name from before a merge calls the tool that replaced it; past here only `op.id` names it.
@@ -347,7 +350,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
         args: args as Record<string, unknown>,
         hostCanAsk: person.canAsk(),
         run: (patch) => call.run({
-          ...defaultContext(), signal: extra?.signal, guidesRead, guideEvidence: evidenceAtArrival,
+          ...defaultContext(), signal: extra?.signal, guidesRead, guideEvidence: evidenceAtArrival, loadedToolNames,
           onGenerationGuide: (topic) => topics.add(topic),
         }, patch as never),
         ask: person.ask,
@@ -406,6 +409,25 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
         : {}),
     }
   } catch (err) {
+    if (err instanceof GuideNotReadError) {
+      // A fresh connection refuses the send, then delivers the guide at the depth the call needs.
+      // The normal guide operation records evidence only for material it actually served.
+      try {
+        const guide = await runOperation(operations.getPromptingGuide,
+          { topic: err.guide, depth: err.full ? 'full' : 'card' },
+          { ...defaultContext(), guidesRead, guideEvidence, signal: extra?.signal },
+        )
+        if (guidesRead.has(err.guide) || guideEvidence.full.has(err.guide)) {
+          return {
+            content: [{ type: 'text', text: `Error: Refused: this session has not read topic "${err.guide}". Read the guide below for ${err.model}, rewrite the prompt to follow it, then call the tool again. Nothing was generated or charged.\n\n${guide.text}` }],
+            isError: true,
+          }
+        }
+      } catch {
+        // The original refusal names the needed guide and how to connect if it is unavailable.
+      }
+      return { content: [{ type: 'text', text: `Error: ${err.message}` }], isError: true }
+    }
     rejectGeneration()
     const message = err instanceof Error ? err.message : String(err)
     if (isDesktopDown(err)) warn(message)
@@ -430,7 +452,7 @@ const skillsNow = () => brainSkills().skills
 function skillSummary(name: string, skills = skillsNow()): string {
   const { description } = parseSkillMetadata(skills[name], name)
   const first = description.split(/(?<=\.)\s/)[0]
-  return first.length > 300 ? `${first.slice(0, 297)}…` : first
+  return first.length > 300 ? `${truncateText(first, 297)}…` : first
 }
 
 /** The names at launch, for the resource template's description and the startup line; requests read skillsNow(). */
@@ -653,7 +675,10 @@ async function main(): Promise<void> {
   // The playbooks, rules and model guides by the account's tier (shared skills/served.ts): the cache serves this
   // session at once, and the first guide answer waits for this check if it is still in flight.
   void refreshServedBrain(() => new SlatesAccount(defaultContext())).then((brain) => {
-    console.error(`[slates-mcp] brain: ${Object.keys(brain.files).length} files from the ${brain.source}${brain.problem ? ` (${brain.problem})` : ''}`)
+    const count = Object.keys(brain.files).length
+    const source = { dir: 'the local folder', server: 'the Slates account', cache: 'the cache' }
+    const status = brain.source === 'none' ? 'No Slates guides are available' : `Loaded ${count} Slates guide${count === 1 ? '' : 's'} from ${source[brain.source]}`
+    console.error(`[slates-mcp] ${status}${brain.problem ? ` (${brain.problem})` : ''}.`)
   })
   // My brain files long unused move to its archive/ (skills/my-brain.ts): at most once a day, and never
   // fatal, since a server starts with every client session.

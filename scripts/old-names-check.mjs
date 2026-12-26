@@ -184,12 +184,13 @@ const sceneRead = await sends('slates_get_script', scene, [['GET /agent/script',
 assert.deepEqual(sceneRead.data, (await sends('slates_get_script_document', scene, [['GET /agent/script', scene]])).data)
 assert.deepEqual(sceneRead.data.shots, [{ code: 'SHOT-A1', start: 0, end: 6 }])
 assert.match(sceneRead.text, /Words\./, 'a client that shows only the text gets the script too')
-const sceneEdit = await sends('slates_edit_script', edit, [['POST /agent/script/edit', edit]])
+const beforeShotQuotes = { without: 'board-quote' }
+const sceneEdit = await sends('slates_edit_script', edit, [['POST /agent/script/edit', edit]], beforeShotQuotes)
 assert.deepEqual(sceneEdit.data, { ...scene, script: 'New line.', rev: 'edited', revision: 2 })
-assert.deepEqual(sceneEdit.data, (await sends('slates_update_script_document', edit, [['POST /agent/script/edit', edit]])).data)
+assert.deepEqual(sceneEdit.data, (await sends('slates_update_script_document', edit, [['POST /agent/script/edit', edit]], beforeShotQuotes)).data)
 await sends('slates_get_script_document', { storyboardId: frameId }, [['GET /agent/script/document', { storyboardId: frameId }]])
 const boardEdit = { storyboardId: frameId, expectedRevision: 1, edits: [replacement] }
-await sends('slates_update_script_document', boardEdit, [['POST /agent/script/document', boardEdit]])
+await sends('slates_update_script_document', boardEdit, [['POST /agent/script/document', boardEdit]], beforeShotQuotes)
 assert.match((await call('slates_edit_script', { ...edit, rev: 'stale' })).refused, /the script changed/)
 await refuses('slates_edit_script', edit, /Update Slates for script/, { without: 'script' })
 await refuses('slates_update_script_document', { ...edit, edits: [] }, /Give sceneId/)

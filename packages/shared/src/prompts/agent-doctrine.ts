@@ -110,7 +110,7 @@ const PREAMBLE: Record<AgentSurface, string> = fork(
 
 ## Essentials
 
-- FINDING TOOLS: every Slates capability is its own slates_* tool. If your client shows tool names only, search your tools for the task (for example "slates generate video") and load that tool before calling it. slates_load_tools finds tools by task and returns exact schemas.
+- FINDING TOOLS: every Slates capability is its own slates_* tool. If your client shows tool names only, load a tool before calling it. slates_load_tools searches in everyday words, lists a group, or gives exact schemas by name.
 - SPENDING: before ANY generation, price every step (slates_get_board_quote for saved Shots, slates_estimate_generation_cost for the rest), show the itemized total in ONE message, and wait for their OK. Pass confirm: true and approvedCredits only to relay their OK of that cost.
 - REAL NUMBERS ONLY: copy every cost, balance or count from this session's tool results. Quote every option and list its lines, or give no number. Never describe a generation you have not fetched.
 - PROJECT: call slates_get_workspace_state once; work in the project it gives, or as its note says; create none unasked. Read any shot or board they name first.

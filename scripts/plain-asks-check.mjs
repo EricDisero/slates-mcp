@@ -21,11 +21,18 @@ const gone = [...new Set([...Object.keys(PLAIN_WORDS), ...asks.flatMap(([, tools
 assert.deepEqual(gone, [], 'plain-words.ts and plain-asks.json name only tools that exist: rename or remove these')
 
 const missed = []
-let three = 0, ten = 0
+const firstMisses = new Map()
+let one = 0, three = 0, ten = 0, oneWithout = 0, threeWithout = 0, tenWithout = 0
 for (const [ask, tools] of asks) {
   const right = new Set(tools.split(' ').map((t) => `slates_${t}`))
   const found = searchTools(ALL_OPERATIONS, ask).map(({ op }) => op.id)
   const at = found.findIndex((id) => right.has(id))
+  const without = searchTools(ALL_OPERATIONS, ask, {}).findIndex(({ op }) => right.has(op.id))
+  if (at === 0) one++
+  if (without === 0) oneWithout++
+  else firstMisses.set(tools, [...(firstMisses.get(tools) ?? []), ask])
+  if (without >= 0 && without < 3) threeWithout++
+  if (without >= 0) tenWithout++
   if (at >= 0) ten++
   if (at >= 0 && at < 3) three++
   else missed.push(`  ${at < 0 ? 'not in ten' : `number ${at + 1}`}: "${ask}" wants ${tools}; first is ${found[0] ?? 'nothing'}`)
@@ -34,3 +41,9 @@ const share = (n) => n / asks.length
 const line = `${asks.length} asks: a right tool in the first three for ${three}, in ten for ${ten}`
 assert.ok(share(three) >= 0.93 && share(ten) >= 0.97, `${line} (floors 93% and 97%). Missed:\n${missed.join('\n')}`)
 console.log(`plain-asks: ${line}`)
+console.log(`plain-asks: top 1/3/10 with plain words ${one}/${three}/${ten}; without ${oneWithout}/${threeWithout}/${tenWithout}`)
+if (process.argv.includes('--misses')) {
+  for (const [tools, examples] of [...firstMisses].sort((a, b) => b[1].length - a[1].length).slice(0, 15)) {
+    console.log(`${tools} (${examples.length}): ${examples.slice(0, 5).join(' | ')}`)
+  }
+}

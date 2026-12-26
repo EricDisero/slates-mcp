@@ -32,6 +32,7 @@
 import { searchTerms } from '../prompts/search-terms.js'
 import { currentName } from './old-names.js'
 import { PLAIN_WORDS } from './plain-words.js'
+import { truncateText } from '../truncate-text.js'
 import { zodToJsonSchema } from 'zod-to-json-schema'
 import type { z } from 'zod/v3'
 import type { OperationAnnotations, OperationGroup, OperationTier } from './index.js'
@@ -458,7 +459,7 @@ export function toolDefinition(op: SurfaceOp): ToolDefinition {
   // a tool like that.
   if (schema.type !== 'object') {
     throw new Error(
-      `${op.id}: its input schema rendered as ${JSON.stringify(schema).slice(0, 80)}, not an object. ` +
+      `${op.id}: its input schema rendered as ${truncateText(JSON.stringify(schema), 80)}, not an object. ` +
         "Either the op's input is not a z.object, or it was built from `zod` instead of `zod/v3`, which " +
         'zod-to-json-schema cannot convert: import z from `zod/v3`, then rebuild.'
     )
@@ -523,12 +524,14 @@ const ASK_FILLER = ('how what when where why whose now just really very some any
 const NAME = 3, PLAIN = 2.5, FIRST_SENTENCE = 1.2, BODY = 0.3
 
 /** Rank tools for a task said in a person's words, returning at most ten. Rarer words count for more. */
-export function searchTools<T extends Pick<SurfaceOp, 'id' | 'description'>>(operations: readonly T[], query: string): Array<{ op: T; score: number }> {
+export function searchTools<T extends Pick<SurfaceOp, 'id' | 'description'>>(
+  operations: readonly T[], query: string, plainWords: Readonly<Record<string, string>> = PLAIN_WORDS,
+): Array<{ op: T; score: number }> {
   const asked = searchTerms(query, ASK_FILLER)
   const terms = asked.length ? asked : searchTerms(query)
   const documents = operations.map(op => {
     const first = op.description.split(/(?<=[.:])\s/, 1)[0]
-    return { op, fields: [[NAME, op.id], [PLAIN, PLAIN_WORDS[op.id] ?? ''], [FIRST_SENTENCE, first], [BODY, op.description]]
+    return { op, fields: [[NAME, op.id], [PLAIN, plainWords[op.id] ?? ''], [FIRST_SENTENCE, first], [BODY, op.description]]
       .map(([worth, text]) => ({ worth: worth as number, words: new Set(searchTerms(text as string)) })) }
   })
   /** The best place each word was found in this tool, 0 when nowhere. */

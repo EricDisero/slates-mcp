@@ -8,6 +8,8 @@
  * an export answered "It writes , and a long cut takes minutes". A long one there (a prompt) is named by its first words:
  * whole, it pushed the lines after it past the cap, and an agent was not told its model had been swapped.
  */
+import { truncateText } from '@slatesvideo/shared'
+
 const MAX_CHARS = 1500
 const LONG_STRING = 80
 /** The longest a string inside a sentence stays whole, and how much of a longer one names it. */
@@ -32,7 +34,7 @@ function without(text: string, s: string, whole: boolean): string {
   for (let at = text.indexOf(s); at >= 0; at = text.indexOf(s, from)) {
     const end = at + s.length
     const alone = (at === 0 || text[at - 1] === '\n') && (end === text.length || text[end] === '\n')
-    out += text.slice(from, at) + (alone || s.includes('\n') ? '' : whole ? s : `${s.slice(0, FIRST_WORDS).trimEnd()}…`)
+    out += text.slice(from, at) + (alone || s.includes('\n') ? '' : whole ? s : `${truncateText(s, FIRST_WORDS).trimEnd()}…`)
     from = end
   }
   return out + text.slice(from)
@@ -50,5 +52,5 @@ export function toolNote(text: string, data: object): string | null {
   if (rest.length <= MAX_CHARS) return rest
   // The end says what to do next: a long list loses its middle.
   const head = rest.lastIndexOf('\n', MAX_CHARS * 0.7), tail = rest.indexOf('\n', rest.length - MAX_CHARS * 0.3)
-  return `${rest.slice(0, head > 0 ? head : MAX_CHARS * 0.7).trimEnd()}\n…${tail > 0 ? rest.slice(tail) : ''}`
+  return `${truncateText(rest, head > 0 ? head : MAX_CHARS * 0.7).trimEnd()}\n…${tail > 0 ? rest.slice(tail) : ''}`
 }

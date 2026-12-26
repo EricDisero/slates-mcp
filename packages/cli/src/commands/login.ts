@@ -1,4 +1,4 @@
-import { DEFAULT_CLOUD_BASE_URL as CLOUD_BASE_URL, setCloudToken } from '@slatesvideo/shared'
+import { DEFAULT_CLOUD_BASE_URL as CLOUD_BASE_URL, setCloudToken, truncateText } from '@slatesvideo/shared'
 import { promptInput } from '../util/prompt.js'
 
 export interface LoginOptions {
@@ -34,7 +34,7 @@ export async function runLogin(opts: LoginOptions): Promise<void> {
     process.exit(1)
   }
 
-  const clientName = (opts.clientName ?? 'Slates CLI').slice(0, 80)
+  const clientName = truncateText(opts.clientName ?? 'Slates CLI', 80)
 
   const reqRes = await fetch(`${CLOUD_BASE_URL}/auth/agent/request`, {
     method: 'POST',

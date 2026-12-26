@@ -28,7 +28,7 @@ export function flattenZodError(err: z.ZodError, indent = ''): string {
   return err.issues
     .map((issue) => {
       const path = issue.path.length > 0 ? issue.path.join('.') : '(root)'
-      if (issue.code === 'invalid_enum_value') {
+      if (issue.code === 'invalid_enum_value' && issue.message.startsWith('Invalid enum value.')) {
         return `${indent}${path}: ${JSON.stringify(issue.received)} is not allowed. Legal values: ${issue.options.join(', ')}`
       }
       if (issue.code === 'unrecognized_keys') return `${indent}${issue.path.length > 0 ? `${path}: ` : ''}${issue.message}`

@@ -25,6 +25,8 @@
  * composed prompt walks straight past it. (It did, until the labels were
  * exercised on actual prompts.)
  */
+import { truncateText } from '../truncate-text.js'
+
 const REFERENCE_PREAMBLE_RE =
   /^\s*(?:reference\s*)?(?:image|video|audio|clip)?\s*\d*\s*is\b[^.;]*[.;]\s*/i
 
@@ -56,7 +58,7 @@ export function labelFromPrompt(prompt: string | null | undefined): string | nul
   const dash = clause.split(DASH_BOUNDARY_RE)[0].trim()
   if (dash.length >= MIN_BEFORE_DASH) clause = dash
   if (!clause) return null
-  return clause.length > MAX ? `${clause.slice(0, MAX - 1).trimEnd()}…` : clause
+  return clause.length > MAX ? `${truncateText(clause, MAX - 1).trimEnd()}…` : clause
 }
 
 /**

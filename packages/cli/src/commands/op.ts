@@ -8,6 +8,7 @@ import {
   toolDefinition,
   type NamedOperation,
   type Operation,
+  truncateText,
 } from '@slatesvideo/shared'
 import { EXIT, exitFor } from '../exit-codes.js'
 
@@ -183,7 +184,7 @@ function typeLabel(field: FieldSchema): string {
 
 function firstSentence(text: string): string {
   const s = text.split(/(?<=[.!?])\s/)[0].trim()
-  return s.length > 200 ? `${s.slice(0, 197)}…` : s
+  return s.length > 200 ? `${truncateText(s, 197)}…` : s
 }
 
 /** The fields flags cannot express: an object, or a list of them. */
@@ -362,7 +363,8 @@ export function buildOpInput(
   // `slates use <project>` writes a default. Filled ONLY when the op declares a
   // projectId and the caller left it out — never overriding an explicit value, nor
   // where projectId is only what the window is expected to show.
-  if (input.projectId === undefined && !op.expectsOpenProject && Object.hasOwn(properties, 'projectId')) {
+  const timelineIdentifiesProject = op.timelineOwnsProject && input.timelineId !== undefined
+  if (input.projectId === undefined && !op.expectsOpenProject && !timelineIdentifiesProject && Object.hasOwn(properties, 'projectId')) {
     const fallback = defaultProjectId()
     if (fallback) input.projectId = fallback
   }
@@ -371,7 +373,7 @@ export function buildOpInput(
 
 /**
  * The call the flags describe. The default project is a guess: where the op
- * refuses the input with it (an export names a project OR a timeline), the
+ * refuses the input with it, the
  * flags are tried as written. When both are refused, the refusal naming fewer
  * problems is the one shown (one line each), so the guess is never the complaint.
  */

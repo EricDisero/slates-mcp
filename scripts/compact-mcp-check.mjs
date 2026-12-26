@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { toolNote } from '../packages/mcp/dist/tool-note.js'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { ToolListChangedNotificationSchema, ElicitRequestSchema, LoggingMessageNotificationSchema } from '@modelcontextprotocol/sdk/types.js'
@@ -10,6 +11,14 @@ import { ALL_OPERATIONS, ROUTER_NOTICE, toolDefinitions } from '../packages/shar
 import { mcpFixture } from './ad-variant-export-check.mjs'
 import { useBrainSource } from '../packages/shared/dist/skills/served.js'
 import { brainOrSkip } from './brain-source.mjs'
+
+{
+  const emoji = '👩🏽‍🎬'
+  const head = 'a'.repeat(1049)
+  assert.equal(toolNote(`${head}${emoji}${'b'.repeat(600)}`, {}), `${head}\n…`)
+  const prompt = `${'a'.repeat(37)}${emoji}${'b'.repeat(600)}`
+  assert.equal(toolNote(`Prompt: ${prompt} is ready.`, { prompt }), `Prompt: ${'a'.repeat(37)}… is ready.`)
+}
 
 // The guides are the brain's (slates-api brain/), held as a member's server holds them, here and in any server this spawns.
 const brain = brainOrSkip('compact-mcp')
@@ -41,8 +50,16 @@ for (const flags of [[], ['--tools=compact'], ['--tools=flat']]) {
     }
     const search = await client.callTool({ name: 'slates_load_tools', arguments: { query: 'animate these photos' } })
     assert.ok(search.structuredContent.matches.slice(0, 3).some(match => match.name === 'slates_generate_video'))
-    await client.callTool({ name: 'slates_load_tools', arguments: { names: ['slates_generate_image'] } })
-    await client.callTool({ name: 'slates_load_tools', arguments: { group: 'admin' } })
+    const group = await client.callTool({ name: 'slates_load_tools', arguments: { group: 'timeline' } })
+    assert.ok(group.structuredContent.matches.length > 20)
+    assert.ok(group.structuredContent.matches.every(tool => tool.name && tool.description && !tool.inputSchema))
+    assert.equal(group.structuredContent.tools, undefined)
+    const groupBytes = Buffer.byteLength(JSON.stringify(group.structuredContent))
+    assert.ok(groupBytes < 40_000, `the timeline catalog uses ${groupBytes} bytes`)
+    const first = await client.callTool({ name: 'slates_load_tools', arguments: { names: ['slates_generate_image'] } })
+    assert.ok(first.structuredContent.tools[0].inputSchema)
+    const second = await client.callTool({ name: 'slates_load_tools', arguments: { names: ['slates_generate_video'] } })
+    assert.deepEqual(second.structuredContent.loadedNames, ['slates_generate_image', 'slates_generate_video'])
     assert.deepEqual((await client.listTools()).tools, initial, 'queries, exact loads and group loads never change the list')
     assert.equal(changed, 0, 'no tools/list_changed notification is sent')
     const image = initial.find(tool => tool.name === 'slates_generate_image')
@@ -52,9 +69,13 @@ for (const flags of [[], ['--tools=compact'], ['--tools=flat']]) {
     const invalid = await client.callTool({ name: 'slates_load_tools', arguments: { names: ['slates_missing'] } })
     assert.equal(invalid.isError, true)
     assert.deepEqual((await client.listTools()).tools, initial, 'an invalid load preserves the list')
+    // A fresh connection refuses generation but delivers the guide. No separate lookup is needed.
+    const generation = { name: 'slates_generate_image', arguments: { prompt: 'photorealistic cinematic room', model: 'gpt-image-2-6-sunburst' } }
+    const gated = await client.callTool(generation)
+    assert.equal(gated.isError, true)
+    assert.match(gated.content[0].text, /Read the guide below.*Nothing was generated or charged/)
     // Missing required settings returns before any transport or generation, once the model's guide is read.
-    await client.callTool({ name: 'slates_get_prompting_guide', arguments: { topic: 'gpt-image-2-6-sunburst' } })
-    const call = await client.callTool({ name: 'slates_generate_image', arguments: { prompt: 'photorealistic cinematic room', model: 'gpt-image-2-6-sunburst' } })
+    const call = await client.callTool(generation)
     assert.equal(call.structuredContent.requires_clarification, true)
     assert.equal(call.structuredContent.prompt_warning, undefined)
     for (const args of [{ topic: 'sunburst' }, { topic: 'cinematic', query: 'near-silhouette' }, { topic: 'cinematic', depth: 'full' }]) {
@@ -63,7 +84,7 @@ for (const flags of [[], ['--tools=compact'], ['--tools=flat']]) {
       assert.equal(result.structuredContent.guide, result.content[0].text)
       assert.ok(result.structuredContent.guide.length > 100)
     }
-    console.log(`fixed-mcp ${flags.join(' ') || 'default'}: ${initial.length} tools / ${Buffer.byteLength(JSON.stringify(initial))} bytes; discovery, permission hints, errors and guides passed`)
+    console.log(`fixed-mcp ${flags.join(' ') || 'default'}: ${initial.length} tools / ${Buffer.byteLength(JSON.stringify(initial))} bytes; timeline catalog ${groupBytes} bytes; discovery, permission hints, errors and guides passed`)
   } finally { await client.close(); await transport.close(); await isolated.close() }
 }
 

@@ -6,6 +6,7 @@
 // doctrine's guide index, so the SKILLS record and everything that reads it stay Slates-only.
 
 import type { GuideCatalogEntry } from '../prompts/guide-discovery.js'
+import { truncateText } from '../truncate-text.js'
 import { guideSections } from '../prompts/guide-retrieval.js'
 import { parseSkillMetadata } from './metadata.js'
 
@@ -170,7 +171,8 @@ const SUMMARY_OVERRIDES: Readonly<Record<string, string>> = {
 function summary(description: string, max = 160): string {
   const first = description.replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s/)[0]
   if (first.length <= max) return first
-  return `${first.slice(0, first.lastIndexOf(' ', max - 1))}…`
+  const space = first.lastIndexOf(' ', max - 1)
+  return `${truncateText(first, space > 0 ? space : max - 1)}…`
 }
 
 /** Catalog entries: the summary is listed, the whole upstream description is ranked. */
@@ -215,7 +217,7 @@ export function hyperframesGuideHeader(key: string): string {
 export function hyperframesCard(content: string, max = 1600): string {
   const sections = guideSections(content)
   const opening = sections.map((s) => s.body.trim()).filter(Boolean).join('\n\n')
-  const cut = opening.length <= max ? opening : opening.slice(0, Math.max(opening.lastIndexOf('\n', max), max / 2))
+  const cut = truncateText(opening, opening.length <= max ? max : Math.max(opening.lastIndexOf('\n', max), max / 2))
   const more = cut.length < opening.length ? '\n…' : ''
   return `${cut.trim()}${more}\n\nSections (request with query, or depth "full"):\n${sections.map((s) => `- ${s.title}`).join('\n')}`
 }

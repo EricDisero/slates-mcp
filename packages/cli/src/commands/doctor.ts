@@ -147,7 +147,7 @@ const REQUIRED_CAPABILITIES: Array<[token: string, what: string, fallback?: stri
   ['transcript-cut', 'cut by transcript'],
   ['proxies', "a clip's proxy and Make proxies automatically at import"],
   ['export-encoding', 'platform presets, codec, bitrate and frame rate on export'],
-  ['audio-suite', 'denoise, voice enhance, auto duck and loudness match'],
+  ['audio-suite', 'denoise, Voice tone, auto duck and loudness match'],
   ['clip-grade', 'the grade, LUTs, auto colour, colour keys, shape masks and reverse'],
   ['freeze-frame', 'freeze frame'],
   ['dialogue-cleanup', 'dialogue clean-up'],

@@ -81,6 +81,7 @@ export {
 // keeps honest, which is why `buildModelRouting` was deleted rather than left
 // here "in case".
 export { buildAgentDoctrine, buildMcpInstructions, ROUTER_NOTICE, type AgentSurface } from './prompts/agent-doctrine.js'
+export { truncateText } from './truncate-text.js'
 export { BRAIN_ROUTER, DIRECTOR_CARD, MY_BRAIN_TOPIC, PLAYBOOKS } from './prompts/brain.js'
 // Banned prompt tokens — EXTRACTED from the skills' own never-use lists and
 // inlined into the generate ops' descriptions. Enforcement of "load the guide"

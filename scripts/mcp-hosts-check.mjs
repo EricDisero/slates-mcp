@@ -94,6 +94,9 @@ try {
     const byTimeline = prepareOpCall(op(id), ['--timelineId', TIMELINE, '--outputPath', id.endsWith('xml') ? join(home, 'out.xml') : out], () => PROJECT)
     assert.ok(byTimeline.ok, `${id} by timeline with a default project set: ${byTimeline.message}`)
     assert.deepEqual([byTimeline.call.input.projectId, byTimeline.call.input.timelineId], [undefined, TIMELINE])
+    const explicit = prepareOpCall(op(id), ['--projectId', PROJECT, '--timelineId', TIMELINE, '--outputPath', id.endsWith('xml') ? join(home, 'out.xml') : out], () => null)
+    assert.ok(explicit.ok, explicit.message)
+    assert.deepEqual([explicit.call.input.projectId, explicit.call.input.timelineId], [PROJECT, TIMELINE])
   }
   assert.equal(prepareOpCall(op('slates_export_video'), ['--outputPath', out], () => PROJECT).call?.input.projectId, PROJECT, 'with no timeline the default project still fills')
   assert.equal(prepareOpCall(op('slates_get_variants'), ['--timelineId', TIMELINE], () => PROJECT).call?.input.projectId, PROJECT, 'an op that takes both keeps the default project')

@@ -29,6 +29,7 @@
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { truncateText } from '../truncate-text.js'
 import { PERSON_DIR } from '../auth.js'
 import { BRAIN_ROUTER, MY_BRAIN_TOPIC, ROUTER_ALIASES, overlayGuide } from '../prompts/brain.js'
 import { myBrainProblems } from './brain-check.js'
@@ -137,7 +138,7 @@ export function myBrainPreload(dir = myBrainDir()): string {
     ...notLoaded,
   ]
   const text = parts.join('\n')
-  return text.length <= MY_BRAIN_PRELOAD_CHARS ? text : `${text.slice(0, MY_BRAIN_PRELOAD_CHARS)}\n[cut at about 3,000 tokens; ask for a file by name]`
+  return text.length <= MY_BRAIN_PRELOAD_CHARS ? text : `${truncateText(text, MY_BRAIN_PRELOAD_CHARS)}\n[cut at about 3,000 tokens; ask for a file by name]`
 }
 
 const USAGE_FILE = '.usage.json'

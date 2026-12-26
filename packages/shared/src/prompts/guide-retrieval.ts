@@ -1,4 +1,5 @@
 import { craftCardOf } from './craft-cards.js'
+import { truncateText } from '../truncate-text.js'
 import { BRAIN_ROUTER, OVERLAY_LEAD, OVERLAY_SHARED_LEAD, PLAYBOOKS, operativeSummary, splitOverlay } from './brain.js'
 import { rankSections, rankedSection } from './section-rank.js'
 
@@ -23,7 +24,7 @@ export function guideSections(content: string): Array<{ title: string; body: str
 
 /** What a file leads with: a model guide's craft card, else its operative summary, else the top of its first section. */
 function leadOf(skill: string, content: string): string {
-  return craftCardOf(skill, content) ?? operativeSummary(content) ?? guideSections(content)[0]?.body.trim().slice(0, 1600) ?? 'No overview available.'
+  return craftCardOf(skill, content) ?? operativeSummary(content) ?? truncateText(guideSections(content)[0]?.body.trim() ?? 'No overview available.', 1600)
 }
 
 /**
