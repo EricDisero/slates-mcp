@@ -50,7 +50,9 @@ const tools = toolDefinitions(ALL_OPERATIONS, { surface: 'mcp' })
 const blender = tools.map((t) => t.name).filter((name) => name.startsWith('slates_blender_'))
 const removed = [...ALL_OPERATIONS.filter((op) => op.billable).map((op) => op.id), ...blender]
 // slates_load_tools only searches the catalog; its hint is not read-only because it changes the desktop's loaded set.
-const allowed = [...tools.filter((t) => t.annotations?.readOnlyHint && !blender.includes(t.name)).map((t) => t.name), 'slates_load_tools']
+const allowed = [...tools.filter((t) => t.annotations?.readOnlyHint && !blender.includes(t.name)).map((t) => t.name), 'slates_load_tools',
+  // The fixture's own recorder answers these two: nothing is recorded.
+  'slates_start_recording', 'slates_control_recording']
 const named = (list) => list.map((name) => `mcp__slates__${name}`).join(',')
 
 let ran

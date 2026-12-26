@@ -43,6 +43,50 @@ export async function desktopLook(desktopDir) {
 }
 
 /**
+ * The recorder (src/main/agent/routes-recorder.ts), with slate's own reading of the choice and its refusals from
+ * src/shared/recorder.ts. Nothing is recorded: a start is always the session's first, so it answers `waiting`, and as
+ * no person presses Start recording here it waits for good. While it waits slate's status names nothing in
+ * `recording`, and pause, resume and stop refuse as its window does (components/recorder/recorderStore.ts).
+ */
+export function recorderRoutes({ desktopDir, projects, openProject, refuse }) {
+  const file = join(desktopDir, 'src', 'shared', 'recorder.ts')
+  if (!existsSync(file)) return {}
+  const { parseRecorderChoice, startRefusal } = loadTypeScriptModule(file)
+  let status = { phase: 'off', seconds: 0, recording: [], projectId: openProject }
+  const bad = (words) => refuse(words, 'invalid_input')
+  return {
+    'GET /agent/recorder/sources': () => ({
+      screens: [
+        { id: 'screen:0:0', name: 'Entire screen', type: 'screen' },
+        { id: 'window:1051912:0', name: 'Slates', type: 'window', own: true },
+        { id: 'window:2032144:0', name: 'Cold brew landing page - Browser', type: 'window' },
+      ],
+      computerSound: 'yes',
+      cameras: [{ id: 'fixture-camera', name: 'Integrated Webcam' }],
+      microphones: [{ id: 'fixture-microphone', name: 'USB Microphone' }],
+    }),
+    'GET /agent/recorder/status': () => ({ ...status }),
+    'POST /agent/recorder/start': (_q, body) => {
+      const { projectId, startFrame } = body ?? {}
+      if (typeof projectId !== 'string' || !projectId) throw bad('projectId is required')
+      if (startFrame !== undefined && !(Number.isSafeInteger(startFrame) && startFrame >= 0)) throw bad('startFrame is a whole frame, 0 or later')
+      try { parseRecorderChoice(body) } catch (error) { throw refuse(error.message, error.reason) }
+      const no = startRefusal(status.phase)
+      if (no) throw bad(no)
+      if (!projects.some((p) => p.id === projectId)) throw bad('Slates could not open that project')
+      status = { ...status, phase: 'waiting', projectId }
+      return { ...status, next: 'Slates is showing the recorder, filled in. Ask the person to press Start recording, then read the status.' }
+    },
+    'POST /agent/recorder/pause': (_q, body) => {
+      const { paused = true } = body ?? {}
+      if (typeof paused !== 'boolean') throw bad('paused is true or false')
+      throw bad(paused ? 'Nothing is being recorded' : 'The recording is not paused')
+    },
+    'POST /agent/recorder/stop': () => { throw bad('Nothing is being recorded') },
+  }
+}
+
+/**
  * The stored transcripts, as GET /agent/assets/transcript answers them (the Transcript shape in
  * src/shared/types/transcript.ts, built by src/main/transcription/pipeline.ts): Mara's hook line on her take VID-V1
  * (SHOT-A1's line) and the voiceover AUD-S1. No other asset is transcribed yet.

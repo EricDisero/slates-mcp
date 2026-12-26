@@ -4,7 +4,7 @@
 // below, and records every request so fixture-check.mjs can see what an op asked.
 // The desktop's reads beyond the board and its media live in fixture-routes.mjs.
 //
-// Nothing here writes: every POST is refused and recorded, so no run can change
+// Nothing here writes: a POST with no route is refused and recorded, so no run can change
 // a real project, and no route reaches the real desktop. The one live call is
 // the cloud price list (GET /api/agent/models), fetched once at start with the
 // caller's cloud token and held in memory, so estimates quote real prices.
@@ -19,7 +19,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { crc32, deflateSync } from 'node:zlib'
 import { brainDir, readSkillDir, servedTiers } from '../brain-source.mjs'
-import { agentErrors, desktopDelivery, desktopLook, moreRoutes, OPEN_PROJECT_HINT } from './fixture-routes.mjs'
+import { agentErrors, desktopDelivery, desktopLook, moreRoutes, OPEN_PROJECT_HINT, recorderRoutes } from './fixture-routes.mjs'
 
 // The framing buckets, word count and speech-rate budget the desktop also imports (this checkout's shared build).
 const grammar = await import(pathToFileURL(join(import.meta.dirname, '..', '..', 'packages', 'shared', 'dist', 'prompts', 'shot-grammar.js')).href)
@@ -446,6 +446,7 @@ export async function startFixture({ desktopDir, priceList: given, cloudToken, c
       const body = await routes[`GET ${url.pathname}`](url.searchParams)
       return { signedIn: true, status: 200, body }
     },
+    ...recorderRoutes({ desktopDir, projects: PROJECTS, openProject: VIEW.projectId, refuse }),
     ...moreRoutes({ projects: PROJECTS, assets: ASSETS, openProject: VIEW.projectId, defaultTimelines: DEFAULT_TIMELINES, fetchedAt: T0, refuse, deliveryFormat }),
     // Cloud
     'GET /api/agent/me': () => ({ success: true, user: { id: bundle.account, email: 'user@example.com', name: 'Test User', tier: 'pro', credit_balance: 1240 } }),
@@ -477,7 +478,7 @@ export async function startFixture({ desktopDir, priceList: given, cloudToken, c
       res.end(JSON.stringify(payload))
     }
     if (url.pathname.startsWith('/members/')) return send(402, { error: 'No active skills entitlement' })
-    // A POST with a route here only reads; every other write is refused.
+    // A POST with a route here only reads, or stands in for the recorder; every other write is refused.
     const route = routes[`${req.method} ${url.pathname}`]
     if (!route && req.method !== 'GET') return send(403, { error: 'This is a read-only test fixture: nothing was changed.' })
     if (!route) return send(404, { error: `Not in the fixture: ${url.pathname}` })

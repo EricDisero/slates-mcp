@@ -55,6 +55,7 @@ const SAMPLE = {
   slates_get_prompting_guide: { topic: 'app-manual', query: 'aspect ratio' },
   slates_estimate_generation_cost: { model: 'kling-v4.5', duration: 5 },
   slates_get_asset: { assetId: 'IMG-A1', projectId: P1 },
+  slates_get_recorder: { sources: true },
   slates_get_spend_limits: { projectId: P1 },
   slates_get_asset_transcript: { projectId: P1, assetId: 'VID-V1' },
   slates_get_subject_mask: { projectId: P1, assetId: 'VID-V1' },
@@ -184,6 +185,22 @@ const refused = async (id, input) => {
     ['an unknown storyboard is 400', storyboard.status === 400 && /^No storyboard bogus\./.test(storyboard.body.error)],
     ['an unknown asset is 400', asset.status === 400 && asset.body.error === 'Asset not found: bogus'],
     ['an unknown project on the review packet is 400', review.status === 400 && /^No project bogus\./.test(review.body.error)],
+  ])
+}
+// The recorder: a first start waits for the person, and nothing is recorded until they press Start recording.
+{
+  const before = await run('slates_get_recorder', { sources: true })
+  const { screens } = before.data.sources
+  const start = await run('slates_start_recording', { projectId: P1, screen: screens[0].id, microphone: true })
+  const after = await run('slates_get_recorder', {})
+  const again = await refused('slates_start_recording', { projectId: P1, microphone: true })
+  const stop = await refused('slates_control_recording', { action: 'stop' })
+  report('recorder', [
+    ['it is off, and lists screens, cameras and microphones', before.data.phase === 'off' && screens.length > 0 && before.data.sources.cameras.length > 0 && before.data.sources.microphones.length > 0],
+    ['a first start waits for Start recording', start.data.phase === 'waiting' && /^NOT recording yet/.test(start.text) && /press Start recording/.test(start.data.next)],
+    ['it still waits when read again', after.data.phase === 'waiting'],
+    ['a second start says it already waits', again?.status === 400 && /^The recorder is already open, waiting/.test(again.detail)],
+    ['nothing can be stopped while it waits', stop?.status === 400 && stop.detail === 'Nothing is being recorded'],
   ])
 }
 // Visual QA: the timeline id an answer gives is the project's own cut, and naming it reads the same runs.
