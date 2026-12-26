@@ -1093,6 +1093,8 @@ function zodDescriptions(op) {
     const keyframesSrc = read('src', 'shared', 'keyframes.ts')
     const gradeMaskRanges = /^const GRADE_MASK_KEY_RANGES = \{([\s\S]*?)^\}/m.exec(opsSrc)?.[1] ?? ''
     if (!gradeMaskRanges) drift.push('GRADE_MASK_KEY_RANGES not found')
+    const effectRanges = /^const PICTURE_EFFECT_KEY_RANGES = \{([\s\S]*?)^\}/m.exec(opsSrc)?.[1] ?? ''
+    if (!effectRanges) drift.push('PICTURE_EFFECT_KEY_RANGES not found')
     const values = [
       ['TextStyleId', union(styles, 'TextStyleId'), 'TEXT_STYLE_IDS', list(opsSrc, 'TEXT_STYLE_IDS')],
       ['DEFAULT_TEXT_STYLE', value(styles, 'DEFAULT_TEXT_STYLE'), 'TEXT_STYLE_DEFAULT', value(opsSrc, 'TEXT_STYLE_DEFAULT')],
@@ -1140,6 +1142,9 @@ function zodDescriptions(op) {
       ['EQ_TYPES', list(read('src', 'shared', 'audioEffects.ts'), 'EQ_TYPES'), 'EQ_TYPES', list(opsSrc, 'EQ_TYPES')],
       ['EQ_MOVE_PARAMS', list(read('src', 'shared', 'audioEffects.ts'), 'EQ_MOVE_PARAMS'), 'EQ_MOVE_PARAMS', list(opsSrc, 'EQ_MOVE_PARAMS')],
       ['SATURATION_CHARACTERS', list(read('src', 'shared', 'audioEffects.ts'), 'SATURATION_CHARACTERS'), 'SATURATION_CHARACTERS', list(opsSrc, 'SATURATION_CHARACTERS')],
+      ['CHANNEL_USES', list(read('src', 'shared', 'audioEffects.ts'), 'CHANNEL_USES'), 'CHANNEL_USES', list(opsSrc, 'CHANNEL_USES')],
+      ['VOICE_STYLES', list(read('src', 'shared', 'audioEffects.ts'), 'VOICE_STYLES'), 'VOICE_STYLES', list(opsSrc, 'VOICE_STYLES')],
+      ['BLEND_MODES', list(read('src', 'shared', 'clipLook.ts'), 'BLEND_MODES'), 'BLEND_MODES', list(opsSrc, 'BLEND_MODES')],
       ['AUDIO_PRESETS', [.../const AUDIO_PRESETS\b[^=]*= \[([\s\S]*?)\n\]/.exec(read('src', 'shared', 'audioPresets.ts'))?.[1].matchAll(/\bid: '([^']+)'/g) ?? []].map((x) => x[1]).join(',') || null, 'AUDIO_PRESET_IDS', list(opsSrc, 'AUDIO_PRESET_IDS')],
       ['CALIBRATED_TYPES', list(read('src', 'shared', 'audioPresets.ts'), 'CALIBRATED_TYPES'), 'CALIBRATED_EFFECTS', list(opsSrc, 'CALIBRATED_EFFECTS')],
       ['FIT_RANGE', namedRange(read('src', 'shared', 'musicFit.ts'), 'FIT_RANGE'), 'FIT_RANGE', myRange('FIT_RANGE')],
@@ -1150,11 +1155,11 @@ function zodDescriptions(op) {
       if (a === null || b === null) drift.push(`${a === null ? desk : mine} not found`)
       else if (a !== b) drift.push(`${mine} [${b}] ≠ slate ${desk} [${a}]`)
     }
-    for (const [, id] of gradeMaskRanges.matchAll(/^\s*(\w+):/gm)) {
+    for (const [name, ranges] of [['GRADE_MASK_KEY_RANGES', gradeMaskRanges], ['PICTURE_EFFECT_KEY_RANGES', effectRanges]]) for (const [, id] of ranges.matchAll(/^\s*(\w+):/gm)) {
       const bounds = new RegExp('^\\s*' + id + ': \\{ min: (-?[\\d.]+), max: (-?[\\d.]+)', 'm')
       const desktopRange = range(keyframesSrc, bounds)
-      if (!desktopRange || desktopRange !== range(gradeMaskRanges, bounds)) {
-        drift.push('GRADE_MASK_KEY_RANGES.' + id + ' differs from slate KEYFRAME_PROPERTIES')
+      if (!desktopRange || desktopRange !== range(ranges, bounds)) {
+        drift.push(name + '.' + id + ' differs from slate KEYFRAME_PROPERTIES')
       }
     }
     if (drift.length) fail(CHECK, drift.join('; '))

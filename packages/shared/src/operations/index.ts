@@ -10797,15 +10797,18 @@ const eqBandEdit = eqBandOf(Object.fromEntries(Object.entries(eqBandFields).map(
 const REVERB_SPACES = ['room', 'chamber', 'hall', 'plate', 'cavern'] as const
 /** How a saturation bends the sound, by the number the desktop stores (slate's `SATURATION_CHARACTERS`, lockstep check 12). */
 const SATURATION_CHARACTERS = ['tape', 'tube', 'clip'] as const
+/** What both sides of a sound play, and what a voice change makes of a voice: names the desktop reads (slate's `CHANNEL_USES` and `VOICE_STYLES`, lockstep check 12). */
+const CHANNEL_USES = ['left', 'right', 'mono', 'swap'] as const
+const VOICE_STYLES = ['robot', 'whisper'] as const
 /** An effect list as the desktop stores it (`slate/src/shared/audioEffects.ts`); slates_get_timeline's audioEffects (lists: true) lists each type's parameters and ranges, and eq what a band list takes. */
 const audioEffectList = z
   .array(
     z
       .object({
         id: z.string().max(64).optional().describe('Kept when sent back; a new effect gets one.'),
-        type: z.enum(['volume', 'eq', 'denoise', 'voice_enhance', 'compressor', 'limiter', 'de_esser', 'pan', 'reverb', 'delay', 'gate', 'saturation', 'dehum', 'multiband']).describe("volume: gain in dB (param gainDb, -60 silent to +12). eq: a list of bands, as many as the sound needs, up to 24: one for each fault you hear, not a full set. Read it first, then changeBands and removeBands; bands only to set the whole curve. A bell or shelf with a range turns that far only while its own part of the sound is over threshold, then goes back: for a fault that comes and goes, a boom on some words or a harsh note on some syllables, where a still cut would dull the good words; start near range -6, threshold -32. denoise: a light touch, pushes the noise between words down (amount 0 to 1, floorDb -48 to -12); for noise you hear under the words, slates_isolate_voice. voice_enhance (Voice tone): a voice chain with EQ and levelling (amount 0 to 1). compressor: turns loud parts down (threshold -60 to 0 dB, ratio 1 to 20, attack and release in seconds, knee 0 to 40 dB, makeupDb 0 to 24). limiter: no peak passes ceilingDb (-12 to 0); driveDb -18 to 24 pushes into it for loudness, or under 0 turns a hot mix down; release in seconds. de_esser: softens a harsh s (frequency 3000 to 11000 Hz, amount 0 to 1, threshold -45 to 0 dB). pan: pan -1 left to 1 right. reverb: puts the sound in a space (space room, chamber, hall, plate or cavern, decay 0.2 to 10 s, preDelay 0 to 0.25 s, tone 1000 to 20000 Hz, lowCut 20 to 1000 Hz, width 0 to 1, mix 0 to 1; keys on preDelay, lowCut and mix only); reach for it when a voice sounds pasted on: room at mix 0.1 to 0.15 seats a dry AI voice in its scene, hall at 0.25 suits music. delay: repeats it (time 0.001 to 2 s, feedback 0 to 0.95, tone 500 to 20000 Hz, lowCut 20 to 1000 Hz, spread 0 to 1 bounces left and right, mix 0 to 1); a slap is time 0.09 with feedback 0.05, and 60 / BPM repeats on each beat. Both ring on after the clip ends; mix 1 is the echo alone. gate: rarely right, and never how a voice is cleaned or isolated: noise behind or between words is slates_isolate_voice, which takes it out from under the words too. A new one says why in gateFor. It shuts on what is quieter than its threshold (threshold -80 to 0 dB, range 0 to 80 dB down while shut, 12 to 20 on a mic with a voice, attack 0.0005 to 0.1 s, hold 0.01 to 1 s, release 0.01 to 2 s). saturation: warmth and grit at about the same level (drive 0 to 30 dB, character tape, tube or clip, tone 1000 to 20000 Hz, mix 0 to 1); tube at drive 6 to 10 fills out a thin voice. dehum: takes out mains buzz (mains 50 or 60 Hz, strength 0 to 1, harmonics 1 to 10); slates_auto_calibrate_effect finds its settings. Order: dehum, denoise, gate, then the rest, with saturation after any compressor. multiband: compresses 3 or 4 parts of the sound each on its own (bands 3 or 4; crossover1 to crossover3, 40 to 16000 Hz; for band1, the lowest, to band4: '<band>.threshold' -60 to 0 dB, '<band>.ratio' 1 to 20, '<band>.attack' 0.001 to 0.25 s, '<band>.release' 0.02 to 1 s, '<band>.gain' -24 to 12 dB); for a finished mix, or a voice uneven in more than one place, with ratios 1.5 to 3. character, mains, harmonics and bands take no keys."),
+        type: z.enum(['volume', 'eq', 'denoise', 'voice_enhance', 'compressor', 'limiter', 'de_esser', 'pan', 'reverb', 'delay', 'gate', 'saturation', 'dehum', 'multiband', 'pitch', 'voice_change', 'channels']).describe("volume: gain in dB (param gainDb, -60 silent to +12). eq: a list of bands, as many as the sound needs, up to 24: one for each fault you hear, not a full set. Read it first, then changeBands and removeBands; bands only to set the whole curve. A bell or shelf with a range turns that far only while its own part of the sound is over threshold, then goes back: for a fault that comes and goes, a boom on some words or a harsh note on some syllables, where a still cut would dull the good words; start near range -6, threshold -32. denoise: a light touch, pushes the noise between words down (amount 0 to 1, floorDb -48 to -12); for noise you hear under the words, slates_isolate_voice. voice_enhance (Voice tone): a voice chain with EQ and levelling (amount 0 to 1). compressor: turns loud parts down (threshold -60 to 0 dB, ratio 1 to 20, attack and release in seconds, knee 0 to 40 dB, makeupDb 0 to 24). limiter: no peak passes ceilingDb (-12 to 0); driveDb -18 to 24 pushes into it for loudness, or under 0 turns a hot mix down; release in seconds. de_esser: softens a harsh s (frequency 3000 to 11000 Hz, amount 0 to 1, threshold -45 to 0 dB). pan: pan -1 left to 1 right. reverb: puts the sound in a space (space room, chamber, hall, plate or cavern, decay 0.2 to 10 s, preDelay 0 to 0.25 s, tone 1000 to 20000 Hz, lowCut 20 to 1000 Hz, width 0 to 1, mix 0 to 1; keys on preDelay, lowCut and mix only); reach for it when a voice sounds pasted on: room at mix 0.1 to 0.15 seats a dry AI voice in its scene, hall at 0.25 suits music. delay: repeats it (time 0.001 to 2 s, feedback 0 to 0.95, tone 500 to 20000 Hz, lowCut 20 to 1000 Hz, spread 0 to 1 bounces left and right, mix 0 to 1); a slap is time 0.09 with feedback 0.05, and 60 / BPM repeats on each beat. Both ring on after the clip ends; mix 1 is the echo alone. gate: rarely right, and never how a voice is cleaned or isolated: noise behind or between words is slates_isolate_voice, which takes it out from under the words too. A new one says why in gateFor. It shuts on what is quieter than its threshold (threshold -80 to 0 dB, range 0 to 80 dB down while shut, 12 to 20 on a mic with a voice, attack 0.0005 to 0.1 s, hold 0.01 to 1 s, release 0.01 to 2 s). saturation: warmth and grit at about the same level (drive 0 to 30 dB, character tape, tube or clip, tone 1000 to 20000 Hz, mix 0 to 1); tube at drive 6 to 10 fills out a thin voice. dehum: takes out mains buzz (mains 50 or 60 Hz, strength 0 to 1, harmonics 1 to 10); slates_auto_calibrate_effect finds its settings. Order: dehum, denoise, gate, then the rest, with saturation after any compressor. multiband: compresses 3 or 4 parts of the sound each on its own (bands 3 or 4; crossover1 to crossover3, 40 to 16000 Hz; for band1, the lowest, to band4: '<band>.threshold' -60 to 0 dB, '<band>.ratio' 1 to 20, '<band>.attack' 0.001 to 0.25 s, '<band>.release' 0.02 to 1 s, '<band>.gain' -24 to 12 dB); for a finished mix, or a voice uneven in more than one place, with ratios 1.5 to 3. character, mains, harmonics and bands take no keys. pitch: higher or lower at the same speed (semitones -24 to 24, cents -100 to 100, natural 1 for one person speaking or singing, 0 for music, formant -12 to 12, lower for a bigger person). voice_change: a robot or a whisper (style robot or whisper, note 50 to 400 Hz for the robot, mix 0 to 1). Both are effects for a character, never a fix for a person talking; ready-made voices are in slates_apply_audio_preset. channels: what both sides play (use left, right, mono or swap); left or right fixes a mic that recorded on one side, which slates_fix_sound_sides finds."),
         bypass: z.boolean().optional(),
-        params: z.record(z.union([z.number(), z.enum([...REVERB_SPACES, ...SATURATION_CHARACTERS])])).optional().describe("Fixed values by parameter name ('gainDb'), not for an eq. Numbers, but a reverb's space and a saturation's character, which are names."),
+        params: z.record(z.union([z.number(), z.enum([...REVERB_SPACES, ...SATURATION_CHARACTERS, ...CHANNEL_USES, ...VOICE_STYLES])])).optional().describe("Fixed values by parameter name ('gainDb'), not for an eq. Numbers, but a reverb's space, a saturation's character, a channels' use and a voice_change's style, which are names."),
         keyframes: z.record(keyframeKeys.max(4000)).optional().describe('Keys by parameter name; a keyed parameter reads its keys instead of its fixed value.'),
         bands: z.array(eqBand).max(EQ_MAX_BANDS).optional().describe("The whole eq: a band left out is removed, [] empties it. slates_get_timeline with lists: true has presets as band lists under eq, including Less s, always and Voice EQ in newer Slates."),
         changeBands: z.array(eqBandEdit).min(1).max(EQ_MAX_BANDS).optional().describe("Edits to a saved eq, with the effect's id: a band's id changes only the fields named; no id adds a band. Fields as in bands. The rest stay as they are."),
@@ -10841,6 +10844,8 @@ function usesEqBands(effects: z.infer<typeof audioEffectList> | null | undefined
 const usesEqList = (effects: z.infer<typeof audioEffectList> | null | undefined): boolean =>
   (effects ?? []).some((e) => e.changeBands || e.removeBands || (e.bands ?? []).length > 10
     || (e.bands ?? []).some((b) => b.id || EQ_MOVE_PARAMS.some((name) => b[name] !== undefined || b.keyframes?.[name])))
+const CHARACTER_VOICES = 'robot, whisper and the other character voices'
+const SOUND_SIDES = 'putting a one-sided sound on both sides'
 const AUDIO_TONE = 'the gate, saturation and the hum remover'
 /** An older desktop refuses the effects and the eq bands it does not know; ask first, so the refusal names the update. */
 async function requireEffects(desktop: ReturnType<OperationContext['desktop']>, effects: z.infer<typeof audioEffectList> | null | undefined): Promise<void> {
@@ -10851,29 +10856,19 @@ async function requireEffects(desktop: ReturnType<OperationContext['desktop']>, 
   if ((effects ?? []).some((e) => e.type === 'reverb' || e.type === 'delay')) await desktop.requireCapability('audio-space', 'reverb and delay')
   if ((effects ?? []).some((e) => e.type === 'gate' || e.type === 'saturation' || e.type === 'dehum')) await desktop.requireCapability('audio-tone', AUDIO_TONE)
   if ((effects ?? []).some((e) => e.type === 'multiband')) await desktop.requireCapability('audio-bands', 'the multiband compressor')
+  if ((effects ?? []).some((e) => e.type === 'pitch')) await desktop.requireCapability('audio-pitch', 'changing the pitch of a sound')
+  if ((effects ?? []).some((e) => e.type === 'voice_change')) await desktop.requireCapability('audio-voices', CHARACTER_VOICES)
+  if ((effects ?? []).some((e) => e.type === 'channels')) await desktop.requireCapability('audio-channels', SOUND_SIDES)
 }
 
-/** A clip's panel (slate's `src/shared/clipPanel.ts`): lengths in fractions of the frame's height. */
-const clipPanel = z.object({
-  radius: z.number().min(0).max(0.5).optional().describe('Corner radius.'),
-  shadow: z.object({
-    x: z.number().min(-0.5).max(0.5).optional().describe('Offset right; default 0.'),
-    y: z.number().min(-0.5).max(0.5).optional().describe('Offset down; default 0.02.'),
-    blur: z.number().min(0).max(0.25).optional().describe('Softness; default 0.04.'),
-    opacity: z.number().min(0).max(1).optional().describe('Default 0.5.'),
-    color: z.string().regex(/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/).optional().describe('#rrggbb; default black.'),
-  }).strict().optional().describe('Present is on: {} is the default shadow.'),
-  border: z.object({
-    width: z.number().min(0).max(0.05).optional().describe('Drawn inside the edge; default 0.002.'),
-    opacity: z.number().min(0).max(1).optional().describe('Default 0.35.'),
-    color: z.string().regex(/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/).optional().describe('#rrggbb; default white.'),
-  }).strict().optional().describe('Present is on: {} is the default border.'),
-}).strict()
-
 /** A clip's look (slate's `src/shared/clipLook.ts`): blend, grain, colour, exposure, the grade and a LUT. */
+const BLEND_MODES = ['normal', 'multiply', 'screen', 'overlay', 'soft-light', 'add', 'darken', 'lighten', 'difference', 'hard-light', 'color-dodge', 'color-burn', 'luminosity', 'color'] as const
+/** The blends every desktop with a clip's look has; the rest came with the picture effects. */
+const FIRST_BLENDS: readonly string[] = BLEND_MODES.slice(0, 5)
+const newerBlend = (look: { blend?: string } | null | undefined): boolean => look?.blend !== undefined && !FIRST_BLENDS.includes(look.blend)
 const GRADE_DESCRIBE = '-1 to 1; 0 is as shot.'
 const clipLookInput = z.object({
-  blend: z.enum(['normal', 'multiply', 'screen', 'overlay', 'soft-light']).optional(),
+  blend: z.enum(BLEND_MODES).optional().describe('How it mixes with what is under it. add and screen lay light, fire or smoke on black over a picture.'),
   grain: z.number().min(0).max(1).optional(),
   saturation: z.number().min(0).max(2).optional(),
   exposure: z.number().min(-4).max(4).optional().describe('Stops of light: 1 is twice as bright, -1 half.'),
@@ -10933,15 +10928,19 @@ const clipGradeInput = z.object({
     .max(3).optional().describe('Up to 3 changes to one colour, one area or one person only, each found by key, shape or maskId; several at once meet where all of them do.'),
 }).strict()
 /** A clip's matte (slate's `src/shared/clipMatte.ts`): a subject mask, a shape, or a colour key. One kind at a time. */
+const subjectMatteInput = z.object({
+  maskId: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/).describe("One of the clip's own media's subject masks."),
+  mode: z.enum(['subject', 'background']).optional().describe('subject (default) draws only the subject; background everything but it.'),
+  feather: z.number().min(0).max(1).optional().describe('How soft the edge is: 0 as made, 1 softened over about 3% of the picture height. Default 0.'),
+}).strict()
+const shapeMatteInput = z.object({
+  shape: maskShapeInput.extend({
+    trackId: z.string().min(1).max(200).optional().describe("A motion track of the clip (slates_track_motion) the shape moves, grows and turns with. x and y then say how far its middle sits from the target: 0.5 and 0.5 is right on it."),
+  }).strict(),
+}).strict()
 const clipMatteInput = z.union([
-  z.object({
-    maskId: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/).describe("One of the clip's own media's subject masks."),
-    mode: z.enum(['subject', 'background']).optional().describe('subject (default) draws only the subject; background everything but it.'),
-    feather: z.number().min(0).max(1).optional().describe('How soft the edge is: 0 as made, 1 softened over about 3% of the picture height. Default 0.'),
-  }).strict(),
-  z.object({
-    shape: maskShapeInput,
-  }).strict(),
+  subjectMatteInput,
+  shapeMatteInput,
   z.object({
     chroma: z.object({
       color: z.string().regex(/^#[0-9a-fA-F]{6}$/).describe("The screen's colour, #rrggbb (#00ff00 green, #0000ff blue)."),
@@ -10951,6 +10950,63 @@ const clipMatteInput = z.union([
     }).strict(),
   }).strict(),
 ])
+
+const HEX = z.string().regex(/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/).optional()
+/** A clip's panel (slate's `src/shared/clipPanel.ts`): lengths in fractions of the frame's height. */
+const clipPanel = z.object({
+  radius: z.number().min(0).max(0.5).optional().describe('Corner radius.'),
+  shadow: z.object({
+    x: z.number().min(-0.5).max(0.5).optional().describe('Offset right; default 0.'),
+    y: z.number().min(-0.5).max(0.5).optional().describe('Offset down; default 0.02.'),
+    blur: z.number().min(0).max(0.25).optional().describe('Softness; default 0.04.'),
+    opacity: z.number().min(0).max(1).optional().describe('Default 0.5.'),
+    color: HEX.describe('#rrggbb; default black.'),
+    shape: z.boolean().optional().describe("true: cast by a cut-out's own shape, not its rectangle."),
+  }).strict().optional().describe('Present is on: {} is the default shadow.'),
+  border: z.object({
+    width: z.number().min(0).max(0.05).optional().describe('Drawn inside the edge; default 0.002.'),
+    opacity: z.number().min(0).max(1).optional().describe('Default 0.35.'),
+    color: HEX.describe('#rrggbb; default white.'),
+  }).strict().optional().describe('Present is on: {} is the default border.'),
+  outline: z.object({
+    width: z.number().min(0).max(0.05).optional().describe('Default 0.004.'),
+    opacity: z.number().min(0).max(1).optional().describe('Default 1.'),
+    color: HEX.describe('#rrggbb; default white.'),
+  }).strict().optional().describe("A line round the picture's own shape: a cut-out person, a logo, a title. Present is on."),
+  glow: z.object({
+    size: z.number().min(0).max(0.25).optional().describe('How far it reaches; default 0.04.'),
+    opacity: z.number().min(0).max(1).optional().describe('Default 0.8.'),
+    color: HEX.describe('#rrggbb; default white.'),
+    inside: z.boolean().optional().describe('true: shines in from the edge, over the picture.'),
+  }).strict().optional().describe("Light from the picture's own shape. Present is on."),
+  hide: z.object({
+    blur: z.number().min(0).max(1).optional().describe('1 leaves nothing to recognise.'),
+    pixelate: z.number().min(0).max(1).optional().describe("Block size; 1 is 15% of the frame's height."),
+    cover: z.union([subjectMatteInput, shapeMatteInput]).optional().describe("Only this part: { shape } or { maskId }. Absent, and while its mask is not made or its track is gone, the whole picture."),
+  }).strict().optional().describe('Hides a face, a number plate or the whole picture. Give blur or pixelate: 0 or absent hides nothing. With a shape on a motion track it stays on as the target moves; look at the clip\'s first, middle and last frames before calling it hidden.'),
+  sharpen: z.number().min(0).max(1).optional(),
+  split: z.object({
+    amount: z.number().min(0).max(0.05).optional(),
+    angle: z.number().min(-180).max(180).optional().describe('The way red goes, degrees clockwise from left; default 0.'),
+  }).strict().optional().describe('Red and blue pulled apart, as a cheap lens does.'),
+  tape: z.object({
+    amount: z.number().min(0).max(1).optional().describe('All of it; 0 or absent is off.'),
+    lines: z.number().min(0).max(1).optional().describe('This and the next three: default 0.5.'),
+    noise: z.number().min(0).max(1).optional(),
+    bleed: z.number().min(0).max(1).optional().describe('Smeared colour.'),
+    wobble: z.number().min(0).max(1).optional(),
+  }).strict().optional().describe('The look of a worn video tape.'),
+  wave: z.object({
+    size: z.number().min(0).max(0.1).optional().describe('How far it pushes; 0 or absent is off.'),
+    length: z.number().min(0.02).max(2).optional().describe('Crest to crest; default 0.25.'),
+    speed: z.number().min(-10).max(10).optional().describe('Crests a second; default 1.'),
+    angle: z.number().min(-180).max(180).optional().describe('0 runs right, 90 down (default).'),
+  }).strict().optional().describe('The picture ripples.'),
+}).strict()
+/** The panel's picture effects, which a desktop before them refuses. */
+const PICTURE_EFFECT_FIELDS = ['outline', 'glow', 'hide', 'sharpen', 'split', 'tape', 'wave'] as const
+const PICTURE_EFFECTS = 'outline, glow, hiding a face, sharpen, colour split, tape look, wave, masks that move and the newer blends'
+
 
 export const updateClip: Operation<{
   projectId: string; clipId: string
@@ -10990,7 +11046,7 @@ export const updateClip: Operation<{
       yaw: z.number().min(-85).max(85).optional().describe('Degrees; positive turns the right edge away.'),
       perspective: z.number().min(0).max(1).optional().describe('0 flat, 0.5 a normal lens (default), 1 very wide.'),
     }).strict().nullable().optional().describe('The clip turned in 3D about its centre; null lays it flat.'),
-    panel: clipPanel.nullable().optional().describe('Rounded corners, a soft shadow and a border; null takes them off.'),
+    panel: clipPanel.nullable().optional().describe('Rounded corners, shadow, border, outline, glow, a hidden face or plate, sharpen, colour split, tape look and wave, sent whole; null takes them all off, and shows what was hidden.'),
     blur: z.object({
       amount: z.number().min(0).max(1).describe('0 sharp to 1 very soft: a point spreads over 5% of the frame height.'),
       maskId: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/).optional().describe('A subject mask of the clip: only what is around the subject blurs.'),
@@ -11020,6 +11076,10 @@ export const updateClip: Operation<{
     if (input.look !== undefined) await desktop.requireCapability('clip-look', "a clip's blend, grain and colour")
     if (input.look?.exposure !== undefined || input.matte !== undefined || input.space !== undefined || input.panel !== undefined || input.blur !== undefined) {
       await desktop.requireCapability('clip-panels', 'subject mask layers, 3D panels and lens blur')
+    }
+    if (newerBlend(input.look) || PICTURE_EFFECT_FIELDS.some((f) => input.panel?.[f] !== undefined) || input.panel?.shadow?.shape !== undefined
+      || (input.matte && 'shape' in input.matte && input.matte.shape.trackId !== undefined)) {
+      await desktop.requireCapability('picture-effects', PICTURE_EFFECTS)
     }
     if (asksSoundEdges(input)) {
       if (input.speed !== undefined || input.speedRamp !== undefined) throw new Error("Set a clip's speed and its edges in seconds or samples in two calls.")
@@ -11357,7 +11417,11 @@ const KEYFRAME_PROPERTY_IDS = ['positionX', 'positionY', 'scale', 'rotation', 'o
   'saturation', 'grain', 'exposure', 'contrast', 'temperature', 'tint', 'highlights', 'shadows',
   'lutIntensity', 'matteFeather', 'chromaTolerance', 'chromaSoftness', 'chromaSpill',
   'pitch', 'yaw', 'perspective', 'radius', 'shadowX', 'shadowY', 'shadowBlur', 'shadowOpacity', 'borderWidth', 'borderOpacity',
-  'shadowRed', 'shadowGreen', 'shadowBlue', 'borderRed', 'borderGreen', 'borderBlue', 'blur', 'shakeIntensity',
+  'shadowRed', 'shadowGreen', 'shadowBlue', 'borderRed', 'borderGreen', 'borderBlue',
+  'outlineWidth', 'outlineOpacity', 'outlineRed', 'outlineGreen', 'outlineBlue', 'glowSize', 'glowOpacity', 'glowRed', 'glowGreen', 'glowBlue', 'blur', 'shakeIntensity',
+  'sharpen', 'splitAmount', 'splitAngle', 'tapeAmount', 'tapeLines', 'tapeNoise', 'tapeBleed', 'tapeWobble', 'waveSize', 'waveLength', 'waveAngle',
+  'hideBlur', 'pixelate', 'coverX', 'coverY', 'coverWidth', 'coverHeight', 'coverRotation', 'coverFeather',
+  'matteX', 'matteY', 'matteWidth', 'matteHeight', 'matteRotation',
   'liftRed', 'liftGreen', 'liftBlue', 'gammaRed', 'gammaGreen', 'gammaBlue', 'gainRed', 'gainGreen', 'gainBlue', 'offsetRed', 'offsetGreen', 'offsetBlue',
   'logShadowRed', 'logShadowGreen', 'logShadowBlue', 'logMidtoneRed', 'logMidtoneGreen', 'logMidtoneBlue', 'logHighlightRed', 'logHighlightGreen', 'logHighlightBlue',
   'gradeStrength'] as const
@@ -11402,6 +11466,45 @@ const GRADE_MASK_KEY_RANGES = {
   logHighlightBlue: { min: -0.3, max: 0.3 },
   gradeStrength: { min: 0, max: 1 },
 } satisfies Partial<Record<(typeof KEYFRAME_PROPERTY_IDS)[number], { min: number; max: number }>>
+/** The picture effects' and moving masks' ranges, mirrored the same way; a desktop before them refuses these keys. */
+const PICTURE_EFFECT_KEY_RANGES = {
+  outlineWidth: { min: 0, max: 0.05 },
+  outlineOpacity: { min: 0, max: 1 },
+  outlineRed: { min: 0, max: 1 },
+  outlineGreen: { min: 0, max: 1 },
+  outlineBlue: { min: 0, max: 1 },
+  glowSize: { min: 0, max: 0.25 },
+  glowOpacity: { min: 0, max: 1 },
+  glowRed: { min: 0, max: 1 },
+  glowGreen: { min: 0, max: 1 },
+  glowBlue: { min: 0, max: 1 },
+  sharpen: { min: 0, max: 1 },
+  splitAmount: { min: 0, max: 0.05 },
+  splitAngle: { min: -180, max: 180 },
+  tapeAmount: { min: 0, max: 1 },
+  tapeLines: { min: 0, max: 1 },
+  tapeNoise: { min: 0, max: 1 },
+  tapeBleed: { min: 0, max: 1 },
+  tapeWobble: { min: 0, max: 1 },
+  waveSize: { min: 0, max: 0.1 },
+  waveLength: { min: 0.02, max: 2 },
+  waveAngle: { min: -180, max: 180 },
+  hideBlur: { min: 0, max: 1 },
+  pixelate: { min: 0, max: 1 },
+  coverX: { min: 0, max: 1 },
+  coverY: { min: 0, max: 1 },
+  coverWidth: { min: 0.01, max: 2 },
+  coverHeight: { min: 0.01, max: 2 },
+  coverRotation: { min: -180, max: 180 },
+  coverFeather: { min: 0, max: 1 },
+  matteX: { min: 0, max: 1 },
+  matteY: { min: 0, max: 1 },
+  matteWidth: { min: 0.01, max: 2 },
+  matteHeight: { min: 0.01, max: 2 },
+  matteRotation: { min: -180, max: 180 },
+} satisfies Partial<Record<(typeof KEYFRAME_PROPERTY_IDS)[number], { min: number; max: number }>>
+const PICTURE_EFFECT_KEY_IDS = new Set(Object.keys(PICTURE_EFFECT_KEY_RANGES))
+const PICTURE_EFFECT_KEY_LIMITS = Object.entries(PICTURE_EFFECT_KEY_RANGES).map(([id, { min, max }]) => `${id} ${min}..${max}`).join(', ')
 const GRADE_MASK_KEY_IDS = new Set(Object.keys(GRADE_MASK_KEY_RANGES))
 const GRADE_MASK_KEY_LIMITS = Object.entries(GRADE_MASK_KEY_RANGES).map(([id, { min, max }]) => `${id} ${min}..${max}`).join(', ')
 
@@ -11420,7 +11523,7 @@ export const setClipKeyframes: Operation<{
       // A record, not an object of every id: the object repeated the key list's schema once per property.
       .record(z.enum(KEYFRAME_PROPERTY_IDS), keyframeList)
       .refine((p) => Object.keys(p).length > 0, { message: 'name at least one property' })
-      .describe(`Each property to set, with its keys. Grade, LUT and mask ranges: ${GRADE_MASK_KEY_LIMITS}. LUT and mask keys apply only while the corresponding LUT or mask is present. matteFeather is for subject or shape masks. Example punch-in over one second at 24 fps: {"scale":[{"frame":0,"value":1,"easing":"ease-in-out"},{"frame":24,"value":1.25}]}.`),
+      .describe(`Each property to set, with its keys. Grade, LUT and mask ranges: ${GRADE_MASK_KEY_LIMITS}. LUT and mask keys apply only while the corresponding LUT or mask is present. matteFeather is for subject or shape masks. Picture effects, as slates_update_clip's panel has them (cover is what hide covers, matte the clip's shape mask): ${PICTURE_EFFECT_KEY_LIMITS}. A hidden face stays covered only where its keys cover it. Example punch-in over one second at 24 fps: {"scale":[{"frame":0,"value":1,"easing":"ease-in-out"},{"frame":24,"value":1.25}]}.`),
   }),
   async run(input, ctx) {
     const desktop = ctx.desktop()
@@ -11429,6 +11532,7 @@ export const setClipKeyframes: Operation<{
     if (Object.keys(input.properties).some((id) => PANEL_COLOUR_KEY_IDS.has(id))) await desktop.requireCapability('panel-colour-keys', "keys on a panel's shadow and border colours")
     if (input.properties.shakeIntensity) await desktop.requireCapability('motion-effects', MOTION_EFFECTS)
     if (Object.keys(input.properties).some((id) => GRADE_MASK_KEY_IDS.has(id))) await desktop.requireCapability('grade-mask-keys', 'keys on grade, LUT strength and mask amounts')
+    if (Object.keys(input.properties).some((id) => PICTURE_EFFECT_KEY_IDS.has(id))) await desktop.requireCapability('picture-effects', PICTURE_EFFECTS)
     if (Object.keys(input.properties).some((id) => COLOUR_WHEEL_KEY_IDS.has(id))) await desktop.requireCapability('colour-grade', COLOUR_GRADE)
     await requireKeysBetweenFrames(desktop, ...Object.values(input.properties))
     return ok(await desktop.post('/agent/timeline/keyframes', input))
@@ -12761,6 +12865,7 @@ export const addAdjustmentLayer: Operation<{
   async run(input, ctx) {
     if (input.endFrame <= input.startFrame) throw new Error('endFrame must be after startFrame')
     await ctx.desktop().requireCapability('adjustment-and-compound', ADJUSTMENT_COMPOUND)
+    if (newerBlend(input.look)) await ctx.desktop().requireCapability('picture-effects', PICTURE_EFFECTS)
     return ok(await ctx.desktop().post('/agent/timeline/add-adjustment-layer', input))
   },
 }
@@ -12933,7 +13038,10 @@ export const levelDialogue: Operation<{
 const AUDIO_PRESETS_CAPABILITY = 'audio presets'
 const SAVED_VOICES = 'saved voices'
 // Mirrors of slate's src/shared/audioPresets.ts (lockstep check 12).
-const AUDIO_PRESET_IDS = ['standardize-dialogue', 'echoey-room', 'podcast-dialogue', 'voice-over', 'master-broadcast'] as const
+const AUDIO_PRESET_IDS = ['standardize-dialogue', 'echoey-room', 'podcast-dialogue', 'voice-over', 'master-broadcast',
+  'deeper-voice', 'higher-voice', 'disguised-voice', 'robot-voice', 'whisper-voice', 'monster-voice', 'radio-voice', 'phone-voice', 'own-voice'] as const
+/** The voices put on over a person's own, and own-voice, which takes one off. */
+const CHARACTER_VOICE_IDS: readonly string[] = AUDIO_PRESET_IDS.slice(AUDIO_PRESET_IDS.indexOf('deeper-voice'))
 const CALIBRATED_EFFECTS = ['compressor', 'de_esser', 'limiter', 'dehum'] as const
 /** The presets every desktop with audio presets has; the rest came with saved voices. */
 const FIRST_AUDIO_PRESETS: readonly string[] = ['standardize-dialogue', 'podcast-dialogue', 'master-broadcast']
@@ -12952,7 +13060,7 @@ export const applyAudioPreset: Operation<{
   id: 'slates_apply_audio_preset',
   billable: false,
   description:
-    "Make a voice or a whole mix sound finished in one call, as the Inspector's audio presets do: it listens to the sound and sets every effect to suit it. Use this first for a voiceover, talking head, VSL, ad or podcast, and pick by the recording, not by the effect. standardize-dialogue (Make voice clear) for any raw talking video: voice isolation on a clip or across a track, EQ, the dialogue level, a compressor, a de-esser, and a limiter on the master at the chosen loudness. echoey-room (Phone in an echoey room) for a phone or webcam in a hard, bare room: voice isolation on a clip or across a track, the room turned down between words, and a limiter on the master. podcast-dialogue (Podcast or interview) for a long talk: warmer and firmer, no isolation, no limiter. voice-over for a dry read close to a good microphone, no isolation, no limiter. master-broadcast (Finish the mix, with master: true) last, once every track sounds right. presetId also takes a saved voice's id or name; one made on this person's own microphone beats any preset (slates_list_saved_voices). Name a track's trackId for a voice cut from many takes: the chain goes on the track, and each clip is leveled. It replaces the EQ, Voice tone, de-esser and compressor there and keeps other effects, each still editable with slates_update_clip, slates_update_timeline_track or slates_update_timeline_settings. Returns the effects written, calibrations, leveled, and notIsolated (clipId, name and reason for each clip it could not isolate). Long recordings on a track may exceed the 300-second wait. Finished isolation is kept so you can call again to continue. Slates 1.6.27 and older isolate one clip and use -14 LUFS on the master. Returns checkpointId, which slates_timeline_restore goes back to. Free. Requires audio-presets; update Slates on capability refusal.",
+    "Make a voice or a whole mix sound finished in one call, as the Inspector's audio presets do: it listens to the sound and sets every effect to suit it. Use this first for a voiceover, talking head, VSL, ad or podcast, and pick by the recording, not by the effect. standardize-dialogue (Make voice clear) for any raw talking video: voice isolation on a clip or across a track, EQ, the dialogue level, a compressor, a de-esser, and a limiter on the master at the chosen loudness. echoey-room (Phone in an echoey room) for a phone or webcam in a hard, bare room: voice isolation on a clip or across a track, the room turned down between words, and a limiter on the master. podcast-dialogue (Podcast or interview) for a long talk: warmer and firmer, no isolation, no limiter. voice-over for a dry read close to a good microphone, no isolation, no limiter. master-broadcast (Finish the mix, with master: true) last, once every track sounds right. deeper-voice, higher-voice, disguised-voice, robot-voice, whisper-voice, monster-voice, radio-voice and phone-voice put a character's voice on a clip or track, over its other effects; own-voice takes it off. They are for a character, never a fix for a person talking. presetId also takes a saved voice's id or name; one made on this person's own microphone beats any preset (slates_list_saved_voices). Name a track's trackId for a voice cut from many takes: the chain goes on the track, and each clip is leveled. It replaces the EQ, Voice tone, de-esser and compressor there and keeps other effects, each still editable with slates_update_clip, slates_update_timeline_track or slates_update_timeline_settings. Returns the effects written, calibrations, leveled, and notIsolated (clipId, name and reason for each clip it could not isolate). Long recordings on a track may exceed the 300-second wait. Finished isolation is kept so you can call again to continue. Slates 1.6.27 and older isolate one clip and use -14 LUFS on the master. Returns checkpointId, which slates_timeline_restore goes back to. Free. Requires audio-presets; update Slates on capability refusal.",
   input: z.object({
     ...audioTargetInput,
     presetId: z.string().trim().min(1).describe(`${AUDIO_PRESET_IDS.join(', ')}, or a saved voice's id or name.`),
@@ -12963,10 +13071,28 @@ export const applyAudioPreset: Operation<{
   }).strict(),
   async run(input, ctx) {
     await ctx.desktop().requireCapability('audio-presets', AUDIO_PRESETS_CAPABILITY)
-    if (!FIRST_AUDIO_PRESETS.includes(input.presetId)) {
+    if (CHARACTER_VOICE_IDS.includes(input.presetId)) await ctx.desktop().requireCapability('audio-voices', CHARACTER_VOICES)
+    else if (!FIRST_AUDIO_PRESETS.includes(input.presetId)) {
       await ctx.desktop().requireCapability('saved-voices', AUDIO_PRESET_IDS.some((id) => id === input.presetId) ? `the ${input.presetId} preset` : SAVED_VOICES)
     }
     return ok(await ctx.desktop().post('/agent/timeline/apply-audio-preset', input))
+  },
+}
+
+export const fixSoundSides: Operation<{ projectId?: string; clipId?: string; trackId?: string; fix?: boolean }> = {
+  id: 'slates_fix_sound_sides',
+  billable: false,
+  description:
+    "Find clips whose sound plays in one ear only, as a microphone on one side of a stereo recording does, and with fix: true play it in both. Name one clip or one track. Without fix it only reads: clips lists each clip and what was heard. With fix it puts a Left and right effect on the clips that need it and saves a checkpoint first (checkpointId); fixed marks them. The effect stays editable in slates_update_clip's effects. Free. Requires audio-channels; update Slates on capability refusal.",
+  input: z.object({
+    projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
+    clipId: z.string().uuid().optional().describe('One clip with sound. This or trackId.'),
+    trackId: z.string().min(1).optional().describe('Every clip on one track with sound. This or clipId.'),
+    fix: z.boolean().optional().describe('true plays the one side on both. Omit to only look.'),
+  }).strict().refine(oneLaneOrClip, { message: ONE_LANE_OR_CLIP }),
+  async run(input, ctx) {
+    await ctx.desktop().requireCapability('audio-channels', SOUND_SIDES)
+    return ok(await ctx.desktop().post('/agent/timeline/sound-sides', input))
   },
 }
 
@@ -17283,6 +17409,7 @@ export const ALL_OPERATIONS: ReadonlyArray<Operation<unknown>> = [
   isolateVoice as unknown as Operation<unknown>,
   levelDialogue as unknown as Operation<unknown>,
   applyAudioPreset as unknown as Operation<unknown>,
+  fixSoundSides as unknown as Operation<unknown>,
   listSavedVoices as unknown as Operation<unknown>,
   saveVoice as unknown as Operation<unknown>,
   applyVoice as unknown as Operation<unknown>,

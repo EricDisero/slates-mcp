@@ -181,6 +181,7 @@ export const PLAIN_WORDS: Readonly<Record<string, string>> = {
   slates_get_review_packet: 'notes comments left marks pins feedback fix them i wrote',
   slates_export_video: 'save download finished done mp4 post share upload send file desktop get out my facebook instagram tiktok youtube render film movie family friends keep',
   slates_export_cuts: 'ad versions variants grid hooks body end card formats every combination batch files render all several',
+  slates_fix_sound_sides: 'only one ear one side left right mic microphone mono both speakers headphones hear quiet fix',
   slates_export_timeline_xml: 'premiere resolve davinci final cut editor other program hand over open send',
   slates_highlight_control: 'where is the button how do i find show me point click menu',
   slates_get_credit_balance: 'how many credits left have remaining money',

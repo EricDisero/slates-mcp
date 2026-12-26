@@ -279,6 +279,7 @@ export const OPERATION_GROUPS: Record<OperationGroup, readonly string[]> = {
     'slates_update_timeline_settings',
     'slates_export_video',
     'slates_export_timeline_xml',
+    'slates_fix_sound_sides',
     'slates_trim_video',
     'slates_visual_qa_sample',
     'slates_visual_qa_record_round',
