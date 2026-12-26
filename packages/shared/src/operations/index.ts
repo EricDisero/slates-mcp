@@ -29,6 +29,7 @@ import { JOINS_ASKED_FOR, JOINS_SENT_ALONG, joinPictures } from './join-pictures
 import { agreedPauses, CUT_AIR_SEC, describeSpeech, doubtfulPauses, Pauses, type Doubt, rangesInsideWords, speechAround, speechOf } from './speech-cuts.js'
 import { placesOf, type Word } from './speech.js'
 import { clearable, refuseLosing, type Clearable } from './clip-merge.js'
+import { FRAME_RATE_NAMES, frameRateInput, frameRateName, requireFrameRates } from './frame-rates.js'
 import { refuseAppliedVoiceSpeed, refuseHeardSpeed, refuseHeardStretch, refusePastedSpeed, refuseVoiceInSlowedPlace, refuseVoiceSpeed, refuseWakingLane } from './voice-speed.js'
 import { DesktopTimeoutError, SlatesDesktopClient } from '../clients/desktop.js'
 import { DesktopUnreachableError } from '../auth.js'
@@ -977,13 +978,13 @@ const DOCK_SECTION_NAMES: Record<DockSection, string> = { storyboards: 'Boards',
 const deliveryAspectInput = z.string().min(1).describe('Delivery format id from slates_get_variant_grid.formats; the desktop validates it and supplies dimensions.')
 const gridSelectionInput = z.object({ rowKeys: z.array(z.string()), aspects: z.array(deliveryAspectInput) }).strict()
 // A file's encoding. Mirrors slate's `@shared/deliveryFormats` (PLATFORM_PRESET_IDS, EXPORT_VIDEO_CODECS,
-// EXPORT_FRAME_RATES, VIDEO_BITRATE_RANGE); the desktop validates every value again.
+// VIDEO_BITRATE_RANGE); the desktop validates every value again.
 const PLATFORM_PRESET_IDS = ['tiktok', 'reels', 'meta-feed', 'stories', 'shorts', 'youtube'] as const
 const exportEncodingShape = {
   presetId: z.enum(PLATFORM_PRESET_IDS).optional().describe("A platform's targets: its frame size, H.264 bitrate, frame-rate ceiling and sound."),
   codec: z.enum(['h264', 'h265', 'prores']).optional().describe('h264 (default) and h265 write an .mp4; prores writes a .mov with PCM sound for editing elsewhere.'),
   videoBitrateMbps: z.number().min(2).max(120).nullable().optional().describe("The picture's Mb/s; null is Auto (the preset's, else the engine's own). Ignored by prores."),
-  fps: z.union([z.literal(24), z.literal(30), z.literal(60)]).nullable().optional().describe("The file's frame rate; null is the timeline's."),
+  fps: frameRateInput.nullable().optional().describe(`The file's frame rate: ${FRAME_RATE_NAMES}. null is the timeline's.`),
 }
 const exportEncodingInput = z.object(exportEncodingShape).strict()
 const captionFileInput = z.enum(['srt', 'vtt']).nullable().optional()
@@ -999,6 +1000,7 @@ const SUBTITLE_FILES = 'subtitle files'
 /** A delivery naming a preset, an encoding or a caption file: an older desktop drops them without a word. */
 async function requireDeliveryEncoding(desktop: ReturnType<OperationContext['desktop']>, delivery: z.infer<typeof deliveryInput> | null | undefined): Promise<void> {
   if (delivery && (delivery.presetId != null || delivery.encoding != null)) await desktop.requireCapability('export-encoding', 'platform presets and export encoding')
+  await requireFrameRates(desktop, delivery?.encoding?.fps)
   if (delivery?.captionFile != null) await desktop.requireCapability('subtitle-files', SUBTITLE_FILES)
 }
 const taxonomyInput = z.object({
@@ -10423,7 +10425,7 @@ export const getTimeline: Operation<{ projectId: string; timelineId?: string; ob
       view,
       (notices.length ? `Notices:\n${notices.map((n) => `- ${n}`).join('\n')}\n\n` : '') +
         `Timeline for project ${input.projectId}: ${clipCount} clip(s) on ${t.tracks?.length ?? '?'} track(s), ` +
-        `${durationSec ?? '?'}s at ${t.frameRate ?? '?'} fps, ${dims}.\n\n` +
+        `${durationSec ?? '?'}s at ${t.frameRate ? frameRateName(t.frameRate) : '?'} fps, ${dims}.\n\n` +
         (speech ? `${speech}\n\n` : '') +
         (joins ? `${joins.text}\n\n` : '') +
         JSON.stringify(view)
@@ -12040,7 +12042,7 @@ export const updateTimelineSettings: Operation<{
   projectId: string; timelineId?: string
   width?: number
   height?: number
-  frameRate?: 24 | 30 | 60
+  frameRate?: number
   masterVolume?: number
   effects?: z.infer<typeof audioEffectList> | null
   returns?: z.infer<typeof sharedEffectsInput> | null
@@ -12048,12 +12050,12 @@ export const updateTimelineSettings: Operation<{
 } & CutOptions> = {
   id: 'slates_update_timeline_settings',
   description:
-    "Update a timeline's output settings: resolution, frame rate (24/30/60; all clips are conformed to it on export), masterVolume, or delivery formats, naming taxonomy and explicit variant grid bindings. New fields require ad-variant-export; null clears them. Read aspects and dimensions from slates_get_variant_grid. Delivery-only updates on an explicit timeline return the computed formats. masterVolume is the output fader (linear gain: 0 is silent, 1 is unity, 4 is the maximum boost) applied to the preview and the final mix; use it to prevent clipping when stacking loud tracks. These are normally auto-managed: the first video clip sets fps and resolution, higher-res clips raise the canvas, and delivery preserves the master aspect. A width or height set here (or in the app's settings button) stays: from then on clips never resize the timeline, and the first clip still sets fps. Changing frameRate keeps clip positions, lengths and markers in seconds, rounded to the nearest new frame. effects puts an effect list on the master, after the output fader (the same shape as slates_update_clip, keys in frames from the timeline start). returns are shared effects, one reverb or delay that many tracks play into: use one when separate clips should sound like they are in one room, one reverb with mix 1 here, then sends on each voice track (slates_update_timeline_track); prefer it to a reverb on every track, and for one word or clip put the effect on that clip. audioBitrate is the exported MP4's sound in kb/s, the Sound bitrate the settings button shows.",
+    "Update a timeline's output settings: resolution, frame rate (all clips are conformed to it on export), masterVolume, or delivery formats, naming taxonomy and explicit variant grid bindings. New fields require ad-variant-export; null clears them. Read aspects and dimensions from slates_get_variant_grid. Delivery-only updates on an explicit timeline return the computed formats. masterVolume is the output fader (linear gain: 0 is silent, 1 is unity, 4 is the maximum boost) applied to the preview and the final mix; use it to prevent clipping when stacking loud tracks. These are normally auto-managed: the first video clip sets fps and resolution, higher-res clips raise the canvas, and delivery preserves the master aspect. A width or height set here (or in the app's settings button) stays: from then on clips never resize the timeline, and the first clip still sets fps. Changing frameRate keeps clip positions, lengths and markers in seconds, rounded to the nearest new frame. effects puts an effect list on the master, after the output fader (the same shape as slates_update_clip, keys in frames from the timeline start). returns are shared effects, one reverb or delay that many tracks play into: use one when separate clips should sound like they are in one room, one reverb with mix 1 here, then sends on each voice track (slates_update_timeline_track); prefer it to a reverb on every track, and for one word or clip put the effect on that clip. audioBitrate is the exported MP4's sound in kb/s, the Sound bitrate the settings button shows.",
   input: z.object({
     projectId: z.string().uuid(), timelineId: z.string().uuid().optional(),
     width: z.number().int().min(16).optional(),
     height: z.number().int().min(16).optional(),
-    frameRate: z.union([z.literal(24), z.literal(30), z.literal(60)]).optional(),
+    frameRate: frameRateInput.optional().describe(`${FRAME_RATE_NAMES}. The fraction a read gives for a TV rate is taken too.`),
     masterVolume: z.number().min(0).max(4).optional().describe('Output fader as LINEAR gain: 0 = -∞ (silent), 1 = 0 dB (unity), ~3.98 = +12 dB (max boost).'),
     effects: audioEffectList.nullable().optional().describe("The master's effect list, sent whole; null clears it."),
     returns: sharedEffectsInput.nullable().optional().describe('The shared effects, the whole list; null or an empty list takes them all away. Requires shared-effects.'),
@@ -12072,6 +12074,7 @@ export const updateTimelineSettings: Operation<{
       await requireKeysBetweenFrames(desktop, shared.effects)
     }
     if (input.audioBitrate !== undefined) await requireSoundPrecision(desktop)
+    await requireFrameRates(desktop, input.frameRate)
     await requireNamedCut(desktop, input.timelineId)
     if (input.delivery !== undefined || input.taxonomy !== undefined || input.gridBinding !== undefined) {
       await desktop.requireCapability('ad-variant-export', 'cut delivery, naming and grid bindings')
@@ -12148,6 +12151,7 @@ export const exportVideo: Operation<{
     if (input.presetId !== undefined || input.codec !== undefined || input.videoBitrateMbps !== undefined || input.fps !== undefined) {
       await desktop.requireCapability('export-encoding', 'platform presets and export encoding')
     }
+    await requireFrameRates(desktop, input.fps)
     const verify = input.verify || input.verifyIncludeFrames ? true : input.verify
     if (verify) {
       await desktop.requireCapability('editor-superpowers', 'post-export verification')
@@ -12319,7 +12323,7 @@ export const importTimeline: Operation<{ projectId: string; path: string; sequen
   id: 'slates_import_timeline',
   billable: false,
   description:
-    "Open an edit made in Premiere, DaVinci Resolve or Final Cut 7 as a new timeline in this project, from an XML (Final Cut 7 XML, the kind Premiere and Resolve export). Nothing that is already here changes. It uses the media where the file says it is; clips whose file is not there come in as missing, and slates_find_missing_files reconnects them. notCarried lists in words what did not come over: tell the person. It runs at 24, 30 or 60 frames a second. Free. Requires timeline-import; update Slates on capability refusal.",
+    "Open an edit made in Premiere, DaVinci Resolve or Final Cut 7 as a new timeline in this project, from an XML (Final Cut 7 XML, the kind Premiere and Resolve export). Nothing that is already here changes. It uses the media where the file says it is; clips whose file is not there come in as missing, and slates_find_missing_files reconnects them. notCarried lists in words what did not come over: tell the person. It keeps its own frame rate; one Slates does not run at opens at the next one up, and notCarried says so. Free. Requires timeline-import; update Slates on capability refusal.",
   input: z.object({
     projectId: z.string().uuid(),
     path: localFile('path', ['xml']).describe('Absolute path of the .xml file.'),
@@ -12546,7 +12550,7 @@ export const applyTimeline: Operation<{
     dryRun: z.boolean().optional().describe('Validate specs and HTML compositions without writing.'),
     allowHtmlErrors: z.boolean().optional().describe('When true, write HTML clips even if lint reports errors (default false: errors reject).'),
     setDefault: z.boolean().optional().describe('Make this the project default timeline.'),
-    settings: z.object({ width: z.number().int().min(64).optional(), height: z.number().int().min(64).optional(), frameRate: z.number().optional() }).optional(),
+    settings: z.object({ width: z.number().int().min(64).optional(), height: z.number().int().min(64).optional(), frameRate: frameRateInput.optional().describe(FRAME_RATE_NAMES) }).optional(),
     tracks: z.array(z.object({
       ref: z.string().optional(),
       type: z.enum(['video', 'overlay', 'audio']),
@@ -12565,6 +12569,7 @@ export const applyTimeline: Operation<{
   }).strict(),
   async run(input, ctx) {
     await ctx.desktop().requireCapability('layered-editing', LAYERED_EDITING)
+    await requireFrameRates(ctx.desktop(), input.settings?.frameRate)
     if (!input.tracks === !input.blueprint) throw new Error('Send tracks, or a blueprint from slates_list_blueprints: one of them.')
     if (input.blueprint || input.tracks?.some((t) => t.clips?.some((c) => c.attachTo !== undefined))) await ctx.desktop().requireCapability('blueprints', BLUEPRINTS)
     await refuseAppliedVoiceSpeed(ctx.desktop(), input)

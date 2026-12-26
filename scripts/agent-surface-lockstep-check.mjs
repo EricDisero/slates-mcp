@@ -49,6 +49,8 @@
 //  15. DRAFT 2020-12     — every op schema compiles as JSON Schema draft 2020-12.
 //  16. PREVIS MIRROR     — the previs ops' aspects, grounds, silhouettes, easings, bounds and id
 //                         pattern equal slate's `src/shared/previs.ts`, and the schemas use them.
+//  17. FRAME RATES       — the rates a timeline takes, how each is named, and every number taken or refused
+//                         equal slate's `src/shared/frameRates.ts`, run, not read.
 //
 // 🚨 A CHECKER NOBODY HAS SEEN FAIL IS NOT A CHECKER. Each of them has been
 // mutation-tested (break it, confirm red, restore, confirm green). If you add
@@ -1294,6 +1296,40 @@ function zodDescriptions(op) {
   if (invalid.length) fail(CHECK, `tool schemas Claude's API refuses: ${invalid.join('; ')}`)
   else if (probe) fail(CHECK, probe)
   else pass(CHECK, `${ALL_OPERATIONS.length} tool schemas compile as draft 2020-12; a tuple renders as prefixItems`)
+}
+
+// ── 17. the frame rates, mirrored exactly ──────────────────────────────────
+// slate's file has no imports, so it is run: a rate added, dropped or named another way there fails here.
+{
+  const CHECK = '17 frame-rates-mirror'
+  const file = join(desktopRoot, 'src', 'shared', 'frameRates.ts')
+  if (!existsSync(file)) {
+    warn(`${CHECK}: slate's frameRates.ts not on disk; skipped`)
+  } else {
+    const js = ts.transpileModule(readFileSync(file, 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } }).outputText
+    const desk = await import(`data:text/javascript,${encodeURIComponent(js)}`)
+    const mine = await import(pathToFileURL(join(sharedRoot, 'dist', 'operations', 'frame-rates.js')).href)
+    const drift = []
+    if (desk.FRAME_RATES.join() !== mine.FRAME_RATES.join()) drift.push(`[${mine.FRAME_RATES}] ≠ slate [${desk.FRAME_RATES}]`)
+    // Every hundredth and thousandth from 1 to 130, and each rate in full.
+    const asked = [...desk.FRAME_RATES, ...Array.from({ length: 129_001 }, (_, i) => (1000 + i) / 1000)]
+    const read = (value) => { try { return desk.readFrameRate(value) } catch { return null } }
+    for (const value of asked) {
+      const [a, b] = [read(value), mine.frameRateOf(value)]
+      if (a !== b) drift.push(`${value} is read as ${b}, slate reads ${a}`)
+      if (a !== null && desk.rateName(value) !== mine.frameRateName(value)) drift.push(`${value} is named ${mine.frameRateName(value)}, slate names it ${desk.rateName(value)}`)
+    }
+    // Every field that sets a rate takes every one of them.
+    const project = { projectId: '00000000-0000-4000-8000-000000000001' }
+    for (const [id, input] of [['slates_update_timeline_settings', (r) => ({ frameRate: r })], ['slates_update_timeline_settings', (r) => ({ delivery: { formats: ['9:16'], encoding: { fps: r } } })],
+      ['slates_export_video', (r) => ({ outputPath: 'C:\\a.mp4', fps: r })], ['slates_apply_timeline', (r) => ({ settings: { frameRate: r } })]]) {
+      const op = ALL_OPERATIONS.find((o) => o.id === id)
+      for (const rate of desk.FRAME_RATES) for (const value of [rate, Number(desk.rateName(rate))]) if (!op.input.safeParse({ ...project, ...input(value) }).success) drift.push(`${id} refuses ${value}`)
+      if (op.input.safeParse({ ...project, ...input(48) }).success) drift.push(`${id} takes 48`)
+    }
+    if (drift.length) fail(CHECK, `${drift.length} differ: ${drift.slice(0, 5).join('; ')}`)
+    else pass(CHECK, `${mine.FRAME_RATES.length} rates, ${asked.length} numbers taken, refused and named as slate does`)
+  }
 }
 
 // ── 16. the previs scene's lists and bounds, mirrored exactly ──────────────

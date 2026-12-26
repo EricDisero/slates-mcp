@@ -383,6 +383,29 @@ assert.match(missing({}), /projectId: Required\. slates_get_workspace_state give
 assert.doesNotMatch(missing({ projectId: 'x' }), /workspace_state/)
 assert.doesNotMatch(parseOperationInput(opOf('update_clip'), {}).message, /workspace_state/, 'only when it is the one thing missing')
 
+// ── 4b. A frame rate goes by its short name or its fraction, reaches the app exact, and one an older app lacks is asked for first ──
+{
+  const outputPath = 'C:\\exports\\a.mp4', encoding = (fps) => ({ delivery: { formats: ['9:16'], encoding: { fps } } })
+  for (const [name, input, rateSent] of [
+    ['update_timeline_settings', (r) => ({ projectId, frameRate: r }), (b) => b.frameRate],
+    ['update_timeline_settings', (r) => ({ projectId, timelineId, ...encoding(r) }), (b) => b.delivery.encoding.fps],
+    ['save_timeline', (r) => ({ projectId, name: 'x', ...encoding(r) }), (b) => b.delivery.encoding.fps],
+    ['export_video', (r) => ({ projectId, outputPath, fps: r }), (b) => b.fps],
+    ['apply_timeline', (r) => ({ projectId, settings: { frameRate: r }, tracks: [{ type: 'video', name: 'V' }] }), (b) => b.settings.frameRate],
+  ]) {
+    for (const [asked, exact] of [[23.976, 24000 / 1001], [24000 / 1001, 24000 / 1001], [23.98, 24000 / 1001], [29.97, 30000 / 1001], [59.94, 60000 / 1001], [25, 25], [50, 50]]) {
+      const now = await call(name, input(asked))
+      assert.ifError(now.error); assert.equal(rateSent(now.sent.find((sent) => sent.method === 'POST').body), exact, `${name} sends ${asked} exact`)
+      const older = await call(name, input(asked), { without: 'timeline-import' })
+      assert.match(older.error?.message ?? '', /Update Slates/, `${name} ${asked}`); assert.deepEqual(older.sent, [])
+    }
+    for (const rate of [24, 30, 60]) assert.equal((await call(name, input(rate), { without: 'timeline-import' })).sent.filter((sent) => sent.method === 'POST').length, 1, `${name} at ${rate} needs no new app`)
+    for (const rate of [23, 24.5, 48, 120]) assert.match(parseOperationInput(opOf(name), input(rate)).message, /must be one of 23\.976, 24, 25, 29\.97, 30, 50, 59\.94, 60/)
+  }
+  const shown = await call('get_timeline', { projectId }, { answers: { '/agent/timeline': { timeline: { id: timelineId, frameRate: 24000 / 1001, width: 1080, height: 1920, tracks: [] } } } })
+  assert.match(shown.text, / at 23\.976 fps/)
+}
+
 // ── 5. Short answers, and the project's own id ──
 const listed = (n, clips) => ({ id: id(n), name: `Cut ${n}`, width: 1080, height: 1920, frameRate: 24, tracks: [{ id: trackId, clips }], delivery: null, taxonomy: null })
 const cuts = await call('list_timelines', { projectId }, { answers: {

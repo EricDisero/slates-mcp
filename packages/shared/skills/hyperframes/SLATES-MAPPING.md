@@ -15,7 +15,7 @@ craft.
 
 | HyperFrames | In Slates |
 |---|---|
-| `render` (any quality, local or `--docker`) | Export the timeline: `slates_export_video` for one cut, `slates_export_cuts` for several cuts or delivery formats at once. HTML clips render with the cut, every frame at the timeline's rate (24, 30 or 60 fps, set with `slates_update_timeline_settings`). |
+| `render` (any quality, local or `--docker`) | Export the timeline: `slates_export_video` for one cut, `slates_export_cuts` for several cuts or delivery formats at once. HTML clips render with the cut, every frame at the timeline's rate (23.976, 24, 25, 29.97, 30, 50, 59.94 or 60 fps, set with `slates_update_timeline_settings`). |
 | `preview`, `play` | The Slates player: the timeline's Viewer. Open it for the user with `slates_set_view`. |
 | `add <name>` | The registry picker on the timeline, or `slates_list_motion_blocks` then `slates_add_html_clip` with `block` set to the item's name. |
 | `catalog --query` | `slates_list_motion_blocks` with `query`. It reads the registry at the HyperFrames version Slates runs; there is no on-device tier to offer. |
