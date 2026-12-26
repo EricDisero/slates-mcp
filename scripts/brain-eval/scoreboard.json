@@ -1,17 +1,17 @@
 {
   "about": "The approved brain's slates-mcp commit, slates-api commit and brain hash. brain-review.mjs --approve moves both repos' pins once the free checks pass, --back returns them to `previous`.",
-  "approvedCommit": "1e4c650",
-  "approvedBrainHash": "e11248260839e5d6",
-  "approvedApiCommit": "7fb8342eb8633713516465f2adb4633eb833f985",
+  "approvedCommit": "9586144",
+  "approvedBrainHash": "c2765110135f2973",
+  "approvedApiCommit": "39f6217df010db5ff4fe65ddb50cc8c374eb1690",
   "approvedOn": "2026-12-26",
   "lastApproval": {
-    "from": "cea0e94",
-    "why": "Eric on the fight ads: music that switches back and forth is unacceptable, every film needs a through line"
+    "from": "1e4c650",
+    "why": "Lessons audit of Eric's corrections, Dec 12 to 26: continuity in the finished cut, extra hands, soft pictures, uncut blows, room sound, no text echoing captions"
   },
   "previous": {
-    "approvedCommit": "cea0e94",
-    "approvedBrainHash": "8db2d72234add6ed",
-    "approvedApiCommit": "de36f15c2873c768cf695ecc583ade4e5edc5e7e",
+    "approvedCommit": "1e4c650",
+    "approvedBrainHash": "e11248260839e5d6",
+    "approvedApiCommit": "7fb8342eb8633713516465f2adb4633eb833f985",
     "approvedOn": "2026-12-26"
   }
 }
