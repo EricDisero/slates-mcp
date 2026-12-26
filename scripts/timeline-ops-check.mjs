@@ -142,6 +142,7 @@ for (const [name, input, method, path, token, body = input] of [
   ['copy_effects', { projectId, from: { clipId }, to: { clipIds: [other] } }, 'POST', '/agent/timeline/copy-effects', 'effects-copy'],
   ['fit_music', { projectId, clipId, seconds: 30 }, 'POST', '/agent/timeline/fit-music', 'music-fit'],
   ['remove_timeline_clips', { clipId }, 'POST', '/agent/timeline/remove-clip', 'timeline'],
+  ['remove_timeline_clips', { projectId, clipId }, 'POST', '/agent/timeline/remove-clip', 'timeline'],
   ['remove_timeline_clips', { projectId, clipId, ripple: true }, 'POST', '/agent/timeline/remove-clip', 'timeline-editing'],
   ['remove_timeline_clips', { projectId, startSec: 10, endSec: 15 }, 'POST', '/agent/timeline/remove-range', 'remove-range'],
   ['remove_timeline_clips', { projectId, timelineId, ranges: [{ trackId, startFrame: 2, endFrame: 9 }], among: [clipId], linked: false }, 'POST', '/agent/timeline/overwrite-range', 'editor-superpowers'],
@@ -153,9 +154,12 @@ for (const [name, input, method, path, token, body = input] of [
   ['timeline_changes', { projectId, checkpointId: other }, 'GET', '/agent/timeline/changes', 'timeline-changes'],
   ['timeline_put_back', { projectId, checkpointId: other, changeId: 'trim:1' }, 'POST', '/agent/timeline/put-back', 'timeline-changes'],
 ]) {
-  const now = await call(name, input)
+  const checkClip = path === '/agent/timeline/remove-clip' && input.projectId
+  const answers = checkClip ? { '/agent/timeline': { timeline: { id: timelineId, projectId, tracks: [{ clips: [{ id: clipId }] }] } } } : {}
+  const now = await call(name, input, { answers })
   assert.ifError(now.error)
-  assert.deepEqual(now.sent, [{ method, path, body: Object.keys(input).length ? body : undefined }], `${name} sends its route what the route reads`)
+  const reads = checkClip ? [{ method: 'GET', path: '/agent/timeline', body: { projectId } }] : []
+  assert.deepEqual(now.sent, [...reads, { method, path, body: Object.keys(input).length ? body : undefined }], `${name} sends its route what the route reads`)
   const older = await call(name, input, { without: token })
   assert.match(older.error?.message ?? '', /Update Slates/, `${name} says a desktop without ${token} needs updating`)
   assert.deepEqual(older.sent, [], `${name} sends nothing to a desktop without ${token}`)
