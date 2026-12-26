@@ -1,17 +1,17 @@
 {
   "about": "The approved brain's slates-mcp commit, slates-api commit and brain hash. brain-review.mjs --approve moves both repos' pins once the free checks pass, --back returns them to `previous`.",
-  "approvedCommit": "619f874",
-  "approvedBrainHash": "b305e7fa30caada3",
-  "approvedApiCommit": "b4983b83eed7e906436011ccfd9cd031eab4da0d",
+  "approvedCommit": "cea0e94",
+  "approvedBrainHash": "8db2d72234add6ed",
+  "approvedApiCommit": "de36f15c2873c768cf695ecc583ade4e5edc5e7e",
   "approvedOn": "2026-12-26",
   "lastApproval": {
-    "from": "9997c48",
-    "why": "Eric, 2026-12-26: voiceover over a clip sounds fake; use the clip own sound and a real voice recording, and pin big words to the tracked place"
+    "from": "619f874",
+    "why": "A pin lies flat on the surface it tracked: seen on the alley fight ad, where the standing letters needed their own 3D render"
   },
   "previous": {
-    "approvedCommit": "9997c48",
-    "approvedBrainHash": "55cf1ccc8a743d86",
-    "approvedApiCommit": "d618ad37dacae9fd1c07e11bd2d6b3a035a27f9c",
-    "approvedOn": "2026-12-25"
+    "approvedCommit": "619f874",
+    "approvedBrainHash": "b305e7fa30caada3",
+    "approvedApiCommit": "b4983b83eed7e906436011ccfd9cd031eab4da0d",
+    "approvedOn": "2026-12-26"
   }
 }
