@@ -18,6 +18,8 @@ export interface OldName {
    * already have too, so brain-lint refuses the new name in one until slate pins this version.
    */
   since?: string
+  /** It took no project and read an id from any: a host's default project would now refuse what it answered. */
+  noProject?: true
 }
 
 /** Fields under the names the new tool gives them; the rest as they are. Sent under both names, the old one stays and is refused. */
@@ -52,11 +54,11 @@ export const OLD_NAMES: readonly OldName[] = [
   { id: 'slates_reorder_folders', to: 'slates_reorder_dock', input: sameTarget('folderIds', 'assetIds'), since: MERGED_IN },
   { id: 'slates_reorder_pins', to: 'slates_reorder_dock', input: sameTarget('assetIds', 'folderIds'), since: MERGED_IN },
   { id: 'slates_blender_search_docs', to: 'slates_blender_docs', input: sameTarget('query', 'identifier') },
-  { id: 'slates_delete_frame', to: 'slates_delete_shot', input: same, since: MERGED_IN },
+  { id: 'slates_delete_frame', to: 'slates_delete_shot', input: sameTarget('frameId', 'shotId'), since: MERGED_IN, noProject: true },
 
-  { id: 'slates_get_asset_image', to: 'slates_look_at_assets', input: oneAsset, since: MERGED_IN },
-  { id: 'slates_get_assets_batch', to: 'slates_look_at_assets', input: renamed({ ids: 'assets' }), since: MERGED_IN },
-  { id: 'slates_get_asset_video_frames', to: 'slates_look_at_assets', input: (given) => renamed({ count: 'frames' })(oneAsset(given)), since: MERGED_IN },
+  { id: 'slates_get_asset_image', to: 'slates_look_at_assets', input: oneAsset, since: MERGED_IN, noProject: true },
+  { id: 'slates_get_assets_batch', to: 'slates_look_at_assets', input: renamed({ ids: 'assets' }), since: MERGED_IN, noProject: true },
+  { id: 'slates_get_asset_video_frames', to: 'slates_look_at_assets', input: (given) => renamed({ count: 'frames' })(oneAsset(given)), since: MERGED_IN, noProject: true },
 
   { id: 'slates_get_ad_winners', to: 'slates_get_my_ad_results', input: same, since: MERGED_IN },
   { id: 'slates_break_down_winning_ad', to: 'slates_break_down_reference', input: (given) =>

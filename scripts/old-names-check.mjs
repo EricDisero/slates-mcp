@@ -52,7 +52,7 @@ for (const [tool, readOnly, destructive] of [['slates_look_at_assets', true, fal
 }
 
 /** Calls a tool by any name, as a host does, against an app that notes what it is sent. */
-async function call(name, given, { flags, without, shots = {} } = {}) {
+async function call(name, given, { flags, without, shots = {}, usual = null, spend } = {}) {
   const sent = []
   const look = (asset) => ({ asset_id: asset.id, code: asset.code, label: asset.label, file_path: `/tmp/${asset.code}`, data: asset.code, mimeType: 'image/png', bytes: 3 })
   const byId = (wanted) => {
@@ -79,12 +79,14 @@ async function call(name, given, { flags, without, shots = {} } = {}) {
     },
     'GET /agent/shots/get': (q) => ({ shot: { id: shotId, code: q.id, projectId, frameIds: Object.keys(shots) } }),
     'GET /agent/shots': (q) => ({ shots: shots[q.frameId] }),
+    'GET /agent/storyboards': () => ({ storyboards: [{ id: other }] }),
+    'GET /agent/scenes/full': () => ({ scenes: [{ frames: [{ id: frameId }] }] }),
     'POST /agent/characters': () => ({ character: { id: itemId } }),
     'POST /agent/environments': () => ({ environment: { id: itemId } }),
     'POST /agent/styles': () => ({ style: { id: itemId } }),
     'POST /agent/library/items': () => ({ item: { id: itemId } }),
   }
-  const quiet = ['GET /agent/account/read', 'GET /agent/assets', 'GET /agent/assets/path', 'GET /agent/shots/get', 'GET /agent/shots']
+  const quiet = ['GET /agent/account/read', 'GET /agent/assets', 'GET /agent/assets/path', 'GET /agent/shots/get', 'GET /agent/shots', 'GET /agent/storyboards', 'GET /agent/scenes/full']
   const app = (method) => async (path, body = {}) => {
     const route = `${method} ${path}`
     const written = JSON.parse(JSON.stringify(body))
@@ -99,11 +101,12 @@ async function call(name, given, { flags, without, shots = {} } = {}) {
     get: app('GET'),
     post: app('POST'),
   }
-  const { op, input } = operationNamed(name)
-  const prepared = flags ? prepareOpCall(op, flags, () => null, input) : shared.prepareOperation(op, input(given))
+  const called = operationNamed(name)
+  const { op, input } = called
+  const prepared = flags ? prepareOpCall(op, flags, () => usual, called) : shared.prepareOperation(op, input(given))
   if (!prepared.ok) return { sent, refused: prepared.message }
   try {
-    return { sent, ...(await prepared.call.run({ desktop: () => desktop })) }
+    return { sent, ...(await prepared.call.run({ desktop: () => desktop, ...(spend ? { spend: { approved: () => true, ...spend } } : {}) }, spend?.patch)) }
   } catch (error) {
     return { sent, refused: error.message }
   }
@@ -166,6 +169,12 @@ await sends('slates_finish_draft', { ...take, ...approval },
 await sends('slates_finish_cut_drafts', { ...cut, ...approval, quoteId: 'held' },
   [['POST /agent/timeline/cut', { ...cut, ...held, quoteId: 'held', action: 'finishDrafts', background: true }]])
 await refuses('slates_finish_drafts', { ...cut, ...take, ...approval, quoteId: 'held' }, /Give assetId and resolution/)
+// A host that prices a paid call by asking with no yes, and one that approved less than the call names.
+await refuses('slates_finish_drafts', { ...take, ...held }, /Nothing was sent/, { spend: { approvedCredits: 20, patch: { confirm: false } } })
+await refuses('slates_finish_cut_drafts', { ...cut, ...held, quoteId: 'held' }, /Nothing was sent/, { spend: { patch: { confirm: false } } })
+await sends('slates_finish_drafts', { ...take, ...held }, [['POST /agent/assets/finish-draft', { ...takeRequest, ...held, maxCredits: 5, background: true }]], { spend: { approvedCredits: 5 } })
+await sends('slates_finish_drafts', { ...cut, ...held, quoteId: 'held' },
+  [['POST /agent/timeline/cut', { ...cut, ...held, maxCredits: 5, quoteId: 'held', action: 'finishDrafts', background: true }]], { spend: { approvedCredits: 5 } })
 await refuses('slates_finish_draft', { ...cut, ...approval, quoteId: 'held' }, /assetId/)
 await refuses('slates_finish_cut_drafts', { ...take, ...approval }, /timelineId/)
 const scene = { sceneId: other }
@@ -174,6 +183,7 @@ const edit = { ...replacement, rev: 'read', expectedRevision: 1 }
 const sceneRead = await sends('slates_get_script', scene, [['GET /agent/script', scene]])
 assert.deepEqual(sceneRead.data, (await sends('slates_get_script_document', scene, [['GET /agent/script', scene]])).data)
 assert.deepEqual(sceneRead.data.shots, [{ code: 'SHOT-A1', start: 0, end: 6 }])
+assert.match(sceneRead.text, /Words\./, 'a client that shows only the text gets the script too')
 const sceneEdit = await sends('slates_edit_script', edit, [['POST /agent/script/edit', edit]])
 assert.deepEqual(sceneEdit.data, { ...scene, script: 'New line.', rev: 'edited', revision: 2 })
 assert.deepEqual(sceneEdit.data, (await sends('slates_update_script_document', edit, [['POST /agent/script/edit', edit]])).data)
@@ -245,6 +255,14 @@ await refuses('slates_delete_shot', { shotId: 'SHOT-A1', projectId }, /shares it
 await refuses('slates_delete_shot', { shotId: 'SHOT-A1', projectId }, /no slot/)
 await refuses('slates_delete_shot', { shotId: 'SHOT-A1' }, /pass projectId/, { shots: alone })
 await refuses('slates_delete_shot', { frameId, projectId: elsewhere }, /another project/, { shots: alone })
+// An exploration slot holds no Shot: it is known by the boards of the project named.
+await sends('slates_delete_shot', { frameId, projectId }, [['POST /agent/frames/delete', { id: frameId }]], { shots: { [frameId]: [] } })
+await refuses('slates_delete_shot', { frameId: elsewhere, projectId }, /on no board of project/, { shots: { [elsewhere]: [] } })
+await refuses('slates_delete_frame', { shotId, projectId }, /frameId/, { shots: alone })
+// The CLI's default project is a guess an old name never had.
+await sends('slates_delete_frame', undefined, [['POST /agent/frames/delete', { id: elsewhere }]], { flags: ['--frameId', elsewhere], usual: projectId, shots: { [elsewhere]: [] } })
+assert.match((await call('slates_get_asset_image', undefined, { flags: ['--id', elsewhere], usual: projectId })).refused, /Asset not found/, 'the app was asked for it')
+await refuses('slates_update_library_item', { projectId, itemId, imageAssetId: elsewhere }, /[Nn]o asset/)
 await sends('slates_delete_shot', { shotId: 'SHOT-A1', projectId }, [frameId, elsewhere].map((slot) => ['POST /agent/frames/delete', { id: slot }]), { shots: { ...alone, [elsewhere]: Object.values(alone)[0] } })
 await refuses('slates_look_at_assets', { projectId, assets: [picture.id, elsewhere] }, /No asset|no asset/)
 await refuses('slates_delete_shot', { shotId: 'SHOT-A1', frameId }, /one of shotId or frameId/)

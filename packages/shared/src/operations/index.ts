@@ -10135,8 +10135,8 @@ export const runV2vPasses: Operation<{ projectId: string; timelineId: string; pa
     const missing = input.passIds.filter((id) => !byId.has(id))
     if (missing.length) throw new Error(`These passes are not on timeline ${input.timelineId}: ${missing.join(', ')}. Run passes of one timeline at a time.`)
     for (const model of new Set(input.passIds.map((id) => byId.get(id)!.model))) requireGuideRead(ctx, model)
-    approvedSpend(ctx)
-    return ok(await desktop.post('/agent/timeline/v2v/run', input))
+    const { approvedCredits: atMost = input.maxCredits } = approvedSpend(ctx)
+    return ok(await desktop.post('/agent/timeline/v2v/run', { ...input, maxCredits: Math.min(input.maxCredits, atMost) }))
   },
 }
 
@@ -12487,7 +12487,7 @@ const removeTimelineInput = z.object({
   projectId: z.string().uuid().optional().describe('Defaults to the open project. Required with ripple.'),
   timelineId: z.string().min(1).optional().describe('For time ranges. Defaults to the project timeline.'),
   clipId: z.string().uuid().optional().describe('Remove this one clip and leave its gap.'),
-  ripple: z.boolean().optional().describe('With clipId: move later clips left by its length. Needs projectId.'),
+  ripple: z.boolean().optional().describe('With clipId: remove it and its linked clips, and move later clips left. Needs projectId.'),
   startFrame: z.number().int().min(0).optional().describe('Where the time to remove starts, in frames. Or use startSec.'),
   startSec: z.number().min(0).optional().describe('Where the time to remove starts, in seconds. Or use startFrame.'),
   endFrame: z.number().int().min(1).optional().describe('First frame that stays. Or use endSec.'),
@@ -12522,7 +12522,7 @@ const removeTimelineInput = z.object({
 export const removeTimelineClips: Operation<z.infer<typeof removeTimelineInput>> = {
   id: 'slates_remove_timeline_clips',
   billable: false,
-  description: 'Remove a clip or time from the timeline. Source files stay in the project. Give clipId to leave a gap (black on video, or no overlay). Set ripple: true with projectId to close it. Text and image overlays keep their times. Give a start and end to cut out that time and close the gap across unlocked tracks, keeping picture, sound and captions in sync in one undo step. Give ranges to clear separate spans on named tracks and leave room for inserts in one edit. Use slates_cut_by_transcript to take out words.',
+  description: 'Remove a clip or time from the timeline. Source files stay in the project. Give clipId to leave a gap (black on video, or no overlay). Set ripple: true with projectId to close it; its linked sound or picture then goes too. Text and image overlays keep their times. Give a start and end to cut out that time and close the gap across unlocked tracks, keeping picture, sound and captions in sync in one undo step. Give ranges to clear separate spans on named tracks and leave room for inserts in one edit. Use slates_cut_by_transcript to take out words.',
   input: removeTimelineInput,
   async run(input, ctx) {
     const desktop = ctx.desktop()
@@ -13549,9 +13549,9 @@ export const updateLibraryItem: Operation<{
     }
     const { projectId: _project, itemId: _item, retagShots: _retag, ...change } = input
     if (Object.values(change).every((value) => value === undefined)) throw new Error('Nothing to change: give a field to update.')
-    // Only a code needs a project to be read in; the app checks that an id belongs to the item's project.
-    const codes = [input.imageAssetId, input.voiceAssetId, ...(input.extraAssetIds ?? [])].filter((r): r is string => typeof r === 'string' && !UUID_RE.test(r.trim()))
-    const resolved = await resolveAssetRefs(ctx, input.projectId, codes, { anyProject: true })
+    // With a project named, every asset is one of its own. With none only a code needs the list, and the app checks that an id belongs to the item's project.
+    const refs = [input.imageAssetId, input.voiceAssetId, ...(input.extraAssetIds ?? [])].filter((r): r is string => typeof r === 'string')
+    const resolved = await resolveAssetRefs(ctx, input.projectId, input.projectId ? refs : refs.filter((r) => !UUID_RE.test(r.trim())))
     const assetId = (ref: string): string => resolved.get(ref)?.id ?? ref.trim()
     const asset = (ref: string | null | undefined): string | null | undefined => (typeof ref === 'string' ? assetId(ref) : ref)
     return ok(
@@ -13830,7 +13830,7 @@ export const breakDownReference: Operation<{
     if (input.cancel) {
       if (!input.jobId) throw new Error('cancel stops a run by its jobId: give the jobId the breakdown was started with.')
       await ctx.desktop().requireCapability('reference-cancel', 'stopping a reference breakdown')
-      const c = await ctx.desktop().post<{ jobId: string; cancelled: boolean }>('/agent/reference/cancel', { jobId: input.jobId })
+      const c = await ctx.desktop().post<{ jobId: string; cancelled: boolean }>('/agent/reference/cancel', { jobId: input.jobId, projectId: input.projectId })
       return ok(c, c.cancelled ? `Stopping breakdown ${c.jobId}: it ends at its next step, its frames and any fetched video removed.` : `Nothing to stop: no breakdown named ${c.jobId} is running, or it has reached its board build, which finishes and keeps the board.`)
     }
     if (input.jobId) await ctx.desktop().requireCapability('reference-cancel', 'naming a reference breakdown so it can be stopped')
@@ -14110,6 +14110,13 @@ export const batchUpdateFrames: Operation<{
   },
 }
 
+/** Every slot on a project's boards. An exploration slot holds no Shot to ask about, so its project is known only this way. */
+async function slotsOf(desktop: SlatesDesktopClient, projectId: string): Promise<Set<string>> {
+  const { storyboards } = await desktop.get<{ storyboards: Array<{ id: string }> }>('/agent/storyboards', { projectId })
+  const boards = await Promise.all(storyboards.map(({ id }) => desktop.get<{ scenes: Array<{ frames?: Array<{ id: string }> }> }>('/agent/scenes/full', { storyboardId: id })))
+  return new Set(boards.flatMap(({ scenes }) => scenes.flatMap(({ frames = [] }) => frames.map(({ id }) => id))))
+}
+
 export const deleteShot: Operation<{ shotId?: string; frameId?: string; projectId?: string }> = {
   id: 'slates_delete_shot',
   description: "Delete a Shot from its board: name it by shotId, or by frameId, its slot on the board (which also removes an exploration slot). Its takes stay in Media. Nothing brings the Shot back: Ctrl+Z in the app undoes only a delete the user made there, so confirm with the user first.",
@@ -14127,6 +14134,7 @@ export const deleteShot: Operation<{ shotId?: string; frameId?: string; projectI
       // The app deletes a slot by its id alone, so the project named here is checked against a Shot in it.
       const [first] = input.projectId ? await shotsIn(input.frameId) : []
       if (first) await shotReader(desktop, first.id, input.projectId)()
+      else if (input.projectId && !(await slotsOf(desktop, input.projectId)).has(input.frameId)) throw new Error(`Nothing was deleted: slot ${input.frameId} is on no board of project ${input.projectId}.`)
       return ok(await remove(input.frameId))
     }
     // A read looks a code up in every project, and what follows is no read.
@@ -15491,7 +15499,7 @@ export const getScriptDocument: Operation<{ storyboardId?: string; sceneId?: str
     if (input.sceneId !== undefined) {
       await desktop.requireCapability('script', 'the Script page')
       const r = await desktop.get<{ script: string; shots: unknown[] }>('/agent/script', { sceneId: input.sceneId })
-      return ok(r, `${r.script.length} characters, ${r.shots.length} ranged Shot(s).`)
+      return okWith(r, `${r.script.length} characters, ${r.shots.length} ranged Shot(s).`)
     }
     await desktop.requireCapability('script-documents', 'script documents')
     return okWith(await desktop.get('/agent/script/document', input), 'Script document read.')
@@ -16071,14 +16079,16 @@ export const finishDrafts: Operation<z.infer<typeof finishDraftsInput>> = {
   input: finishDraftsInput,
   billable: true,
   async run(input, ctx) {
+    // A host prices some calls by asking with no yes. This one has no price of its own to answer with, and must not run.
+    if (!input.confirm) throw new Error('Nothing was sent: slates_quote_drafts prices a finish, and this runs it, with confirm: true once the user approved that price.')
     if (input.timelineId !== undefined) {
       if (!ctx.guidesRead?.has('slates-prompting-kling-v4-5')) requireGuideRead(ctx, 'seedance-2.5')
       const desktop = ctx.desktop()
       await desktop.requireCapability('seedance-drafts', 'finishing drafts in a cut')
       const query = { projectId: input.projectId, timelineId: input.timelineId, quoteId: input.quoteId }
-      approvedSpend(ctx)
+      const { approvedCredits: atMost = input.maxCredits } = approvedSpend(ctx)
       let receipt = await desktop.post<{ status: string; cost_credits: number }>('/agent/timeline/cut', {
-        ...input, action: 'finishDrafts', background: true,
+        ...input, maxCredits: Math.min(input.maxCredits, atMost), action: 'finishDrafts', background: true,
       })
       while (ctx.waitForCutFinish && receipt.status === 'running') {
         if (ctx.signal?.aborted) throw new OperationCancelledError('check the cut finish status for any source already submitted')
@@ -16101,9 +16111,9 @@ export const finishDrafts: Operation<z.infer<typeof finishDraftsInput>> = {
     if (draftModel && draftFinishResolutionsFor(draftModel).length > 0 && !draftFinishResolutionsFor(draftModel).includes(resolution!)) {
       throw new Error(`${draftModel} drafts finish at ${draftFinishResolutionsFor(draftModel).join(' or ')} only.`)
     }
-    approvedSpend(ctx)
+    const { approvedCredits: atMost = maxCredits } = approvedSpend(ctx)
     const receipt = await desktop.post<{ status: string; assetId?: string; generationId?: string; cost_credits: number }>(
-      '/agent/assets/finish-draft', { projectId, assetId: refs.id(assetId), resolution, confirm, maxCredits, background: true },
+      '/agent/assets/finish-draft', { projectId, assetId: refs.id(assetId), resolution, confirm, maxCredits: Math.min(maxCredits, atMost), background: true },
     )
     if (!ctx.waitForCutFinish || receipt.status === 'completed') return ok(receipt)
     if (!receipt.generationId) throw new Error('The finish did not return a generation ID.')
@@ -17236,6 +17246,8 @@ export interface NamedOperation {
   op: Operation<unknown>
   /** The arguments as `op` takes them. */
   input: (given: unknown) => unknown
+  /** The name took no project, so a host's own default is not put in one. */
+  noProject?: boolean
 }
 
 export function operationNamed(name: string): NamedOperation | undefined {
@@ -17244,6 +17256,7 @@ export function operationNamed(name: string): NamedOperation | undefined {
   if (!op) return undefined
   return {
     op,
+    noProject: old?.noProject,
     input: (given) =>
       old && typeof given === 'object' && given !== null && !Array.isArray(given) ? old.input(given as Record<string, unknown>) : given,
   }

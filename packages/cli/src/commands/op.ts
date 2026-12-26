@@ -244,7 +244,7 @@ export async function runOp(opts: RunOpOptions): Promise<void> {
   }
 
   const { properties } = opFields(op)
-  const prepared = prepareOpCall(op, opts.rawArgs, readDefaultProjectId, called.input)
+  const prepared = prepareOpCall(op, opts.rawArgs, readDefaultProjectId, called)
   if (!prepared.ok) {
     // One line per problem (the shared flattener), never Zod's issue JSON: an
     // agent shelling out pays a turn for every unreadable error.
@@ -375,13 +375,13 @@ export function buildOpInput(
  * flags are tried as written. When both are refused, the refusal naming fewer
  * problems is the one shown (one line each), so the guess is never the complaint.
  */
-export function prepareOpCall(op: Operation<unknown>, rawArgs: string[], defaultProjectId: () => string | null, asOp?: NamedOperation['input']) {
+export function prepareOpCall(op: Operation<unknown>, rawArgs: string[], defaultProjectId: () => string | null, { input: asOp, noProject }: Partial<NamedOperation> = {}) {
   const { stray } = parseArgs(rawArgs)
   if (stray.length) {
     const words = stray.map((word) => JSON.stringify(word)).join(', ')
     return { ok: false as const, message: `Nothing ran. ${words} belongs to no --flag. Write each input as --name "value", with quotes around a value that has spaces.` }
   }
-  const input = buildOpInput(op, rawArgs, defaultProjectId, asOp)
+  const input = buildOpInput(op, rawArgs, noProject ? () => null : defaultProjectId, asOp)
   const prepared = prepareOperation(op, input)
   if (prepared.ok) return prepared
   const asWritten = buildOpInput(op, rawArgs, () => null, asOp)
