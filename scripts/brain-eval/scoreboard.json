@@ -1,17 +1,17 @@
 {
   "about": "The approved brain's slates-mcp commit, slates-api commit and brain hash. brain-review.mjs --approve moves both repos' pins once the free checks pass, --back returns them to `previous`.",
-  "approvedCommit": "fcf0d38",
-  "approvedBrainHash": "41ecea117d12a5df",
-  "approvedApiCommit": "21ea36c541464c029d78b09be5f326b9bd10a6c7",
+  "approvedCommit": "b7fe51d",
+  "approvedBrainHash": "e71bfc6efb6c44b7",
+  "approvedApiCommit": "99241d6c716f4db94b0aed871405e9adb2cb9997",
   "approvedOn": "2026-12-25",
   "lastApproval": {
-    "from": "ccc3458",
-    "why": "Photoreal and anime fights are two guides with their own pacing, routed from the Director (Eric, 2026-12-25)"
+    "from": "fcf0d38",
+    "why": "Two model families read every guide: a call that spent where it said quote is fixed, clashes settled, lost tips back; Kling 4.5 named for real-looking fights"
   },
   "previous": {
-    "approvedCommit": "ccc3458",
-    "approvedBrainHash": "19af75db634259f2",
-    "approvedApiCommit": "c0b70ebdec2fde0c8f732d96868ab767f25d4730",
+    "approvedCommit": "fcf0d38",
+    "approvedBrainHash": "41ecea117d12a5df",
+    "approvedApiCommit": "21ea36c541464c029d78b09be5f326b9bd10a6c7",
     "approvedOn": "2026-12-25"
   }
 }
