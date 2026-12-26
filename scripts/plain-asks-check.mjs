@@ -11,7 +11,7 @@ import { loadTypeScriptModule } from './load-typescript.mjs'
 
 const operations = new URL('../packages/shared/src/operations/', import.meta.url)
 const { ALL_OPERATIONS } = loadTypeScriptModule(new URL('index.ts', operations))
-const { searchTools } = loadTypeScriptModule(new URL('surface.ts', operations))
+const { searchTools, toolDefinitions } = loadTypeScriptModule(new URL('surface.ts', operations))
 const { PLAIN_WORDS } = loadTypeScriptModule(new URL('plain-words.ts', operations))
 /** Ask to the tools that do the job, any one of them, without the `slates_`. */
 const asks = Object.entries(JSON.parse(readFileSync(new URL('./plain-asks.json', import.meta.url), 'utf8')))
@@ -25,7 +25,6 @@ const guideFirst = { slates_apply_audio_preset: 'slates-cuts', slates_start_reco
 for (const [id, guide] of Object.entries(guideFirst)) {
   const { description } = ALL_OPERATIONS.find((op) => op.id === id)
   assert.ok(description.slice(0, 160).includes(`slates_get_prompting_guide (topic: ${guide})`), `${id} opens by naming its guide, ${guide}`)
-  assert.ok(description.length <= 2048, `${id}: description ${description.length} > 2048, past what a client keeps`)
 }
 
 const missed = []
@@ -33,6 +32,10 @@ const firstMisses = new Map()
 let one = 0, three = 0, ten = 0, oneWithout = 0, threeWithout = 0, tenWithout = 0
 for (const [ask, tools] of asks) {
   const right = new Set(tools.split(' ').map((t) => `slates_${t}`))
+// Some clients keep the first 2,048 characters of a description: past that an agent never reads it. What belongs to one field goes in that field's own.
+const long = toolDefinitions(ALL_OPERATIONS, { surface: 'mcp' }).filter((tool) => tool.description.length > 2048).map((tool) => `${tool.name} ${tool.description.length}`)
+assert.deepEqual(long, [], 'every tool description is at most 2,048 characters')
+
   const found = searchTools(ALL_OPERATIONS, ask).map(({ op }) => op.id)
   const at = found.findIndex((id) => right.has(id))
   const without = searchTools(ALL_OPERATIONS, ask, {}).findIndex(({ op }) => right.has(op.id))
