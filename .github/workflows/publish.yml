@@ -8,6 +8,8 @@
 #
 # This repo is public and so are its logs: no step may print what a check read from slates-api.
 name: Publish to npm
+# release-npm.mjs finds its own run by the id in this name.
+run-name: ${{ inputs.release }} ${{ inputs.id }}
 
 on:
   workflow_dispatch:
@@ -17,6 +19,10 @@ on:
         type: choice
         options: [check, next, latest]
         default: check
+      id:
+        description: "Set by scripts/release-npm.mjs, so it follows its own run. Leave empty by hand."
+        type: string
+        required: false
 
 permissions:
   contents: read

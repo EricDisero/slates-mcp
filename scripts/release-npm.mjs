@@ -6,7 +6,11 @@
 //   check   the whole run without publishing: the build, the release checks, and whether npm trusts the workflow
 //   next    shared and mcp-server under the `next` tag, for a release whose server and app are not out yet
 //   latest  every version the registry lacks, and `latest` moved to the versions `next` holds
+//
+// --self-test   two releases started at the same moment each follow, and only ever cancel, their own run
+import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 
 const REPO = 'EricDisero/slates-mcp'
@@ -18,6 +22,47 @@ const stop = (why) => {
   process.exit(1)
 }
 
+/** Starts one run and returns it. Its id is in the run's name, so another release started meanwhile is never taken for it. */
+async function start({ gh, release, head, pause }) {
+  const id = randomUUID()
+  gh('workflow', 'run', WORKFLOW, '-R', REPO, '--ref', 'main', '-f', `release=${release}`, '-f', `id=${id}`)
+  for (let i = 0; i < 30; i++) {
+    await pause(2000)
+    const runs = JSON.parse(gh('run', 'list', '-R', REPO, '-w', WORKFLOW, '-e', 'workflow_dispatch', '-L', '20', '--json', 'databaseId,displayTitle,headSha,url'))
+    const mine = runs.find((r) => r.displayTitle.endsWith(id))
+    if (!mine) continue
+    if (mine.headSha === head) return mine
+    gh('run', 'cancel', String(mine.databaseId), '-R', REPO)
+    throw new Error(`main moved to ${mine.headSha.slice(0, 7)} while this started, so the run was cancelled; pull and start again`)
+  }
+  throw new Error(`GitHub took the request but shows no run yet: gh run list -R ${REPO} -w ${WORKFLOW}`)
+}
+
+if (process.argv[2] === '--self-test') {
+  const runs = []
+  const cancelled = []
+  let main = 'aaaaaaa'
+  const gh = (...args) => {
+    if (args[0] === 'workflow') {
+      const [release, id] = args.filter((a) => a.includes('=')).map((a) => a.split('=')[1])
+      runs.unshift({ databaseId: runs.length + 1, displayTitle: `${release} ${id}`, headSha: main, url: release })
+    } else if (args[1] === 'cancel') cancelled.push(args[2])
+    return JSON.stringify(runs)
+  }
+  const pause = () => new Promise((resolve) => setImmediate(resolve))
+  const go = (release, head) => start({ gh, release, head, pause })
+  const both = await Promise.all([go('check', main), go('next', main)])
+  assert.deepEqual(both.map((r) => r.url), ['check', 'next'], 'each follows its own run')
+  const first = go('next', main)
+  main = 'bbbbbbb'
+  const late = go('check', 'aaaaaaa')
+  assert.equal((await first).databaseId, 3)
+  await assert.rejects(late, /main moved to bbbbbbb/)
+  assert.deepEqual(cancelled, ['4'], 'a run on the wrong commit is cancelled, and only by the release that started it')
+  console.log('✓ release:npm self-test')
+  process.exit(0)
+}
+
 const release = process.argv[2]
 if (process.argv.length !== 3 || !['check', 'next', 'latest'].includes(release)) stop('usage: npm run release:npm -- <check|next|latest>')
 
@@ -26,21 +71,13 @@ const head = run('git', 'rev-parse', 'HEAD')
 const main = run('git', 'ls-remote', 'origin', 'refs/heads/main').split(/\s/)[0]
 if (head !== main) stop(`this checkout is at ${head.slice(0, 7)} and GitHub's main is at ${main.slice(0, 7)}; publish from the commit main holds`)
 
-const runs = () => JSON.parse(run('gh', 'run', 'list', '-R', REPO, '-w', WORKFLOW, '-e', 'workflow_dispatch', '-L', '20', '--json', 'databaseId,headSha,url'))
-const before = new Set(runs().map((r) => r.databaseId))
-run('gh', 'workflow', 'run', WORKFLOW, '-R', REPO, '--ref', 'main', '-f', `release=${release}`)
-
-let started
-for (let i = 0; i < 30 && !started; i++) {
-  await new Promise((resolve) => setTimeout(resolve, 2000))
-  started = runs().find((r) => !before.has(r.databaseId))
-}
-if (!started) stop(`GitHub took the request but shows no run yet: gh run list -R ${REPO} -w ${WORKFLOW}`)
+const started = await start({
+  gh: (...args) => run('gh', ...args),
+  release,
+  head,
+  pause: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+}).catch((e) => stop(e.message))
 const id = String(started.databaseId)
-if (started.headSha !== head) {
-  run('gh', 'run', 'cancel', id, '-R', REPO)
-  stop(`main moved to ${started.headSha.slice(0, 7)} while this started, so the run was cancelled; pull and start again`)
-}
 console.log(`${release}: ${started.url}`)
 
 try {
