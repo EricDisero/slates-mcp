@@ -70,7 +70,7 @@ export function sheetAdvisory(
     message:
       `Advisory (0 credits spent): ${found.join(', ')} ${found.length > 1 ? 'read' : 'reads'} like a character sheet written by hand. ` +
       'Make the sheet with slates_generate_character_identity instead: it holds the layout that keeps one face from shot to shot, and saves the sheet to the character so @name brings it into every shot. ' +
-      'Create the character first (slates_create_character), pass their portrait as baseAssetId, and use expression or userNotes for anything special. ' +
+      'Create the character first (slates_create_library_item, categoryId characters), pass their portrait as baseAssetId, and use expression or userNotes for anything special. ' +
       `Or inform the user and pass confirmAdvisory=true to ${goOn}.`,
   }
 }

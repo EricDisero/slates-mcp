@@ -115,6 +115,7 @@ import {
 import {
   annotate, groupFor, tierFor, toolDefinitions, nearestTools, searchTools, GROUP_SUMMARY, OPERATION_GROUPS,
 } from './surface.js'
+import { currentName, oldName, OLD_NAMES } from './old-names.js'
 
 export interface OperationContext {
   cloud: () => SlatesCloudClient
@@ -461,8 +462,7 @@ const confirmGateSentence = (alsoWhen?: string) =>
   `Show the user the estimate and wait for their OK before any generation, however small. Cost above ${CONFIRM_CREDITS} credits${alsoWhen ? `, or ${alsoWhen},` : ''} also returns requires_confirm — pass confirm=true and the approvedCredits it names only to relay that OK.`
 const CONFIRM_GATE_SENTENCE = confirmGateSentence()
 const STYLE_DESCRIBE = (omitted: string) => `Art style. ${omitted} Canonical styles: ${STYLE_LIBRARY.filter((s) => s.id !== DEFAULT_STYLE_ID).map((s) => s.id).join(', ')}. Or pass any free-text instruction, e.g. 'turn this into a real person'.`
-/** The character, location and look ops read and write Library items (slate routes-library.ts); new work uses the Library op named. */
-const LIBRARY_TWIN = (op: string, does: string) => ` These are Library items: ${op} ${does}.`
+const SHOT_PROJECT_DESCRIBE = "The Shot's project. A SHOT-A code is unique only within its project, so pass this with a code."
 /** The confirm param, one wording: it relays the user's OK of a quoted spend. */
 const CONFIRM_PARAM = `Set true only to relay the user's explicit OK of this exact spend.`
 /** The approvedCredits param, one wording. `asksFirst` wants it, and every op that quotes takes it. */
@@ -649,17 +649,16 @@ const IMAGE_INLINE_REVIEW =
   'first the frame edges (is every subject whole, or is one cut off where the brief did not ask for a crop?), then each thing the brief named. ' +
   'Any claim about how it LOOKS must come from pixels you actually received (slates-vision-feedback-loop).'
 const VIDEO_REVIEW_POINTER =
-  'You have NOT seen this clip: call slates_get_asset_video_frames on the asset id above before ' +
+  'You have NOT seen this clip: call slates_look_at_assets on the asset id above before ' +
   'describing visible composition or identity. Sampled stills do not establish continuous motion, lip sync or sound; use actual playback through a capable host for those, or report them unreviewed.'
 const BACKGROUND_REVIEW_POINTER =
-  'When it completes, look at it before you describe it — slates_get_asset_image for images, ' +
-  'slates_get_asset_video_frames for video. For audio, audition the saved file only through a host that can receive/listen to audio; otherwise report it unreviewed. Metadata does not establish voice similarity or delivery quality.'
+  'When it completes, look at it before you describe it (slates_look_at_assets, pictures and clips). For audio, audition the saved file only through a host that can receive/listen to audio; otherwise report it unreviewed. Metadata does not establish voice similarity or delivery quality.'
 // The image saved, but reading it back off disk failed (best-effort fetch). The
 // agent has an asset and NO pixels, which is the one state where a quality
 // claim would be pure invention — so this branch has to say so rather than
 // fall through to no pointer at all.
 const IMAGE_FETCH_POINTER =
-  'The pixels could not be attached to this result: call slates_get_asset_image on the asset id ' +
+  'The pixels could not be attached to this result: call slates_look_at_assets on the asset id ' +
   'above before describing how it looks.'
 
 // Last line of every finished picture or video answer, after the asset.
@@ -1086,10 +1085,10 @@ const describeLooking = (v: ViewShape): string => {
   if (v.media?.folderId) parts.push(`Folder ${v.media.folderId} is chosen: new pictures land in it.`)
   if (v.viewer?.assetId) parts.push(`The picture viewer is open on ${v.viewer.assetId}.`)
   if (v.viewer?.mode === 'source' && v.viewer.sourceAssetId) parts.push(`The timeline's Viewer shows the clip ${v.viewer.sourceAssetId} (Source).`)
-  if (v.soundRoom?.open) parts.push(`The Sound room is open (${v.soundRoom.height}px)${v.soundRoom.strip ? ` on ${v.soundRoom.strip === 'master' ? 'the master' : `lane ${v.soundRoom.strip}`}` : ''}.`)
-  if (v.soundRoom?.soloLanes.length) parts.push(`Only these lanes play in the preview (solo): ${v.soundRoom.soloLanes.join(', ')}.`)
+  if (v.soundRoom?.open) parts.push(`The Sound room is open (${v.soundRoom.height}px)${v.soundRoom.strip ? ` on ${v.soundRoom.strip === 'master' ? 'the master' : `track ${v.soundRoom.strip}`}` : ''}.`)
+  if (v.soundRoom?.soloLanes.length) parts.push(`Only these tracks play in the preview (solo): ${v.soundRoom.soloLanes.join(', ')}.`)
   if (v.colourRoom?.open) parts.push(`The Colour room is open (${v.colourRoom.height}px).`)
-  if (v.cut.automation?.length) parts.push(`Automation lines show on ${v.cut.automation.map((a) => `lane ${a.trackId} (${a.line})`).join(', ')}.`)
+  if (v.cut.automation?.length) parts.push(`Automation lines show on ${v.cut.automation.map((a) => `track ${a.trackId} (${a.line})`).join(', ')}.`)
   if (v.compare?.open) parts.push(`Compare is open on ${v.compare.assetIds.length} items.`)
   if (v.animatic?.open) parts.push('The animatic is up.')
   if (v.settings?.open) parts.push('Settings is open.')
@@ -1201,7 +1200,7 @@ export const setView: Operation<{
 }> = {
   id: 'slates_set_view',
   description:
-    "Change what the user is looking at, as their own clicks would: open a project or go Home, switch tab, open a board, jump to a scene, set the Board's View and Filter, set Media's tab, folder and narrowing, jump to a card in Media, open a Library page, a picture in the picture viewer or a clip in the timeline's Viewer, Compare, Review mode (review, reviewAssetIds), the animatic or Settings on a pane, show or hide the prompt box, open or park the timeline or switch the cut on it, open a Shot's panel on Script, set the side panels (the project navigator and its folded sections, the Slates Director panel), the Script page's Words or Words + shots and its text size, the Board's card size and linked clips, and on a desktop with the one-window layout the layout (Edit, Plan or one the user saved), its shape and which areas show. soundRoom opens the mixer under the timeline and shows one strip's effects large: use it to show the person what you changed in the mix, or before asking them to set a level by ear. colourRoom opens the colour wheels, curves and scopes there for the picked clip: use it to show the person a grade you made, or before asking them to judge one. cut.automation shows a lane's volume, pan or effect value over time as a line with points: use it after you write keyframes, so the person sees the move and can drag it; it changes nothing in the cut (write points with the lane's or clip's effects and their keyframes). Only the fields you name change; the app clamps sizes, answers with what it settled on, and names any field it could not apply. A project change is applied alone (it restores that project's own view). Use it when the user asks you to show or open something, not to answer a question they can see for themselves.",
+    "Change what the user is looking at, as their own clicks would: open a project or go Home, switch tab, open a board, jump to a scene, set the Board's View and Filter, set Media's tab, folder and narrowing, jump to a card in Media, open a Library page, a picture in the picture viewer or a clip in the timeline's Viewer, Compare, Review mode (review, reviewAssetIds), the animatic or Settings on a pane, show or hide the prompt box, open or park the timeline or switch the cut on it, open a Shot's panel on Script, set the side panels (the project navigator and its folded sections, the Slates Director panel), the Script page's Words or Words + shots and its text size, the Board's card size and linked clips, and on a desktop with the one-window layout the layout (Edit, Plan or one the user saved), its shape and which areas show. soundRoom opens the mixer under the timeline and shows one strip's effects large: use it to show the person what you changed in the mix, or before asking them to set a level by ear. colourRoom opens the colour wheels, curves and scopes there for the picked clip: use it to show the person a grade you made, or before asking them to judge one. cut.automation shows a track's volume, pan or effect value over time as a line with points: use it after you write keyframes, so the person sees the move and can drag it; it changes nothing in the cut (write points with the track's or clip's effects and their keyframes). Only the fields you name change; the app clamps sizes, answers with what it settled on, and names any field it could not apply. A project change is applied alone (it restores that project's own view). Use it when the user asks you to show or open something, not to answer a question they can see for themselves.",
   input: z
     .object({
       projectId: z.string().nullable().optional().describe('Open this project, or null for Home. Applied alone.'),
@@ -1224,15 +1223,15 @@ export const setView: Operation<{
           automation: z
             .array(z.object({ trackId: z.string(), line: z.string().optional().describe('volume (default), pan or <effect id>/<parameter>.') }).strict())
             .optional()
-            .describe('Every sound lane of the open timeline to show a line on; an empty list hides them all. A lane or line that is not there comes back in the notes, with the lines the lane has.'),
+            .describe('Every sound track of the open timeline to show a line on; an empty list hides them all. A track or line that is not there comes back in the notes, with the lines the track has.'),
         })
         .strict()
         .optional(),
       soundRoom: z
         .object({
           open: z.boolean().optional(),
-          strip: z.string().optional().describe("The strip shown large: a lane's id, or master."),
-          soloLanes: z.array(z.string()).optional().describe('Every lane to solo; an empty list ends solo. Only the preview hears it, never an export.'),
+          strip: z.string().optional().describe("The strip shown large: a track's id, or master."),
+          soloLanes: z.array(z.string()).optional().describe('Every track to solo; an empty list ends solo. Only the preview hears it, never an export.'),
         })
         .strict()
         .optional()
@@ -1895,7 +1894,7 @@ export const cutByTranscript: Operation<{
   id: 'slates_cut_by_transcript',
   billable: false,
   description:
-    "Cut words or pauses out of a video or audio clip on the timeline by its transcript, as Cut on the clip's Transcript page does: each stretch leaves the clip, which splits around it, and the gap closes (ripple), at the clip's own in point and speed. Name words by their index in slates_get_asset_transcript's words (from and to, inclusive), pauses by the index of the word each follows, or stretches of the file's own seconds. A word's cut reaches up to 60 ms before it and 100 ms after it into silence, never into a neighbouring word; a pause loses only the middle of its silence, measured in the sound as well as the word times, with 150 ms left either side, so no quiet ending is lost. The clear ones are cut; one with something audible in it, or in a room too loud to tell, is left and named with its times, and confirmPauses, repeating those times, cuts it once the person agrees. Send ranges only inside silence by the word times: one that lands in a word is named back to you. The clip's linked sound and the captions heard from it are cut the same way; trackIds adds more lanes (a picture above it, a music bed) to keep in sync; linked false cuts only the clip's lane. Words an earlier cut left in later pieces are found there. Transcribe a talking clip before you cut it: slates_get_audio_analysis finds quiet, and a quiet word ending is quiet. Returns the clips written, ids deleted, durationFrames, each stretch cut in timeline seconds (latest first), removedSec, and timing: aligned words land within a frame or two, recognizer words within about a quarter second (transcribe again with force first). Free. Requires transcript-cut; update Slates on capability refusal.",
+    "Cut words or pauses out of a video or audio clip on the timeline by its transcript, as Cut on the clip's Transcript page does: each stretch leaves the clip, which splits around it, and the gap closes (ripple), at the clip's own in point and speed. Name words by their index in slates_get_asset_transcript's words (from and to, inclusive), pauses by the index of the word each follows, or stretches of the file's own seconds. A word's cut reaches up to 60 ms before it and 100 ms after it into silence, never into a neighbouring word; a pause loses only the middle of its silence, measured in the sound as well as the word times, with 150 ms left either side, so no quiet ending is lost. The clear ones are cut; one with something audible in it, or in a room too loud to tell, is left and named with its times, and confirmPauses, repeating those times, cuts it once the person agrees. Send ranges only inside silence by the word times: one that lands in a word is named back to you. The clip's linked sound and the captions heard from it are cut the same way; trackIds adds more tracks (a picture above it, a music bed) to keep in sync; linked false cuts only the clip's track. Words an earlier cut left in later pieces are found there. Transcribe a talking clip before you cut it: slates_get_audio_analysis finds quiet, and a quiet word ending is quiet. Returns the clips written, ids deleted, durationFrames, each stretch cut in timeline seconds (latest first), removedSec, and timing: aligned words land within a frame or two, recognizer words within about a quarter second (transcribe again with force first). Free. Requires transcript-cut; update Slates on capability refusal.",
   input: z
     .object({
       projectId: z.string().uuid(),
@@ -1907,8 +1906,8 @@ export const cutByTranscript: Operation<{
         .describe('Pass ONLY after the person agreed: the exact times of the doubtful pauses they said yes to, as an earlier call gave them. Send pauses with it. A doubtful pause whose times are not here is asked about, never cut.'),
       ranges: z.array(z.object({ startSec: z.number().min(0), endSec: z.number().min(0) }).strict()).min(1).optional()
         .describe("Stretches of the file's own seconds to cut, as the transcript counts them."),
-      linked: z.boolean().optional().describe("False: cut only the clip's lane, not its linked sound's. Default true."),
-      trackIds: z.array(z.string().uuid()).min(1).optional().describe('More lanes to cut and close up the same way, to keep them in sync.'),
+      linked: z.boolean().optional().describe("False: cut only the clip's track, not its linked sound's. Default true."),
+      trackIds: z.array(z.string().uuid()).min(1).optional().describe('More tracks to cut and close up the same way, to keep them in sync.'),
     })
     .strict(),
   async run(input, ctx) {
@@ -2127,7 +2126,7 @@ export const fitMusic: Operation<{ projectId: string; clipId: string; seconds?: 
     "Make a song an exact length, 30 seconds or as long as the video, by re-cutting it on its own bars so it keeps its opening and its real ending. Use it instead of fading a song out or trimming its end. With dryRun it writes nothing, so you can compare lengths by match, how alike the two sides of each join sound (0 to 1). Tell the person summary. The result is ordinary clips; run it again on any of them for another length. It finds the beats first when there are none, which downloads a small model once. checkpointId is the way back (slates_timeline_restore). Free. Requires music-fit; update Slates on capability refusal.",
   input: z.object({
     projectId: z.string().uuid(),
-    clipId: z.string().uuid().describe('Any clip of the song, on a sound lane.'),
+    clipId: z.string().uuid().describe('Any clip of the song, on a sound track.'),
     seconds: z.number().min(FIT_RANGE.min).max(FIT_RANGE.max).optional().describe('How long. Left out: it ends where the video does.'),
     dryRun: z.boolean().optional().describe('True plans it and writes nothing.'),
   }).strict(),
@@ -2145,12 +2144,12 @@ export const cutToBeats: Operation<{
   id: 'slates_cut_to_beats',
   billable: false,
   description:
-    "Cut a lane to the music, so its cuts land on the beats of a music clip's grid. mode snap (default) rolls each existing cut on the lane (two clips that meet) to the nearest chosen beat within reachFrames (default half a beat), so the edit keeps its order and its length; mode split cuts the lane's clips at every chosen beat. on downbeat uses only the first beat of each bar; every 2 takes every second one; fromFrame and toFrame hold it to a stretch of the timeline. trackId names the lane (default: the first unlocked video lane with clips). Read the grid first (slates_get_beat_grid) and fix any lowConfidence span it lists, or cuts land on wrong beats. Returns the clips written, cuts (clipId, fromFrame, toFrame), skipped (each cut left where it was, and why) and beatFrames. Free. Requires beat-grid; update Slates on capability refusal.",
+    "Cut a track to the music, so its cuts land on the beats of a music clip's grid. mode snap (default) rolls each existing cut on the track (two clips that meet) to the nearest chosen beat within reachFrames (default half a beat), so the edit keeps its order and its length; mode split cuts the track's clips at every chosen beat. on downbeat uses only the first beat of each bar; every 2 takes every second one; fromFrame and toFrame hold it to a stretch of the timeline. trackId names the track (default: the first unlocked video track with clips). Read the grid first (slates_get_beat_grid) and fix any lowConfidence span it lists, or cuts land on wrong beats. Returns the clips written, cuts (clipId, fromFrame, toFrame), skipped (each cut left where it was, and why) and beatFrames. Free. Requires beat-grid; update Slates on capability refusal.",
   input: z
     .object({
       projectId: z.string().uuid(),
       musicClipId: z.string().uuid().describe('The music clip on the timeline whose beats the cuts land on.'),
-      trackId: z.string().uuid().optional().describe('The lane to cut. Default: the first unlocked video lane with clips.'),
+      trackId: z.string().uuid().optional().describe('The track to cut. Default: the first unlocked video track with clips.'),
       mode: z.enum(['snap', 'split']).optional().describe('snap: move the existing cuts onto beats (default). split: cut the clips at every chosen beat.'),
       on: z.enum(['beat', 'downbeat']).optional().describe('Every beat (default) or only downbeats.'),
       every: z.number().int().min(1).max(64).optional().describe('Use every Nth chosen beat. Default 1.'),
@@ -2449,7 +2448,7 @@ export const joinOnWhip: Operation<{
   id: 'slates_join_on_whip',
   billable: false,
   description:
-    "Join two shots on their whip pans, as Join on whip in the clip's menu does: the outgoing clip is trimmed to end on its whip's peak and the incoming one to start on its own, so the frame at the cut shows both peaks, then a short blend is centred on the cut and the cut hides inside the blur. The two clips must meet on one picture lane, and both files need whips (slates_find_whip_pans, or slates_edit_whip_pans to mark one). It uses the outgoing whip nearest the clip's out point and the incoming whip nearest its in point; fromPeak and toPeak (file frames) pick others. blend dissolve (default), whip (the whip-pan transition, turned to sweep the way the outgoing whip turns) or none; blendFrames 2 to 12, default 4. One edit; the trims ripple the lane. Answers the clips written, cutFrame, aligned (both peaks land on the cut), shown (the file frames at the cut), directionMatch, speedRatio, brightnessGap and warnings: a mismatch is reported, never hidden, so tell the user. whoosh.atFrame is where a whoosh's loudest moment goes: a free stock whoosh comes first (slates_list_stock_sfx), its attack landed on that frame; making one with Sound Effects costs credits, so ask first. Requires whip-pans; update Slates on capability refusal.",
+    "Join two shots on their whip pans, as Join on whip in the clip's menu does: the outgoing clip is trimmed to end on its whip's peak and the incoming one to start on its own, so the frame at the cut shows both peaks, then a short blend is centred on the cut and the cut hides inside the blur. The two clips must meet on one picture track, and both files need whips (slates_find_whip_pans, or slates_edit_whip_pans to mark one). It uses the outgoing whip nearest the clip's out point and the incoming whip nearest its in point; fromPeak and toPeak (file frames) pick others. blend dissolve (default), whip (the whip-pan transition, turned to sweep the way the outgoing whip turns) or none; blendFrames 2 to 12, default 4. One edit; the trims ripple the track. Answers the clips written, cutFrame, aligned (both peaks land on the cut), shown (the file frames at the cut), directionMatch, speedRatio, brightnessGap and warnings: a mismatch is reported, never hidden, so tell the user. whoosh.atFrame is where a whoosh's loudest moment goes: a free stock whoosh comes first (slates_list_stock_sfx), its attack landed on that frame; making one with Sound Effects costs credits, so ask first. Requires whip-pans; update Slates on capability refusal.",
   input: z
     .object({
       projectId: z.string().uuid(),
@@ -2472,7 +2471,7 @@ export const joinOnWhip: Operation<{
 export const extractVideoFrame: Operation<{ projectId: string; assetId: string; at?: 'first' | 'last' | number }> = {
   id: 'slates_extract_video_frame',
   description:
-    "Save one frame of a clip as a new picture in Media, as the clip card's camera does: at 'first', 'last' (default 'first') or a second. Free. The usual continuity move: extract a clip's last frame and use it as the next clip's first frame. To only look at a clip, use slates_get_asset_video_frames; this one adds a picture to the project.",
+    "Save one frame of a clip as a new picture in Media, as the clip card's camera does: at 'first', 'last' (default 'first') or a second. Free. The usual continuity move: extract a clip's last frame and use it as the next clip's first frame. To only look at a clip, use slates_look_at_assets; this one adds a picture to the project.",
   input: z
     .object({
       projectId: z.string().uuid(),
@@ -3700,127 +3699,85 @@ export const listAssets: Operation<{
   },
 }
 
-export const getAssetImage: Operation<{ id: string; fullRes?: boolean }> = {
-  id: 'slates_get_asset_image',
-  description:
-    'Read an asset image off disk and return it inline as base64 so the calling LLM sees the actual pixels. The response also carries the asset\'s short code (e.g. IMG-A12) and human label; use these when referring to the asset in chat with the user (e.g. "I\'m using IMG-A12 — Beach Sunset as the first frame") so they can match it to the badged thumbnail in the Slates gallery. Default JPEG 85% ≤1024px long-edge for token economy. Pass fullRes=true for the original PNG. Takes the asset UUID, not a badge code.',
-  input: z.object({
-    id: z.string().uuid(),
-    fullRes: z.boolean().optional(),
-  }),
-  async run(input, ctx) {
-    const r = await ctx.desktop().get<{
-      asset_id: string
-      code: string | null
-      label: string | null
-      file_path: string
-      data: string
-      mimeType: string
-      bytes: number
-    }>('/agent/assets/image', { id: input.id, fullRes: input.fullRes ?? false })
-    const refLabel = r.code ? (r.label ? `${r.code} — ${r.label}` : r.code) : r.asset_id
-    return {
-      text: `Loaded ${refLabel} (${r.bytes} bytes, ${r.mimeType}). When referring to this asset to the user, use "${refLabel}" — they can find the matching badge in the Slates gallery.`,
-      images: [{ data: r.data, mimeType: r.mimeType }],
-      data: {
-        asset_id: r.asset_id,
-        code: r.code,
-        label: r.label,
-        file_path: r.file_path,
-        bytes: r.bytes,
-        mimeType: r.mimeType,
-      },
-    }
-  },
-}
+/** The most pictures one look returns, and how many stills a clip gives when nobody says. */
+const LOOK_MAX = 8
+const LOOK_FRAMES = 3
 
-export const getAssetsBatch: Operation<{ ids: string[] }> = {
-  id: 'slates_get_assets_batch',
-  description:
-    'Fetch up to 8 image-asset thumbnails inline in a single call. Use this when picking the right reference from a project gallery — one round trip beats N. Each returned image carries its short code (IMG-A12) and label. Video assets are not supported here — call slates_get_asset_video_frames for those.',
-  input: z.object({
-    ids: z.array(z.string().uuid()).min(1).max(8).describe('1-8 image-asset UUIDs (not badge codes). Order is preserved in the response.'),
-  }),
-  async run(input, ctx) {
-    const r = await ctx.desktop().post<{
-      images: Array<{
-        asset_id: string
-        code: string | null
-        label: string | null
-        file_path: string
-        data: string
-        mimeType: string
-        bytes: number
-      }>
-      errors: Array<{ asset_id: string; error: string }>
-    }>('/agent/assets/batch-images', { ids: input.ids })
-    const refs = r.images.map((i) =>
-      i.code ? (i.label ? `${i.code} — ${i.label}` : i.code) : i.asset_id
-    )
-    const errSummary =
-      r.errors.length > 0
-        ? ` Skipped ${r.errors.length}: ${r.errors.map((e) => `${e.asset_id} (${e.error})`).join('; ')}.`
-        : ''
-    return {
-      text:
-        `Loaded ${r.images.length} image(s): ${refs.join(', ')}.` +
-        errSummary +
-        ` When discussing these with the user, reference them by their codes so they can match each one to a gallery badge.`,
-      images: r.images.map((i) => ({ data: i.data, mimeType: i.mimeType })),
-      data: {
-        images: r.images.map((i) => ({
-          asset_id: i.asset_id,
-          code: i.code,
-          label: i.label,
-          file_path: i.file_path,
-          bytes: i.bytes,
-          mimeType: i.mimeType,
-        })),
-        errors: r.errors,
-      },
-    }
-  },
-}
+interface LookedAt { asset_id: string; code: string | null; label: string | null; file_path: string }
+interface LookPicture { data: string; mimeType: string; bytes: number }
 
-export const getAssetVideoFrames: Operation<{ id: string; count?: number }> = {
-  id: 'slates_get_asset_video_frames',
+export const lookAtAssets: Operation<{ assets: string[]; projectId?: string; frames?: number; fullRes?: boolean }> = {
+  id: 'slates_look_at_assets',
   description:
-    'Extract evenly-spaced sampled still frames from a video asset and return them inline as JPEGs. Inspect visible appearance, composition and identity before revising a prompt. Stills do not verify continuous motion, timing, lip sync or sound; actual playback through a capable host is needed for those claims. Default 3 samples; count can request more. The response includes the asset code and label; use them when discussing the clip.',
+    `Look at pictures and clips from Media: the pixels come back, up to ${LOOK_MAX} in one call. A clip comes back as stills spread through it (frames; ${LOOK_FRAMES} each, fewer when assets share the ${LOOK_MAX}). ` +
+    'Stills do not show motion, timing, lip sync or sound.',
   input: z.object({
-    id: z.string().uuid().describe(ASSET_UUID_ONLY),
-    count: z.number().int().min(1).max(8).optional().describe('Number of frames to extract. Default 3.'),
+    assets: z.array(z.string().min(1)).min(1).max(LOOK_MAX).describe('Badge codes (IMG-A12, VID-V3) or asset ids.'),
+    projectId: z.string().uuid().optional().describe('Default: the open one.'),
+    frames: z.number().int().min(1).max(LOOK_MAX).optional(),
+    fullRes: z.boolean().optional().describe('One picture, at full size.'),
   }),
   async run(input, ctx) {
-    const params: Record<string, string | number> = { id: input.id }
-    if (input.count != null) params.count = input.count
-    const r = await ctx.desktop().get<{
-      asset_id: string
-      code: string | null
-      label: string | null
-      file_path: string
-      duration_seconds: number
-      frames: Array<{ data: string; mimeType: string; timestamp_seconds: number; bytes: number }>
-    }>('/agent/assets/video-frames', params)
-    const refLabel = r.code ? (r.label ? `${r.code} — ${r.label}` : r.code) : r.asset_id
-    const timestamps = r.frames.map((f) => `${f.timestamp_seconds}s`).join(', ')
+    const desktop = ctx.desktop()
+    const refs = [...new Set(input.assets.map((ref) => ref.trim()))]
+    // Only a code needs the project's list: an id may be from any project.
+    const codes = refs.filter((ref) => !UUID_RE.test(ref))
+    const resolved = await resolveAssetRefs(ctx, input.projectId, codes)
+    const errors: Array<{ asset_id: string; error: string }> = []
+    let refusal: unknown
+    const orNote = <T,>(id: string, read: Promise<T>): Promise<T | null> => read.catch((error: unknown) => {
+      refusal ??= error
+      errors.push({ asset_id: id, error: error instanceof Error ? error.message : String(error) })
+      return null
+    })
+    const ids = [...new Set(refs.map((ref) => resolved.get(ref)?.id ?? ref))]
+    const kinds = new Map(await Promise.all(ids.map(async (id) =>
+      [id, (await orNote(id, desktop.get<{ type: string | null }>('/agent/assets/path', { id })))?.type] as const)))
+    const sounds = ids.filter((id) => kinds.get(id) === 'audio')
+    const clips = ids.filter((id) => kinds.get(id) === 'video')
+    const pictures = ids.filter((id) => kinds.get(id) !== undefined && !sounds.includes(id) && !clips.includes(id))
+    for (const id of sounds) errors.push({ asset_id: id, error: 'a sound has nothing to look at: slates_get_asset_transcript reads its words, slates_get_audio_analysis measures it' })
+    if (input.fullRes && (pictures.length !== 1 || clips.length)) throw new Error('fullRes gives one picture alone: name that one, or leave fullRes out.')
+    const frames = input.frames ?? Math.max(1, Math.min(LOOK_FRAMES, Math.floor((LOOK_MAX - pictures.length) / Math.max(1, clips.length))))
+    const total = pictures.length + clips.length * frames
+    if (total > LOOK_MAX) throw new Error(`That is ${total} pictures, and one call returns at most ${LOOK_MAX}. Ask for fewer frames, or look at fewer assets at once.`)
+
+    const seen = new Map<string, { row: LookedAt & { duration_seconds?: number }; shown: Array<LookPicture & { timestamp_seconds?: number }> }>()
+    const addPicture = ({ data, mimeType, bytes, ...row }: LookedAt & LookPicture): void => { seen.set(row.asset_id, { row, shown: [{ data, mimeType, bytes }] }) }
+    if (pictures.length === 1) {
+      const one = await orNote(pictures[0], desktop.get<LookedAt & LookPicture>('/agent/assets/image', { id: pictures[0], fullRes: input.fullRes ?? false }))
+      if (one) addPicture(one)
+    } else if (pictures.length) {
+      const several = await desktop.post<{ images: Array<LookedAt & LookPicture>; errors: typeof errors }>('/agent/assets/batch-images', { ids: pictures })
+      several.images.forEach(addPicture)
+      errors.push(...several.errors)
+    }
+    for (const id of clips) {
+      const clip = await orNote(id, desktop.get<LookedAt & { duration_seconds: number; frames: Array<LookPicture & { timestamp_seconds: number }> }>('/agent/assets/video-frames', { id, count: frames }))
+      if (!clip) continue
+      const { frames: shown, ...row } = clip
+      seen.set(id, { row, shown })
+    }
+    if (!seen.size) throw refusal ?? new Error(errors.map((e) => `${e.asset_id}: ${e.error}`).join('; '))
+
+    const images: LookPicture[] = []
+    const said: string[] = []
+    const assets = ids.flatMap((id) => {
+      const found = seen.get(id)
+      if (!found) return []
+      const { row, shown } = found, first = images.length + 1
+      images.push(...shown)
+      const name = row.code ? `${row.code}${row.label ? ` (${row.label})` : ''}` : row.asset_id
+      said.push(row.duration_seconds === undefined
+        ? `Picture ${first}: ${name}.`
+        : `Pictures ${first} to ${images.length}: ${name}, a ${row.duration_seconds}s clip, at ${shown.map((s) => `${s.timestamp_seconds}s`).join(', ')}.`)
+      return [{ ...row, pictures: shown.map(({ data: _pixels, ...picture }) => picture) }]
+    })
+    const skipped = errors.length ? ` Not shown: ${errors.map((e) => `${e.asset_id} (${e.error})`).join('; ')}.` : ''
     return {
-      text:
-        `Extracted ${r.frames.length} frame(s) from ${refLabel} ` +
-        `(${r.duration_seconds}s clip) at: ${timestamps}. ` +
-        `When referring to this video with the user, call it "${refLabel}".`,
-      images: r.frames.map((f) => ({ data: f.data, mimeType: f.mimeType })),
-      data: {
-        asset_id: r.asset_id,
-        code: r.code,
-        label: r.label,
-        file_path: r.file_path,
-        duration_seconds: r.duration_seconds,
-        frames: r.frames.map((f) => ({
-          timestamp_seconds: f.timestamp_seconds,
-          bytes: f.bytes,
-          mimeType: f.mimeType,
-        })),
-      },
+      text: `${said.join(' ')}${skipped} Use these names with the user: they match the badges in Media.`,
+      images: images.map(({ data, mimeType }) => ({ data, mimeType })),
+      data: { assets, errors },
     }
   },
 }
@@ -4292,83 +4249,7 @@ export const moveEntityToProject: Operation<{
   },
 }
 
-// ── Characters ──────────────────────────────────────────────────
-
-export const listCharacters: Operation<{ projectId: string }> = {
-  id: 'slates_list_characters',
-  description: 'List characters in a Slates project.' + LIBRARY_TWIN('slates_list_library', 'lists them with every other Library item, each with its category and mention (@name; looks #name)'),
-  input: z.object({ projectId: z.string().uuid() }),
-  async run(input, ctx) {
-    return ok(await ctx.desktop().get('/agent/characters', { projectId: input.projectId }))
-  },
-}
-
-export const createCharacter: Operation<{
-  projectId: string
-  name: string
-  description?: string
-  style?: string
-}> = {
-  id: 'slates_create_character',
-  description: 'Older form of slates_create_library_item, which does the same for every kind and is the one to use (it takes a category and returns the @mention). Creates a new character in a Slates project.',
-  input: z.object({
-    projectId: z.string().uuid(),
-    name: z.string().min(1).max(120),
-    description: z.string().optional(),
-    style: z.string().max(200).optional().describe(STYLE_DESCRIBE("Omitted: keeps the reference's medium (Slates 1.6.2 and older use realistic).")),
-  }),
-  async run(input, ctx) {
-    return ok(await ctx.desktop().post('/agent/characters', input))
-  },
-}
-
-export const setCharacterIdentity: Operation<{ characterId: string; assetId: string | null }> = {
-  id: 'slates_set_character_identity_asset',
-  description:
-    'Bind one image asset as the character identity (or clear with assetId=null). The user sees the character card update live.' + LIBRARY_TWIN('slates_update_library_item', 'edits the same row'),
-  input: z.object({
-    characterId: z.string().uuid(),
-    assetId: z.string().uuid().nullable().describe(ASSET_UUID_ONLY),
-  }),
-  async run(input, ctx) {
-    return ok(
-      await ctx.desktop().post('/agent/characters/update', {
-        id: input.characterId,
-        data: { identityAssetId: input.assetId, expressionAssetId: null },
-      })
-    )
-  },
-}
-
-// ── Environments ────────────────────────────────────────────────
-
-export const listEnvironments: Operation<{ projectId: string }> = {
-  id: 'slates_list_environments',
-  description: 'List the locations (environments) in a Slates project.' + LIBRARY_TWIN('slates_list_library', 'lists them with every other Library item, each with its category and mention (@name; looks #name)'),
-  input: z.object({ projectId: z.string().uuid() }),
-  async run(input, ctx) {
-    return ok(await ctx.desktop().get('/agent/environments', { projectId: input.projectId }))
-  },
-}
-
-export const createEnvironment: Operation<{
-  projectId: string
-  name: string
-  description?: string
-  style?: string
-}> = {
-  id: 'slates_create_environment',
-  description: 'Older form of slates_create_library_item, which does the same for every kind and is the one to use (it takes a category and returns the @mention). Creates a new location (environment) in a Slates project.',
-  input: z.object({
-    projectId: z.string().uuid(),
-    name: z.string().min(1).max(120),
-    description: z.string().optional(),
-    style: z.string().max(200).optional().describe(STYLE_DESCRIBE("Omitted: keeps the reference's medium (Slates 1.6.2 and older use realistic).")),
-  }),
-  async run(input, ctx) {
-    return ok(await ctx.desktop().post('/agent/environments', input))
-  },
-}
+// ── The sheet tools: a picture made for a Library item ──────────
 
 export const generateCharacterIdentity: Operation<{
   characterId: string
@@ -4384,7 +4265,7 @@ export const generateCharacterIdentity: Operation<{
   id: 'slates_generate_character_identity',
   billable: true,
   description:
-    "Generate one identity sheet (a portrait plus front and back full-body views) from a base portrait and bind it as the item's canonical picture. Works on a character or any Library thing; the item must exist (slates_create_character or slates_create_library_item). Craft: slates-character-identity. " +
+    "Generate one identity sheet (a portrait plus front and back full-body views) from a base portrait and bind it as the item's canonical picture. Works on a character or any Library thing; the item must exist (slates_create_library_item). Craft: slates-character-identity. " +
     confirmGateSentence('a base portrait, which every call has'),
   input: z.object({
     characterId: z.string().uuid().describe('A character, or the id of any Library thing: both sheet tools run on any thing, and the result binds as its image.'),
@@ -4447,7 +4328,7 @@ export const generateEnvironmentPlate: Operation<{
   id: 'slates_generate_environment_plate',
   billable: true,
   description:
-    "Generate one clean, empty establishing image of a place from an optional base image and bind it as the item's canonical picture. Works on a location or any Library thing; the item must exist (slates_create_environment or slates_create_library_item). " +
+    "Generate one clean, empty establishing image of a place from an optional base image and bind it as the item's canonical picture. Works on a location or any Library thing; the item must exist (slates_create_library_item). " +
     confirmGateSentence('a base image'),
   input: z.object({
     environmentId: z.string().uuid().describe('A location, or the id of any Library thing: both sheet tools run on any thing, and the result binds as its image.'),
@@ -7473,9 +7354,9 @@ export const generateVideo: Operation<{
     let libraryLookup: Awaited<ReturnType<typeof fetchProjectLibraryRefs>> | undefined
     let klingReferences = input.model === 'kling-v4.5' &&
       [input.ingredientAssetIds, input.characterAssetIds, input.environmentAssetIds, input.styleAssetIds].some((ids) => ids?.length)
-    // Seen on one 20 s draft, 2026-12-25: frames 0 to 13 were a collage of the references.
+    // Seen 2026-12-25: a collage of the references over frames 0 to 13 of one draft, and up to 1.3 s on a film.
     const openingNote = () => klingReferences
-      ? 'Look at the first second: the clip can open on a collage of the reference images, so start it on the first clean frame (a trim is free).'
+      ? 'Look at the first two seconds: the clip can open on a collage of the reference images, so start it on the first clean frame (a trim is free).'
       : ''
 
     // Seats a desktop runs only from their own release, checked after all offline
@@ -7550,7 +7431,7 @@ export const generateVideo: Operation<{
     // and never rewrite the prompt (the prompt-transparency invariant). The
     // refusal waits for the quote below, because a yes to it sends the job and spends.
     let intentHits: string[] = []
-    if (seedanceReadsTaskFromPrompt(input.model, input.seedanceRealFace ? 'real' : input.seedanceFace)) {
+    if (seedanceReadsTaskFromPrompt(input.model)) {
       // 🚨 EVERY reference shape counts, singular AND plural. The classifier
       // engages on the presence of reference ROLES, and the plural arrays are
       // the surface new callers use — listing only the deprecated singular ones
@@ -7702,7 +7583,7 @@ export const generateVideo: Operation<{
         estimated_credits: totalCents,
         approvedCredits: quotedCredits,
         message:
-          `${getModelFact(input.model)?.label ?? input.model} reads ${intentHits.map((w) => `"${w}"`).join(', ')} in this prompt as an EDIT or EXTEND instruction and may run it as a video edit, ` +
+          `${getModelFact(input.model)?.label ?? input.model} reads ${intentHits.map((w) => `"${w}"`).join(', ')} in this prompt as an EDIT or EXTEND instruction and may refuse it or run it as a video edit, ` +
           `which fails after the job has queued. If you mean to edit an existing clip, call slates_edit_video with model "seedance-2.5-edit". ` +
           `If you mean a fresh shot, describe the finished frame instead of an instruction to change one ("the workshop bench, clear and uncluttered" rather than "remove the tripod"). ` +
           `Sending it as written costs ${fmtCredits(totalCents)}. Pass confirm=true, approvedCredits=${quotedCredits} to send it as written.`,
@@ -8543,7 +8424,7 @@ export const editVideo: Operation<{
   input: z.object({
     projectId: z.string().uuid().describe('Project the source clip lives in.'),
     sourceVideoAssetId: z.string().describe('The VIDEO asset to edit — UUID or badge code ("VID-V3", bare "V3"); codes resolve against the project at call time. Clip-length windows per engine are on `model`.'),
-    prompt: z.string().min(1).describe('The change, not the whole scene — e.g. "replace the man with @marcus", "make it a rainy night", "turn the street into a neon Tokyo alley". For omni-flash-1-2-edit keep it simple and add "Keep everything else the same."'),
+    prompt: z.string().min(1).describe('The change, not the whole scene — e.g. "replace the man with @marcus", "change the weather to a rainy night", "turn the street into a neon Tokyo alley". For omni-flash-1-2-edit keep it simple and add "Keep everything else the same."'),
     // Clip windows and resolutions GENERATED from MODEL_CAPABILITIES.
     model: zEnum(EDIT_VIDEO_MODELS).optional().describe(
       // Routing GENERATED from MODEL_FACTS; the paragraph that stood here was
@@ -9185,7 +9066,7 @@ const getVariantsInput = z.object({
 }).strict()
 export const getVariants: Operation<z.infer<typeof getVariantsInput>> = {
   id: 'slates_get_variants',
-  description: "Read a cut's ad variants: hooks, a shared body and an end card as slots laid end to end, each slot's alternatives (each a timeline: sequenceId, its length), and the variant rows, one alternative per slot, each built into an ordinary timeline (cutId) with its seams (J-cut, L-cut, crossfade or cut, who picked it and why, and what the media held back) and its state: current, edited by hand and left alone, or unbuilt, with behind once its sources changed since its timeline was built. The cut's own lanes are the bed under every variant. Any timeline of the family answers: the cut, a slot's sequence or a variant's timeline. With grid, it adds the grid for a pick of alternatives per slot and of delivery formats: each combination (name, variantId and cutId, null when no row has it yet), files (combinations × formats), the formats offered with their sizes, and missingTakes (shotIds of intended takes the picked alternatives lack; credits, what making them bills in all, the figure to quote; costs, dollars per take request; both null when unpriceable; making: Shots being made now, already paid for; here: Shots whose take is made and only needs placing; the grid never generates). Export that pick with slates_export_cuts variants. Reading writes nothing: a behind variant catches up when its timeline is opened (slates_get_timeline) or exported, after any slates_edit_variant_slots or slates_edit_variants call, and on rebuild, which also drops hand edits. Requires ad-variants; update Slates on capability refusal.",
+  description: "Read a cut's ad variants: hooks, a shared body and an end card as slots laid end to end, each slot's alternatives (each a timeline: sequenceId, its length), and the variant rows, one alternative per slot, each built into an ordinary timeline (cutId) with its seams (J-cut, L-cut, crossfade or cut, who picked it and why, and what the media held back) and its state: current, edited by hand and left alone, or unbuilt, with behind once its sources changed since its timeline was built. The cut's own tracks are the bed under every variant. Any timeline of the family answers: the cut, a slot's sequence or a variant's timeline. With grid, it adds the grid for a pick of alternatives per slot and of delivery formats: each combination (name, variantId and cutId, null when no row has it yet), files (combinations × formats), the formats offered with their sizes, and missingTakes (shotIds of intended takes the picked alternatives lack; credits, what making them bills in all, the figure to quote; costs, dollars per take request; both null when unpriceable; making: Shots being made now, already paid for; here: Shots whose take is made and only needs placing; the grid never generates). Export that pick with slates_export_cuts variants. Reading writes nothing: a behind variant catches up when its timeline is opened (slates_get_timeline) or exported, after any slates_edit_variant_slots or slates_edit_variants call, and on rebuild, which also drops hand edits. Requires ad-variants; update Slates on capability refusal.",
   billable: false,
   input: getVariantsInput,
   async run(input, ctx) {
@@ -9247,7 +9128,7 @@ const variantsInput = z.object({
 }).strict()
 export const editVariants: Operation<z.infer<typeof variantsInput>> = {
   id: 'slates_edit_variants',
-  description: "Add, change, rebuild or remove ad variant rows on a cut's slots, as the Ad variants view does. Each row picks one alternative per slot and is built into an ordinary timeline (cutId), named for ad export, ready for slates_export_cuts. Seams: the picture always cuts where slots meet; the sound is picked from the transcripts (L-cut when the outgoing line runs past its picture, J-cut when the next slot opens on speech, a short crossfade when both sides have sound on audio lanes, else a cut, a picture cut over the bed with no dialogue), or set by hand per seam; either way held to the media past the cut, with the reason in the result. A row's timeline catches up with its sources when opened, exported or after any slot or row action, unless edited by hand; rebuild takes the sources and drops the hand edits. remove deletes the row and its timeline unless edited by hand. Returns the whole set and the new variantIds. Requires ad-variants; update Slates on capability refusal.",
+  description: "Add, change, rebuild or remove ad variant rows on a cut's slots, as the Ad variants view does. Each row picks one alternative per slot and is built into an ordinary timeline (cutId), named for ad export, ready for slates_export_cuts. Seams: the picture always cuts where slots meet; the sound is picked from the transcripts (L-cut when the outgoing line runs past its picture, J-cut when the next slot opens on speech, a short crossfade when both sides have sound on audio tracks, else a cut, a picture cut over the bed with no dialogue), or set by hand per seam; either way held to the media past the cut, with the reason in the result. A row's timeline catches up with its sources when opened, exported or after any slot or row action, unless edited by hand; rebuild takes the sources and drops the hand edits. remove deletes the row and its timeline unless edited by hand. Returns the whole set and the new variantIds. Requires ad-variants; update Slates on capability refusal.",
   billable: false,
   input: variantsInput,
   async run(input, ctx) {
@@ -9312,7 +9193,7 @@ export const freezeFrame: Operation<{ projectId: string; clipId: string; frame?:
   id: 'slates_freeze_frame',
   billable: false,
   description:
-    "Hold one frame of a video clip as a still, as the Inspector's Freeze frame does: the frame at the timeline point named (frame, or sec) is saved as a new picture and placed on the clip's own lane for seconds (default 2), the clip splitting around it and everything after moving later; linked: false leaves the clip's linked sound where it is. Returns the clips written, stillClipId and stillAssetId. Free, on this machine. Requires freeze-frame; update Slates on capability refusal.",
+    "Hold one frame of a video clip as a still, as the Inspector's Freeze frame does: the frame at the timeline point named (frame, or sec) is saved as a new picture and placed on the clip's own track for seconds (default 2), the clip splitting around it and everything after moving later; linked: false leaves the clip's linked sound where it is. Returns the clips written, stillClipId and stillAssetId. Free, on this machine. Requires freeze-frame; update Slates on capability refusal.",
   input: z.object({
     ...clipTargetInput,
     frame: z.number().int().min(0).optional().describe('The timeline frame to hold. Or sec.'),
@@ -9404,7 +9285,7 @@ export const cleanUpDialogue: Operation<{
     range: z.object({ startSec: z.number().min(0), endSec: z.number().min(0) }).strict().optional().describe("restore: the join's range, in the file's own seconds."),
     edge: z.enum(['start', 'end']).optional().describe('nudge: start (where the cut begins) or end (where it stops).'),
     deltaFrames: z.number().int().optional().describe('nudge: frames to move the edge, positive later.'),
-    linked: z.boolean().optional().describe("False: cut only the clip's lane. Default true."),
+    linked: z.boolean().optional().describe("False: cut only the clip's track. Default true."),
   }).strict(),
   async run(input, ctx) {
     if (input.action === 'restore' && !input.range) throw new Error('restore needs range: a join as scan or apply listed it.')
@@ -9552,7 +9433,7 @@ export const copyClips: Operation<{ projectId?: string; clipIds: string[]; atFra
   id: 'slates_copy_clips',
   billable: false,
   description:
-    'Copy timeline clips with everything on them (keyframes, colour, masks, effects, fades, speed, the transitions between them) and paste them at another moment of the same timeline, or on another timeline of the project. They land on lanes of the same number, spaced as they were, over what is there. Refused whole when a lane it needs is locked. Returns the new clipIds, and notes saying what a copy had to let go of: pass those on. One undo step. Free. Requires clip-copy; update Slates on capability refusal.',
+    'Copy timeline clips with everything on them (keyframes, colour, masks, effects, fades, speed, the transitions between them) and paste them at another moment of the same timeline, or on another timeline of the project. They land on tracks of the same number, spaced as they were, over what is there. Refused whole when a track it needs is locked. Returns the new clipIds, and notes saying what a copy had to let go of: pass those on. One undo step. Free. Requires clip-copy; update Slates on capability refusal.',
   input: z.object({
     projectId: z.string().uuid().optional().describe('Default: the open project.'),
     clipIds: z.array(z.string().uuid()).min(1).describe('All on one timeline (slates_get_timeline lists them).'),
@@ -9587,10 +9468,10 @@ export const pasteClipSettings: Operation<{ projectId?: string; fromClipId: stri
 }
 
 const duckTargetInput = {
-  trackId: z.string().min(1).optional().describe('The music lane. Or clipId.'),
+  trackId: z.string().min(1).optional().describe('The music track. Or clipId.'),
   clipId: z.string().uuid().optional().describe('One clip. Or trackId.'),
 }
-const ONE_LANE_OR_CLIP = 'Name trackId (a lane) or clipId (one clip), not both.'
+const ONE_LANE_OR_CLIP = 'Name trackId (a track) or clipId (one clip), not both.'
 const oneLaneOrClip = (d: { trackId?: string; clipId?: string }): boolean => (d.trackId === undefined) !== (d.clipId === undefined)
 const AUTO_DUCK_SETTINGS = "the auto duck's voices and kept settings"
 
@@ -9598,7 +9479,7 @@ export const getAutoDuck: Operation<{ projectId: string; trackId?: string; clipI
   id: 'slates_get_auto_duck',
   billable: false,
   description:
-    "Check whether the music still dips under the speech: read the auto duck on a lane or clip without changing it. duck is null when there is none, else its settings, dips (how many), lanes (which ones set it off), changedByHand (the dips a person changed) and outOfDate. outOfDate: true means the speech has moved since the dip was written: run slates_auto_duck with only the lane or clip to bring it back in line. Check it before an export if you moved any voice clip. Free. Requires audio-mix; update Slates on capability refusal.",
+    "Check whether the music still dips under the speech: read the auto duck on a track or clip without changing it. duck is null when there is none, else its settings, dips (how many), `lanes` (the tracks that set it off), changedByHand (the dips a person changed) and outOfDate. outOfDate: true means the speech has moved since the dip was written: run slates_auto_duck with only the track or clip to bring it back in line. Check it before an export if you moved any voice clip. Free. Requires audio-mix; update Slates on capability refusal.",
   input: z.object({ projectId: z.string().uuid(), ...duckTargetInput }).strict().refine(oneLaneOrClip, ONE_LANE_OR_CLIP),
   async run(input, ctx) {
     await ctx.desktop().requireCapability('audio-mix', AUTO_DUCK_SETTINGS)
@@ -9613,7 +9494,7 @@ export const autoDuck: Operation<{
   id: 'slates_auto_duck',
   billable: false,
   description:
-    "Dip music under speech, as the lane's Auto duck does: a music lane (trackId) or one clip (clipId) drops by duckDb wherever another lane speaks, read from the transcripts (a clip with no transcript counts as speech for its whole sound). attackSec and releaseSec shape the dip, holdSec keeps it down past each word, bridgeSec joins gaps shorter than that. Written as one effect on the lane or clip; off: true takes it away. Call it again after you move, trim or replace any voice clip: it follows the speech, keeps its settings and leaves alone any dip the person changed by hand (a desktop without audio-mix goes back to the defaults instead, so send the settings again there). triggerTrackIds leaves out lanes of effects or room sound. Returns dips, the number of dips, keptByHand, how many the person changed and this left alone, and duck, as slates_get_auto_duck reads it. Transcribe the voice first for word-tight dips (slates_transcribe_asset, free). Free. Requires audio-suite; update Slates on capability refusal.",
+    "Dip music under speech, as the track's Auto duck does: a music track (trackId) or one clip (clipId) drops by duckDb wherever another track speaks, read from the transcripts (a clip with no transcript counts as speech for its whole sound). attackSec and releaseSec shape the dip, holdSec keeps it down past each word, bridgeSec joins gaps shorter than that. Written as one effect on the track or clip; off: true takes it away. Call it again after you move, trim or replace any voice clip: it follows the speech, keeps its settings and leaves alone any dip the person changed by hand (a desktop without audio-mix goes back to the defaults instead, so send the settings again there). triggerTrackIds leaves out tracks of effects or room sound. Returns dips, the number of dips, keptByHand, how many the person changed and this left alone, and duck, as slates_get_auto_duck reads it. Transcribe the voice first for word-tight dips (slates_transcribe_asset, free). Free. Requires audio-suite; update Slates on capability refusal.",
   input: z.object({
     projectId: z.string().uuid(),
     ...duckTargetInput,
@@ -9622,7 +9503,7 @@ export const autoDuck: Operation<{
     releaseSec: z.number().min(0).max(10).optional().describe('How fast it comes back. A new dip: 0.3.'),
     holdSec: z.number().min(0).max(10).optional().describe('How long it stays down past a word. A new dip: 0.1.'),
     bridgeSec: z.number().min(0).max(10).optional().describe('Gaps in speech shorter than this stay ducked. A new dip: 0.6.'),
-    triggerTrackIds: z.array(z.string().min(1)).nullable().optional().describe('The only lanes whose speech sets it off; null for every other lane (the default).'),
+    triggerTrackIds: z.array(z.string().min(1)).nullable().optional().describe('The only tracks whose speech sets it off; null for every other track (the default).'),
     fresh: z.boolean().optional().describe('True starts over: default settings, and dips changed by hand are written again. Only when the person asks to start over.'),
     off: z.boolean().optional().describe('True removes the auto duck.'),
   }).strict(),
@@ -9659,11 +9540,11 @@ export const matchLoudness: Operation<{ projectId: string; timelineId?: string; 
   id: 'slates_match_loudness',
   billable: false,
   description:
-    "Bring a mix or one lane to the loudness its platform plays at (social, YouTube, a podcast, TV), as the Output level popover's Match does: the sound is measured as the export writes it, then one gain is set on the master (or on the lane, with trackId) to land on the target without its true peak passing the most allowed. It only turns the level up or down, so a mix with tall peaks stops short, and match.limit and match.note say so: put a limiter on the master, then match again. Redone on each call. Returns the target, what was measured, the gain set and the effects. Measure without changing anything with slates_get_timeline_loudness. Free. Requires audio-suite; update Slates on capability refusal.",
+    "Bring a mix or one track to the loudness its platform plays at (social, YouTube, a podcast, TV), as the Output level popover's Match does: the sound is measured as the export writes it, then one gain is set on the master (or on the track, with trackId) to land on the target without its true peak passing the most allowed. It only turns the level up or down, so a mix with tall peaks stops short, and match.limit and match.note say so: put a limiter on the master, then match again. Redone on each call. Returns the target, what was measured, the gain set and the effects. Measure without changing anything with slates_get_timeline_loudness. Free. Requires audio-suite; update Slates on capability refusal.",
   input: z.object({
     projectId: z.string().uuid(),
     timelineId: z.string().uuid().optional().describe("The cut; absent: the project's default timeline."),
-    trackId: z.string().min(1).optional().describe('Match this lane alone; absent: the whole mix, on the master.'),
+    trackId: z.string().min(1).optional().describe('Match this track alone; absent: the whole mix, on the master.'),
     ...loudnessTargetInput,
   }).strict(),
   async run(input, ctx) {
@@ -9982,10 +9863,10 @@ export const exportGoogleAdsEditorCsv: Operation<z.infer<typeof googleAdsEditorI
   },
 }
 
-export const getAdWinners: Operation<{ projectId?: string }> = {
-  id: 'slates_get_ad_winners',
+export const getMyAdResults: Operation<{ projectId?: string }> = {
+  id: 'slates_get_my_ad_results',
   description:
-    "What each exported ad recipe earned in the person's ad account over the last pulled range, as the account reports it: spend, purchases, ROAS, the person's winner or loser mark, the losers, and the project's split tests (splitTests: each local id for slates_evaluate_split_test_winner, campaign, status and stored winner). Never remake a recipe listed in losers. Read this before planning more variants of an ad. Free. Requires meta-winners; update Slates on capability refusal.",
+    "How the person's own ads did: what each exported ad recipe earned in their ad account over the last pulled range, as the account reports it: spend, purchases, ROAS, the person's winner or loser mark, the losers, and the project's split tests (splitTests: each local id for slates_evaluate_split_test_winner, campaign, status and stored winner). Never remake a recipe listed in losers. Read this before planning more variants of an ad. Free. Requires meta-winners; update Slates on capability refusal.",
   input: z.object({ projectId: z.string().uuid().optional().describe('One project; absent: every project.') }).strict(),
   async run(input, ctx) {
     await ctx.desktop().requireCapability('meta-winners', META_WINNERS)
@@ -9998,7 +9879,7 @@ export const setRecipeVerdict: Operation<{ recipeId: string; projectId?: string 
   description:
     "Mark an ad recipe a winner or a loser (null clears the mark), as the person decided from its results. A loser is never remade; More like this starts from a winner. Free. Requires meta-winners; update Slates on capability refusal.",
   input: z.object({
-    recipeId: z.string().min(1).describe('The recipe ID from slates_get_ad_winners or an export.'),
+    recipeId: z.string().min(1).describe('The recipe ID from slates_get_my_ad_results or an export.'),
     projectId: z.string().uuid().nullable().optional(),
     verdict: z.enum(['winner', 'loser']).nullable(),
     note: z.string().max(2000).optional(),
@@ -10014,7 +9895,7 @@ export const moreLikeThis: Operation<{ exportRef: string; openHookSlot?: boolean
   description:
     "Start a new cut from a winning export: its hook becomes a slot holding the winning hook plus open ones, and the answer quotes what finishing the variants would cost. Nothing is generated; show the person the quote before filling an open hook. Free. Requires meta-winners; update Slates on capability refusal.",
   input: z.object({
-    exportRef: z.string().min(1).describe('The export reference from slates_get_ad_winners (exportRef).'),
+    exportRef: z.string().min(1).describe('The export reference from slates_get_my_ad_results (exportRef).'),
     openHookSlot: z.boolean().optional().describe('Default true: the hook becomes a slot.'),
     extraHookCount: z.number().int().min(1).optional().describe('Open hook alternatives to add; the app caps it.'),
   }).strict(),
@@ -10058,7 +9939,7 @@ export const evaluateSplitTestWinner: Operation<{ testId: string; thresholds?: {
   description:
     "Call a split test's winner from the ad account's report for that test's own ads only (read now, from the day the test was made): no call until every variant has results and passes the spend and impression thresholds; it compares ROAS (else cost per purchase, else click rate) and labels every figure as the ad account reports it. A tie or no call clears an older stored winner. Free. Requires meta-winners; update Slates on capability refusal.",
   input: z.object({
-    testId: z.string().min(1).describe('The local split test id, from splitTests in slates_get_ad_winners.'),
+    testId: z.string().min(1).describe('The local split test id, from splitTests in slates_get_my_ad_results.'),
     thresholds: z.object({
       minSpend: z.number().nonnegative().nullable().optional(),
       minImpressions: z.number().int().nonnegative().nullable().optional(),
@@ -10293,7 +10174,7 @@ export const findWinningAds: Operation<{
 }> = {
   id: 'slates_find_winning_ads',
   description:
-    "Search proven ads: the ads that ran longest, by niche, platform, format and words in the advertiser, headline, body or button, each with how long it ran, its variations and its link. The answer says where the list came from and how fresh it is. Break one down into shots with slates_break_down_winning_ad. Free. Requires winning-ads; update Slates on capability refusal.",
+    "Search proven ads: the ads that ran longest, by niche, platform, format and words in the advertiser, headline, body or button, each with how long it ran, its variations and its link. The answer says where the list came from and how fresh it is. Break one down into shots with slates_break_down_reference (its adId). Free. Requires winning-ads; update Slates on capability refusal.",
   input: z.object({
     query: z.string().optional(),
     niche: z.string().optional().describe('A niche id from slates_list_winning_ad_niches.'),
@@ -10319,25 +10200,6 @@ export const listWinningAdNiches: Operation<Record<string, never>> = {
   async run(_input, ctx) {
     await ctx.desktop().requireCapability('winning-ads', WINNING_ADS)
     return ok(await ctx.desktop().get('/agent/reference/winning-ads/niches'))
-  },
-}
-
-export const breakDownWinningAd: Operation<{ projectId?: string; adId: string; platform?: 'meta' | 'google'; build?: boolean; name?: string; model?: string; jobId?: string }> = {
-  id: 'slates_break_down_winning_ad',
-  description:
-    "Break a winning ad from slates_find_winning_ads down into shots: one shot per cut with its words, built as a board in the project, the same run as slates_break_down_reference. The board copies the ad's structure and generates nothing; the ad's own footage is never used in it. Free. Requires winning-ads; update Slates on capability refusal.",
-  input: z.object({
-    projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
-    adId: z.string().min(1).describe('The adId from slates_find_winning_ads.'),
-    platform: z.enum(['meta', 'google']).optional().describe('Default meta.'),
-    build: z.boolean().optional().describe('As on slates_break_down_reference.'),
-    name: z.string().optional(),
-    model: z.string().optional(),
-    jobId: z.string().optional(),
-  }).strict(),
-  async run(input, ctx) {
-    await ctx.desktop().requireCapability('winning-ads', WINNING_ADS)
-    return ok(await ctx.desktop().post('/agent/reference/winning-ads/breakdown', input))
   },
 }
 
@@ -10408,7 +10270,7 @@ const TIMELINE_LISTS: readonly string[] = ['transitionKinds', 'audioEffects', 'e
 export const getTimeline: Operation<{ projectId: string; timelineId?: string; objectWipes?: boolean; lists?: boolean; joinPictures?: number }> = {
   id: 'slates_get_timeline',
   description:
-    'Get (or lazily create) a named editing timeline, or the stable legacy default when timelineId is omitted, with all tracks, clips, markers, and a flat clipIndex mapping every clip back to its source asset (assetId + code + label). Frames are the unit of time; durationSec is provided. Call this before adding, reordering, or removing clips, and before exporting — it tells you the timeline id, frame rate, resolution, and current end frame. A field left out is at its default. A clip whose file has or needs a proxy carries proxy (needed with a reason, making, ready, failed; playsSlowly when the monitor measured it stuttering); notices, printed first, name the clips that may show no picture or play slowly: tell the user and offer the proxy, making one only on their yes. eqs reads every EQ on a clip, a lane or the master as its bands, each with its id, and its level in dB by octave. objectWipes: true adds objectWipes: candidates, the cuts a subject crossing the frame could carry as an object wipe, best first, each with its confidence, the transition to add and the trim that puts the crossing on the cut (make the trim with slates_edit_timeline_clips in the trim’s mode: roll where the other clip has the media to give, else ripple; then slates_add_transition); and unmasked, the clips at a cut whose footage has no subject mask yet: make the mask of what moves there and ask again. lists: true adds what can be picked: transition kinds, sound effects, title styles and fonts, safe areas.',
+    'Get (or lazily create) a named editing timeline, or the stable legacy default when timelineId is omitted, with all tracks, clips, markers, and a flat clipIndex mapping every clip back to its source asset (assetId + code + label). Frames are the unit of time; durationSec is provided. Call this before adding, reordering, or removing clips, and before exporting — it tells you the timeline id, frame rate, resolution, and current end frame. A field left out is at its default. A clip whose file has or needs a proxy carries proxy (needed with a reason, making, ready, failed; playsSlowly when the monitor measured it stuttering); notices, printed first, name the clips that may show no picture or play slowly: tell the user and offer the proxy, making one only on their yes. eqs reads every EQ on a clip, a track or the master as its bands, each with its id, and its level in dB by octave. objectWipes: true adds objectWipes: candidates, the cuts a subject crossing the frame could carry as an object wipe, best first, each with its confidence, the transition to add and the trim that puts the crossing on the cut (make the trim with slates_edit_timeline_clips in the trim’s mode: roll where the other clip has the media to give, else ripple; then slates_add_transition); and unmasked, the clips at a cut whose footage has no subject mask yet: make the mask of what moves there and ask again. lists: true adds what can be picked: transition kinds, sound effects, title styles and fonts, safe areas.',
   input: z.object({
     projectId: z.string().uuid(), timelineId: z.string().uuid().optional(),
     objectWipes: z.boolean().optional().describe('Also find object wipes: cuts a moving subject could carry, read from the subject masks the clips already have.'),
@@ -10461,19 +10323,19 @@ const loudnessInput = z.object({
   timelineId: z.string().uuid().optional().describe("The cut to measure; absent: the project's default timeline."),
   fromSec: z.number().min(0).optional().describe('Measure from here (timeline seconds), as if the span were exported alone.'),
   toSec: z.number().positive().optional().describe('Measure to here (timeline seconds); absent: the end.'),
-  trackId: z.string().min(1).optional().describe('Read this one lane alone (with the mix); absent: every lane heard.'),
+  trackId: z.string().min(1).optional().describe('Read this one track alone (with the mix); absent: every track heard.'),
   ...loudnessTargetInput,
 })
 export const getTimelineLoudness: Operation<z.infer<typeof loudnessInput>> = {
   id: 'slates_get_timeline_loudness',
   description:
     "Measure a timeline's loudness as its export writes it: integrated LUFS (gated, ITU-R BS.1770), loudness range (LRA, LU), " +
-    'true peak (dBTP, read 4x oversampled) and sample peak of the whole mix, the same for each lane alone (every other lane muted), ' +
+    'true peak (dBTP, read 4x oversampled) and sample peak of the whole mix, the same for each track alone (every other track muted), ' +
     'and a short-term (3 s) and momentary (400 ms) reading per second in `mix.trace`. Read-only: the desktop renders the sound to a ' +
     'temporary file and measures it; nothing is saved and nothing is spent. Check a mix before exporting: name the `target` the video is ' +
     'going to, then read `spots`: over (seconds more than 3 LU above the target), under (10 LU or more below it, silence too) and peaks ' +
     '(a true peak past the most allowed), each a list of fromSec and toSec. Fix what is loud, quiet or peaking there before you touch the ' +
-    'whole mix, then bring it to the target with slates_match_loudness. fromSec and toSec measure one span alone; trackId reads one lane. Null means silence, or a span too short (range and ' +
+    'whole mix, then bring it to the target with slates_match_loudness. fromSec and toSec measure one span alone; trackId reads one track. Null means silence, or a span too short (range and ' +
     "short-term need 3 s). Same numbers as the Output level popover's Measure. Requires the desktop's loudness capability; update Slates on refusal.",
   billable: false,
   input: loudnessInput,
@@ -10488,7 +10350,7 @@ export const getTimelineLoudness: Operation<z.infer<typeof loudnessInput>> = {
     return ok(
       r,
       `Mix: ${show(r.mix?.integratedLufs, 'LUFS')} integrated, range ${show(r.mix?.loudnessRangeLu, 'LU')}, true peak ${show(r.mix?.truePeakDbtp, 'dBTP')} ` +
-        `(target ${r.target?.integratedLufs ?? '?'} LUFS, ${r.target?.truePeakDbtp ?? '?'} dBTP).${lanes ? ` Lanes: ${lanes}.` : ''}\n\n` +
+        `(target ${r.target?.integratedLufs ?? '?'} LUFS, ${r.target?.truePeakDbtp ?? '?'} dBTP).${lanes ? ` Tracks: ${lanes}.` : ''}\n\n` +
         JSON.stringify(r)
     )
   },
@@ -10507,9 +10369,9 @@ const audioBitrateInput = z.union(AUDIO_BITRATES.map((kbps) => z.literal(kbps)) 
 
 type SoundEdges = { startSec?: number; sourceInSec?: number; sourceOutSec?: number; sourceInSample?: number; sourceOutSample?: number }
 const soundEdgesInput = {
-  startSec: z.number().min(0).optional().describe('Audio lane: where its sound starts on the timeline, in seconds to the sample; it may fall between frames.'),
-  sourceInSec: z.number().min(0).optional().describe('Audio lane: where in its file the sound starts, in seconds, to the sample.'),
-  sourceOutSec: z.number().positive().optional().describe('Audio lane: where in its file the sound ends, in seconds, to the sample.'),
+  startSec: z.number().min(0).optional().describe('Audio track: where its sound starts on the timeline, in seconds to the sample; it may fall between frames.'),
+  sourceInSec: z.number().min(0).optional().describe('Audio track: where in its file the sound starts, in seconds, to the sample.'),
+  sourceOutSec: z.number().positive().optional().describe('Audio track: where in its file the sound ends, in seconds, to the sample.'),
   sourceInSample: z.number().int().min(0).optional().describe(`The media in as a sample count at ${SOUND_SAMPLE_RATE} Hz, instead of sourceInSec.`),
   sourceOutSample: z.number().int().positive().optional().describe(`The media out as a sample count at ${SOUND_SAMPLE_RATE} Hz, instead of sourceOutSec.`),
 }
@@ -10556,7 +10418,7 @@ export const addClipToTimeline: Operation<{
 } & SoundEdges> = {
   id: 'slates_add_clip_to_timeline',
   description:
-    "Put a video, a sound or a photo from the project on its timeline, at the end or at an explicit startFrame. A photo fills the frame and lasts 3 seconds (in and out points are for video and sound); an older Slates takes one only through slates_add_image_overlay. Defaults match the desktop UI: video clips go to the end of the first video track; audio clips (music, voiceover, AI audio) go after the last clip on the first AUDIO track and are mixed under the video on export. An empty timeline auto-adopts the first video clip's resolution and frame rate; later higher-resolution clips raise the canvas. Overlapping video clips resolve top-track-wins. Optionally trim with sourceInFrame/sourceOutFrame (frames at the SOURCE fps). An audio asset may instead take startSec, sourceInSec and sourceOutSec (or sourceInSample/sourceOutSample) to the sample, for a music edit between frames; with no startSec it starts where the lane's last sound ends, so clips appended in turn butt exactly. A sound effect lands on a cut or beat by its hit: align attack (or peak) with targetSec puts that moment of the sound at targetSec, trimming its in-point if the lead-in would start before 0; the answer gives timelineStartSec, alignedTargetSec, attackSec and trimmed. align needs no frame fields; targetSec alone aligns by start. Use slates_get_timeline first to see current clips and pick positions. To lay a board's chosen clips in board order, use slates_edit_cut (build) instead.",
+    "Put a video, a sound or a photo from the project on its timeline, at the end or at an explicit startFrame. A photo fills the frame and lasts 3 seconds (in and out points are for video and sound); an older Slates takes one only through slates_add_image_overlay. Defaults match the desktop UI: video clips go to the end of the first video track; audio clips (music, voiceover, AI audio) go after the last clip on the first AUDIO track and are mixed under the video on export. An empty timeline auto-adopts the first video clip's resolution and frame rate; later higher-resolution clips raise the canvas. Overlapping video clips resolve top-track-wins. Optionally trim with sourceInFrame/sourceOutFrame (frames at the SOURCE fps). An audio asset may instead take startSec, sourceInSec and sourceOutSec (or sourceInSample/sourceOutSample) to the sample, for a music edit between frames; with no startSec it starts where the track's last sound ends, so clips appended in turn butt exactly. A sound effect lands on a cut or beat by its hit: align attack (or peak) with targetSec puts that moment of the sound at targetSec, trimming its in-point if the lead-in would start before 0; the answer gives timelineStartSec, alignedTargetSec, attackSec and trimmed. align needs no frame fields; targetSec alone aligns by start. Use slates_get_timeline first to see current clips and pick positions. To lay a board's chosen clips in board order, use slates_edit_cut (build) instead.",
   input: z.object({
     projectId: z.string().uuid(), timelineId: z.string().uuid().optional(),
     assetId: z.string().uuid().describe('Video, audio or image asset already in the project.'),
@@ -10652,14 +10514,14 @@ export const addStockSfx: Operation<{
 }> = {
   id: 'slates_add_stock_sfx',
   description:
-    "Put a Stock SFX or My SFX sound (an id from slates_list_stock_sfx) on the timeline so its hit lands on targetSec: a cut, a beat or a motion landing. align attack (the default for a hit; a bed defaults to start), start or peak. It goes on the first free audio lane, or trackId, and joins the project as an audio card the first time, reused after. Free: 0 credits. Answers clipId, assetId, assetCode, trackId, timelineStartSec, alignedTargetSec, attackSec, alignMode and trimmed (the in-point moved because the lead-in would start before 0). Move it later with slates_edit_timeline_clips (move, align, targetSec). Requires stock-sfx; update Slates on capability refusal.",
+    "Put a Stock SFX or My SFX sound (an id from slates_list_stock_sfx) on the timeline so its hit lands on targetSec: a cut, a beat or a motion landing. align attack (the default for a hit; a bed defaults to start), start or peak. It goes on the first free audio track, or trackId, and joins the project as an audio card the first time, reused after. Free: 0 credits. Answers clipId, assetId, assetCode, trackId, timelineStartSec, alignedTargetSec, attackSec, alignMode and trimmed (the in-point moved because the lead-in would start before 0). Move it later with slates_edit_timeline_clips (move, align, targetSec). Requires stock-sfx; update Slates on capability refusal.",
   input: z
     .object({
       projectId: z.string().uuid(),
       timelineId: z.string().uuid().optional().describe("A named cut; omit for the project's timeline."),
       stockSfxId: z.string().min(1).describe('A sound id from slates_list_stock_sfx.'),
       targetSec: z.number().min(0).describe('The timeline second the sound lands on.'),
-      trackId: z.string().uuid().optional().describe('An audio lane. Default: the first free one, or a new one.'),
+      trackId: z.string().uuid().optional().describe('An audio track. Default: the first free one, or a new one.'),
       align: z.enum(ATTACK_ALIGN_MODES).optional().describe("Which moment lands on targetSec. Default: attack for a hit, start for a bed."),
       volumeDb: z.number().min(-60).max(12).optional().describe('Clip gain in dB.'),
     })
@@ -10721,10 +10583,10 @@ export const reorderClips: Operation<{ trackId: string; clipIds: string[] }> = {
 export const removeClip: Operation<{ clipId: string; ripple?: boolean; projectId?: string }> = {
   id: 'slates_remove_clip',
   description:
-    "Remove a clip from the timeline (the source asset is untouched). By default it leaves a gap at the clip's old position, which MP4 export renders as black. ripple: true closes the gap instead: the lane's later clips move left by the clip's length (needs projectId). An overlay track's text and image clips keep their times, and the gap is just no overlay.",
+    "Remove a clip from the timeline (the source asset is untouched). By default it leaves a gap at the clip's old position, which MP4 export renders as black. ripple: true closes the gap instead: the track's later clips move left by the clip's length (needs projectId). An overlay track's text and image clips keep their times, and the gap is just no overlay.",
   input: z.object({
     clipId: z.string().uuid(),
-    ripple: z.boolean().optional().describe("Close the gap: the lane's later clips move up. Needs projectId."),
+    ripple: z.boolean().optional().describe("Close the gap: the track's later clips move up. Needs projectId."),
     projectId: z.string().uuid().optional(),
   }),
   async run(input, ctx) {
@@ -10743,13 +10605,13 @@ export const removeClip: Operation<{ clipId: string; ripple?: boolean; projectId
 // them as transitionKinds), so none is typed here; an unknown kind is refused with the list.
 
 const transitionShape = {
-  kind: z.string().optional().describe("A kind from transitionKinds (slates_get_timeline with lists: true) for this lane: picture kinds on video and overlay lanes, sound kinds on audio lanes. Default: a dissolve, or a crossfade on sound."),
+  kind: z.string().optional().describe("A kind from transitionKinds (slates_get_timeline with lists: true) for this track: picture kinds on video and overlay tracks, sound kinds on audio tracks. Default: a dissolve, or a crossfade on sound."),
   durationFrames: z.number().int().positive().optional().describe('How long it lasts, in timeline frames. Default the length transitionKinds gives its kind (defaultSeconds, else 0.5 s), shortened to what the clips allow; a length you name that is too long is refused with the longest that fits.'),
   durationSec: z.number().positive().optional().describe('The same, in seconds.'),
   alignment: z.enum(['center', 'start', 'end']).optional().describe('center (default) straddles the cut; start begins at the cut; end finishes at it.'),
   params: z.record(z.string(), z.unknown()).optional().describe("The kind's settings, listed with defaults and ranges as its params in transitionKinds (slates_get_timeline with lists: true): wipe, push and slide take direction (left, right, up, down), zoom strength, whip-pan whipAngle (the way the camera turns, degrees counter-clockwise: 0 right, 90 up, 180 left, 270 down; a found whip's angle); luma-fade and color-range key on the picture; track-matte reveals through a matte (matte linear at angle, radial from centerX/centerY, subject: a clip's subject mask by maskClip and maskId, clip: matteClipId's brightness); object-wipe follows a subject crossing the frame and names its mask (maskId, maskClip; slates_get_timeline objectWipes finds them). A matte that is missing draws a dissolve. freeze: true holds the edge frame where the media runs short. On a picture transition, audio: false stops the clips' sound crossfading with it."),
-  durationMs: z.number().min(SOUND_CROSSFADE_MS.min).max(SOUND_CROSSFADE_MS.max).optional().describe(`Audio lane: the crossfade's length in milliseconds (${SOUND_CROSSFADE_MS.min} to ${SOUND_CROSSFADE_MS.max}), placed to the sample, so it may be shorter than a frame. Instead of durationFrames or durationSec.`),
-  curve: z.enum(SOUND_CURVES).optional().describe("Audio lane: 'equal-power' (default) for two different sounds, 'linear' (straight lines, a triangular crossfade) for a join inside one piece of music."),
+  durationMs: z.number().min(SOUND_CROSSFADE_MS.min).max(SOUND_CROSSFADE_MS.max).optional().describe(`Audio track: the crossfade's length in milliseconds (${SOUND_CROSSFADE_MS.min} to ${SOUND_CROSSFADE_MS.max}), placed to the sample, so it may be shorter than a frame. Instead of durationFrames or durationSec.`),
+  curve: z.enum(SOUND_CURVES).optional().describe("Audio track: 'equal-power' (default) for two different sounds, 'linear' (straight lines, a triangular crossfade) for a join inside one piece of music."),
 }
 type TransitionSound = { durationMs?: number; curve?: typeof SOUND_CURVES[number] }
 
@@ -10760,7 +10622,7 @@ export const addTransition: Operation<{
 } & TransitionSound> = {
   id: 'slates_add_transition',
   description:
-    "Put a transition (dissolve, wipe, crossfade and the other kinds) on a cut between two clips that meet on one lane, as the timeline's clip menu does. Name the cut by fromClipId and toClipId, or by one clipId and side ('end' runs this clip into the next, 'start' the last clip into this one). A cut holds one transition, so adding where one exists changes it. It never refuses short media: the result's shortHandles says how many frames are missing and offers the fixes (slates_update_transition fix: freeze or shorten). On an audio lane, durationMs sets a crossfade to the millisecond and curve how the sounds cross: a 10 ms linear crossfade with alignment 'end' joins two cuts of one song as a triangular crossfade does. For a fade to or from black, set the clip's fades with slates_update_clip instead. The open timeline shows the change.",
+    "Put a transition (dissolve, wipe, crossfade and the other kinds) on a cut between two clips that meet on one track, as the timeline's clip menu does. Name the cut by fromClipId and toClipId, or by one clipId and side ('end' runs this clip into the next, 'start' the last clip into this one). A cut holds one transition, so adding where one exists changes it. It never refuses short media: the result's shortHandles says how many frames are missing and offers the fixes (slates_update_transition fix: freeze or shorten). On an audio track, durationMs sets a crossfade to the millisecond and curve how the sounds cross: a 10 ms linear crossfade with alignment 'end' joins two cuts of one song as a triangular crossfade does. For a fade to or from black, set the clip's fades with slates_update_clip instead. The open timeline shows the change.",
   input: z.object({
     projectId: z.string().uuid(),
     fromClipId: z.string().uuid().optional().describe('The clip before the cut.'),
@@ -10784,7 +10646,7 @@ export const updateTransition: Operation<{
 } & TransitionSound> = {
   id: 'slates_update_transition',
   description:
-    "Change a transition's kind, length, alignment or settings by its id (slates_get_timeline lists them under transitions), or apply one of the two fixes for short media: fix 'freeze' holds the edge frame for the missing frames, fix 'shorten' cuts it to the longest the media covers. Only the fields you name change; on an audio lane durationMs and curve set a crossfade to the millisecond, and a length in frames or seconds replaces one in milliseconds. Returns the transition with its span (durationSec, curve) and any frames still missing.",
+    "Change a transition's kind, length, alignment or settings by its id (slates_get_timeline lists them under transitions), or apply one of the two fixes for short media: fix 'freeze' holds the edge frame for the missing frames, fix 'shorten' cuts it to the longest the media covers. Only the fields you name change; on an audio track durationMs and curve set a crossfade to the millisecond, and a length in frames or seconds replaces one in milliseconds. Returns the transition with its span (durationSec, curve) and any frames still missing.",
   input: z.object({
     projectId: z.string().uuid(),
     transitionId: z.string().uuid(),
@@ -10827,7 +10689,7 @@ export const editTimelineClips: Operation<{
 }> = {
   id: 'slates_edit_timeline_clips',
   description:
-    "Shorten, trim, split, move, roll, ripple or slip clips on the timeline, or lay them out as split screen (Panel layout); the source files are untouched (to cut a new file, use slates_trim_video). trim moves one edge (edge, then frame or deltaFrames): mode overwrite (default) covers a neighbour it grows into, ripple moves the lane's later clips by the change, roll moves the cut shared with the clip that meets this edge. A trim cuts media and never changes speed. slip changes which part of the media a clip shows without moving it (deltaFrames in timeline frames, or deltaSourceFrames in the file's). move takes clipId or clipIds, keeps their spacing, to startFrame or by deltaFrames, optionally onto trackId (a lane of the same type); mode overwrite cuts what they land on, insert pushes the lane's later clips right (a landing inside a clip moves to its nearer edge); one sound clip with align (attack, start or peak) and targetSec moves so that moment lands on targetSec, answering timelineStartSec, alignedTargetSec and attackSec. split cuts at frame (or sec) every clip under it on the timeline, or only clipIds. layout makes compartments from picture clips on different lanes: clipIds in panel order, the leading clip (the speaker) first, and layout grid (four equal), one-plus-three (one large, three small), one-plus-four (one large, four small, a bento) or side-by-side (two); from frame (default the latest start among them) the leading clip shrinks from where it is into the first panel and the others rise into theirs one after another, with rounded corners and a soft shadow, inside the frame's safe area on 16:9 and 9:16. It writes ordinary keys (position, scale, crop, opacity, radius, shadow), so slates_set_clip_keyframes can retime them, and answers each clip's panel and the frames it arrives over. Returns the clips it wrote as they now stand, the ids it deleted, the cut's durationFrames and any staleTransitions (whose clips no longer meet); a refused edit says why.",
+    "Shorten, trim, split, move, roll, ripple or slip clips on the timeline, or lay them out as split screen (Panel layout); the source files are untouched (to cut a new file, use slates_trim_video). trim moves one edge (edge, then frame or deltaFrames): mode overwrite (default) covers a neighbour it grows into, ripple moves the track's later clips by the change, roll moves the cut shared with the clip that meets this edge. A trim cuts media and never changes speed. slip changes which part of the media a clip shows without moving it (deltaFrames in timeline frames, or deltaSourceFrames in the file's). move takes clipId or clipIds, keeps their spacing, to startFrame or by deltaFrames, optionally onto trackId (a track of the same type); mode overwrite cuts what they land on, insert pushes the track's later clips right (a landing inside a clip moves to its nearer edge); one sound clip with align (attack, start or peak) and targetSec moves so that moment lands on targetSec, answering timelineStartSec, alignedTargetSec and attackSec. split cuts at frame (or sec) every clip under it on the timeline, or only clipIds. layout makes compartments from picture clips on different tracks: clipIds in panel order, the leading clip (the speaker) first, and layout grid (four equal), one-plus-three (one large, three small), one-plus-four (one large, four small, a bento) or side-by-side (two); from frame (default the latest start among them) the leading clip shrinks from where it is into the first panel and the others rise into theirs one after another, with rounded corners and a soft shadow, inside the frame's safe area on 16:9 and 9:16. It writes ordinary keys (position, scale, crop, opacity, radius, shadow), so slates_set_clip_keyframes can retime them, and answers each clip's panel and the frames it arrives over. Returns the clips it wrote as they now stand, the ids it deleted, the cut's durationFrames and any staleTransitions (whose clips no longer meet); a refused edit says why.",
   input: z.object({
     projectId: z.string().uuid(),
     action: z.enum(['trim', 'slip', 'move', 'split', 'layout']),
@@ -10839,7 +10701,7 @@ export const editTimelineClips: Operation<{
     deltaFrames: z.number().int().optional().describe('trim, slip or move: how far, in timeline frames; negative is left (slip: earlier media).'),
     deltaSourceFrames: z.number().int().optional().describe("slip: how far, in the file's own frames."),
     startFrame: z.number().int().min(0).optional().describe('move: where the first clip lands.'),
-    trackId: z.string().uuid().optional().describe('move: another lane of the same type.'),
+    trackId: z.string().uuid().optional().describe('move: another track of the same type.'),
     timelineId: z.string().uuid().optional().describe("split without clipIds: a named cut; omit for the project's timeline."),
     mode: z.enum(['overwrite', 'ripple', 'roll', 'insert']).optional().describe('trim: overwrite, ripple or roll. move: overwrite or insert.'),
     layout: z.enum(['grid', 'one-plus-three', 'one-plus-four', 'side-by-side']).optional().describe('layout: the arrangement; a tall frame stacks it.'),
@@ -11109,12 +10971,12 @@ export const updateClip: Operation<{
 } & SoundEdges> = {
   id: 'slates_update_clip',
   description:
-    "Change how a timeline clip looks, sounds or plays: speed, reverse, volume, fades, J-cut and L-cut, colour and exposure, a LUT, colour wheels and curves, green screen, effects, reverb, blur, 3D tilt, as the timeline's Inspector does. Only the fields you name change; null puts one back to the default. speed keeps the clip's media in and out points and its start and changes its length (2 is twice as fast, half as long); with ripple: true the lane's later clips move by the change, otherwise a longer clip covers what follows. audioOffsetFrames, on a video clip, moves its own sound against its picture in sync: below 0 is a J-cut (the sound starts first), above 0 an L-cut (it runs on). Fades are frames: fadeIn/fadeOut for the picture, audioFadeIn/audioFadeOut for the sound. volume is linear gain (1 = 0 dB, 0 = silent). look, on a clip with a picture, is the Inspector's Blend, Grain, Colour and Exposure, sent whole: blend mixes the picture with what is under it (multiply darkens, screen lightens, overlay and soft-light add contrast), grain is film grain from 0 to 1, saturation is colour from 0 (black and white) through 1 (as shot) to 2, exposure is stops of light from -4 to 4 (1 twice as bright); null clears the look. matte draws a video clip through one of its subject masks (slates_get_subject_mask lists them): mode subject draws only the subject, background everything but it, feather softens the edge from 0 to 1; lay a matted copy over the clip and put a title on a lane between them (slates_update_timeline_track above or below) to put the title behind the subject. space turns any picture clip in 3D about its centre: pitch leans the top away (degrees, -85 to 85), yaw turns the right edge away (-85 to 85), perspective 0 flat to 1 very wide (0.5 a normal lens). panel makes it a floating panel: radius rounds the corners, shadow puts a soft shadow under it, border a line just inside its edge; lengths are fractions of the frame's height (0.02 is about 22 px at 1080p). blur is a lens blur, amount 0 sharp to 1 (a point spreads over 5% of the frame's height), with a maskId to blur only around the subject and keep it sharp. look also takes contrast, warmth and a .cube LUT, grade is the Colour room's camera conversion, wheels, curves and changes to one colour, area or person, matte a shape mask or a colour key, and reversed plays it backward (each field says how). Each of matte, space, panel and blur is sent whole and null clears it; their amounts can be keyed with slates_set_clip_keyframes. effects is the clip's sound effects, sent whole, in order: a volume (gain in dB) and an eq (as many bands as it needs: high- and low-pass cuts at 6 to 48 dB per octave, shelves, bells, a notch, a band-pass), a reverb or a delay among others, each value fixed or keyed in frames from the clip's start, the same in preview and export. speedRamp keys the speed over the clip (a slow-motion ramp): media in and out stay, the length becomes what the keys take, and the sound follows tape-style; not with speed. speedSound 'tape' makes a constant speed's sound change pitch with it. On an audio lane, startSec, sourceInSec and sourceOutSec (or sourceInSample and sourceOutSample) set where its sound starts and its media in and out to the sample, for a music edit between frames; a longer clip covers what follows unless ripple; not with speed in the same call.",
+    "Change how a timeline clip looks, sounds or plays: speed, reverse, volume, fades, J-cut and L-cut, colour and exposure, a LUT, colour wheels and curves, green screen, effects, reverb, blur, 3D tilt, as the timeline's Inspector does. Only the fields you name change; null puts one back to the default. speed keeps the clip's media in and out points and its start and changes its length (2 is twice as fast, half as long); with ripple: true the track's later clips move by the change, otherwise a longer clip covers what follows. audioOffsetFrames, on a video clip, moves its own sound against its picture in sync: below 0 is a J-cut (the sound starts first), above 0 an L-cut (it runs on). Fades are frames: fadeIn/fadeOut for the picture, audioFadeIn/audioFadeOut for the sound. volume is linear gain (1 = 0 dB, 0 = silent). look, on a clip with a picture, is the Inspector's Blend, Grain, Colour and Exposure, sent whole: blend mixes the picture with what is under it (multiply darkens, screen lightens, overlay and soft-light add contrast), grain is film grain from 0 to 1, saturation is colour from 0 (black and white) through 1 (as shot) to 2, exposure is stops of light from -4 to 4 (1 twice as bright); null clears the look. matte draws a video clip through one of its subject masks (slates_get_subject_mask lists them): mode subject draws only the subject, background everything but it, feather softens the edge from 0 to 1; lay a matted copy over the clip and put a title on a track between them (slates_update_timeline_track above or below) to put the title behind the subject. space turns any picture clip in 3D about its centre: pitch leans the top away (degrees, -85 to 85), yaw turns the right edge away (-85 to 85), perspective 0 flat to 1 very wide (0.5 a normal lens). panel makes it a floating panel: radius rounds the corners, shadow puts a soft shadow under it, border a line just inside its edge; lengths are fractions of the frame's height (0.02 is about 22 px at 1080p). blur is a lens blur, amount 0 sharp to 1 (a point spreads over 5% of the frame's height), with a maskId to blur only around the subject and keep it sharp. look also takes contrast, warmth and a .cube LUT, grade is the Colour room's camera conversion, wheels, curves and changes to one colour, area or person, matte a shape mask or a colour key, and reversed plays it backward (each field says how). Each of matte, space, panel and blur is sent whole and null clears it; their amounts can be keyed with slates_set_clip_keyframes. effects is the clip's sound effects, sent whole, in order: a volume (gain in dB) and an eq (as many bands as it needs: high- and low-pass cuts at 6 to 48 dB per octave, shelves, bells, a notch, a band-pass), a reverb or a delay among others, each value fixed or keyed in frames from the clip's start, the same in preview and export. speedRamp keys the speed over the clip (a slow-motion ramp): media in and out stay, the length becomes what the keys take, and the sound follows tape-style; not with speed. speedSound 'tape' makes a constant speed's sound change pitch with it. On an audio track, startSec, sourceInSec and sourceOutSec (or sourceInSample and sourceOutSample) set where its sound starts and its media in and out to the sample, for a music edit between frames; a longer clip covers what follows unless ripple; not with speed in the same call.",
   input: z.object({
     projectId: z.string().uuid(),
     clipId: z.string().uuid(),
     speed: z.number().positive().nullable().optional().describe('1 is normal speed; null is too, at the natural length of the clip. Silent pictures, music and effects only: refused on a voice, and on a video where somebody talks unless its sound is off.'),
-    volume: z.number().min(0).nullable().optional().describe('Linear gain under the lane fader; 1 is unchanged.'),
+    volume: z.number().min(0).nullable().optional().describe('Linear gain under the track fader; 1 is unchanged.'),
     audioOffsetFrames: z.number().int().nullable().optional().describe('Video clips: the split edit, in timeline frames.'),
     fadeInFrames: z.number().int().min(0).nullable().optional(),
     fadeOutFrames: z.number().int().min(0).nullable().optional(),
@@ -11137,7 +10999,7 @@ export const updateClip: Operation<{
     effects: audioEffectList.nullable().optional().describe("A clip with sound: its effect list, sent whole; null clears it. A split picture's go to its sound clip."),
     speedRamp: keyframeKeys.max(4000).nullable().optional().describe("Speeds (0.1 to 16) keyed in frames from the clip's start; null goes back to one speed. Its linked sound follows. Refused where somebody talks, as speed is."),
     speedSound: z.enum(['tape', 'keep-pitch']).nullable().optional().describe("How a constant speed's sound plays: tape moves pitch with speed; keep-pitch (or null) holds it. A ramp's is always tape."),
-    ripple: z.boolean().optional().describe("With speed, speedRamp or a sound clip's new media out: move the lane's later clips instead of covering them."),
+    ripple: z.boolean().optional().describe("With speed, speedRamp or a sound clip's new media out: move the track's later clips instead of covering them."),
     ...soundEdgesInput,
   }),
   async run(input, ctx) {
@@ -11207,20 +11069,20 @@ export const addTimelineTrack: Operation<{
 }> = {
   id: 'slates_add_timeline_track',
   description:
-    "Add a track to the project's timeline (default: an audio track, for layering voiceover + music + AI audio). A video or audio track is appended below the existing tracks; an overlay track, for text and image overlays, goes on top so it draws over every other track. above or below (a lane id) puts it just there instead: picture lanes draw in their order, the top one in front, so an overlay lane between two video lanes draws behind the upper one. Returns the new track and the full timeline.",
+    "Add a track to the project's timeline (default: an audio track, for layering voiceover + music + AI audio). A video or audio track is appended below the existing tracks; an overlay track, for text and image overlays, goes on top so it draws over every other track. above or below (a track id) puts it just there instead: picture tracks draw in their order, the top one in front, so an overlay track between two video tracks draws behind the upper one. Returns the new track and the full timeline.",
   input: z.object({
     projectId: z.string().uuid(), timelineId: z.string().uuid().optional(),
     type: z.enum(['video', 'audio', 'overlay']).optional().describe('Default: audio. overlay needs a desktop with text and image overlays.'),
     name: z.string().optional().describe("Default: 'Audio N', 'Video N' or 'Overlay N'."),
-    above: z.string().uuid().optional().describe('A lane of the timeline: the new one goes just above it.'),
-    below: z.string().uuid().optional().describe('A lane of the timeline: the new one goes just below it.'),
+    above: z.string().uuid().optional().describe('A track of the timeline: the new one goes just above it.'),
+    below: z.string().uuid().optional().describe('A track of the timeline: the new one goes just below it.'),
   }),
   async run(input, ctx) {
     const desktop = ctx.desktop()
     await desktop.requireCapability('timeline-tracks', 'timeline tracks + audio mixing')
     if (input.type === 'overlay') await desktop.requireCapability('timeline-overlays', 'text and image overlays')
     if (input.above !== undefined && input.below !== undefined) throw new Error('Send above or below, not both.')
-    if (input.above !== undefined || input.below !== undefined) await desktop.requireCapability('clip-panels', 'placing a lane among the others')
+    if (input.above !== undefined || input.below !== undefined) await desktop.requireCapability('clip-panels', 'placing a track among the others')
     await requireNamedCut(desktop, input.timelineId)
     return ok(await desktop.post('/agent/timeline/add-track', input))
   },
@@ -11293,7 +11155,7 @@ const textSetInput = {
   line: z
     .object({
       name: z.string().max(TEXT_LINE_NAME_MAX).regex(/\S/, 'must not be blank'),
-      place: z.number().int().min(0).max(TEXT_LINE_PLACE_MAX).optional().describe('Left to right, lowest first. Default: 0; a tie keeps the lower lane first.'),
+      place: z.number().int().min(0).max(TEXT_LINE_PLACE_MAX).optional().describe('Left to right, lowest first. Default: 0; a tie keeps the lower track first.'),
     })
     .strict()
     .describe("Text clips on screen together with one line name are set side by side, centred as one on the first clip's x and y."),
@@ -11608,7 +11470,7 @@ export const placeMoments: Operation<{
   id: 'slates_place_moments',
   billable: false,
   description:
-    "Lay stretches of files end to end on a timeline, in the order you give them, as one undo step for the user. Videos go on a video lane with their own sound and sounds on an audio lane, on one clock. The files are never cut: each clip's edges can be pulled out again, and a muted or locked lane is never used. A moment past the end of its file is left out and counted in pastEnd; anything else wrong and nothing lands.",
+    "Lay stretches of files end to end on a timeline, in the order you give them, as one undo step for the user. Videos go on a video track with their own sound and sounds on an audio track, on one clock. The files are never cut: each clip's edges can be pulled out again, and a muted or locked track is never used. A moment past the end of its file is left out and counted in pastEnd; anything else wrong and nothing lands.",
   input: z
     .object({
       projectId: z.string().uuid(),
@@ -11732,7 +11594,7 @@ export const importSubtitles: Operation<{
   id: 'slates_import_subtitles',
   billable: false,
   description:
-    "Put a subtitle file on a new lane as text clips the user can edit and restyle, at the file's own times. Use it for a translated subtitle file or captions made elsewhere; for captions from speech use slates_add_captions. Tell the user what was left out when `skipped` is not empty.",
+    "Put a subtitle file on a new track as text clips the user can edit and restyle, at the file's own times. Use it for a translated subtitle file or captions made elsewhere; for captions from speech use slates_add_captions. Tell the user what was left out when `skipped` is not empty.",
   input: z
     .object({
       projectId: z.string().uuid().optional().describe("Refused when the timeline is another project's."),
@@ -11741,7 +11603,7 @@ export const importSubtitles: Operation<{
       text: z.string().min(1).optional().describe("The file's contents, times included."),
       style: z.enum(TEXT_STYLE_IDS).optional().describe('A text style, as in slates_add_captions. Default: subtitle.'),
       offsetSec: z.number().finite().optional().describe('Seconds added to every time (negative: earlier). Without it, a file that counts from an hour is moved to the start.'),
-      name: z.string().min(1).optional().describe("The new lane's name. Default: Subtitles."),
+      name: z.string().min(1).optional().describe("The new track's name. Default: Subtitles."),
     })
     .strict()
     .refine((d) => (d.path === undefined) !== (d.text === undefined), { message: 'Pass exactly one of path or text' }),
@@ -11927,7 +11789,7 @@ const sharedEffectsInput = z.array(z.object({
   name: z.string().max(60).optional(),
   volume: z.number().min(0).max(4).optional().describe('Its level into the mix, linear gain. Default 1.'),
   muted: z.boolean().optional(),
-  effects: audioEffectList.nullable().optional().describe("The same shape as a lane's; usually one reverb or delay with mix 1."),
+  effects: audioEffectList.nullable().optional().describe("The same shape as a track's; usually one reverb or delay with mix 1."),
 }).strict()).max(SHARED_EFFECTS_MAX)
 
 export const updateTimelineTrack: Operation<{
@@ -11943,7 +11805,7 @@ export const updateTimelineTrack: Operation<{
 }> = {
   id: 'slates_update_timeline_track',
   description:
-    'Change a timeline track: volume, mute, lock, name, its sound effects (EQ, compressor, reverb, pan), or its order above or below another lane. The volume fader is linear gain, -∞ to +12 dB. Track volume applies to both preview and MP4 export — audio-track clips are mixed at this gain; a muted video track still shows video but its embedded audio is silenced. effects puts an effect list on a sound lane, heard after its clips\' own (the same shape as slates_update_clip, keys in frames from the timeline start). sends plays the lane into the timeline\'s shared effects (returns on slates_update_timeline_settings), so separate clips sound like they are in one room: 0.15 to 0.3 on each voice lane, a little more on one meant to sound further away; its own sound stays at its level. above or below (another lane\'s id) moves the lane just there: picture lanes draw in their order, the top one in front, video and overlay lanes alike.',
+    'Change a timeline track: volume, mute, lock, name, its sound effects (EQ, compressor, reverb, pan), or its order above or below another track. The volume fader is linear gain, -∞ to +12 dB. Track volume applies to both preview and MP4 export — audio-track clips are mixed at this gain; a muted video track still shows video but its embedded audio is silenced. effects puts an effect list on a sound track, heard after its clips\' own (the same shape as slates_update_clip, keys in frames from the timeline start). sends plays the track into the timeline\'s shared effects (returns on slates_update_timeline_settings), so separate clips sound like they are in one room: 0.15 to 0.3 on each voice track, a little more on one meant to sound further away; its own sound stays at its level. above or below (another track\'s id) moves the track just there: picture tracks draw in their order, the top one in front, video and overlay tracks alike.',
   input: z.object({
     projectId: z.string().uuid(),
     trackId: z.string().uuid(),
@@ -11951,20 +11813,20 @@ export const updateTimelineTrack: Operation<{
     muted: z.boolean().optional(),
     locked: z.boolean().optional(),
     volume: z.number().min(0).max(4).optional().describe('Track fader as LINEAR gain: 0 = -∞ (silent), 1 = 0 dB (unity), ~3.98 = +12 dB (max boost).'),
-    effects: audioEffectList.nullable().optional().describe('A video or audio lane: its effect list, sent whole; null clears it.'),
-    sends: z.record(z.number().min(0).max(4)).nullable().optional().describe("A lane with sound: how much of it goes to each shared effect, linear gain by the shared effect's id, the whole set; null for none. Requires shared-effects."),
-    above: z.string().uuid().optional().describe('Another lane of the timeline: this one moves just above it.'),
-    below: z.string().uuid().optional().describe('Another lane of the timeline: this one moves just below it.'),
+    effects: audioEffectList.nullable().optional().describe('A video or audio track: its effect list, sent whole; null clears it.'),
+    sends: z.record(z.number().min(0).max(4)).nullable().optional().describe("A track with sound: how much of it goes to each shared effect, linear gain by the shared effect's id, the whole set; null for none. Requires shared-effects."),
+    above: z.string().uuid().optional().describe('Another track of the timeline: this one moves just above it.'),
+    below: z.string().uuid().optional().describe('Another track of the timeline: this one moves just below it.'),
   }),
   async run(input, ctx) {
     const desktop = ctx.desktop()
     await desktop.requireCapability('timeline-tracks', 'timeline tracks + audio mixing')
-    if (input.effects !== undefined) await desktop.requireCapability('audio-effects', 'audio effects on a lane')
+    if (input.effects !== undefined) await desktop.requireCapability('audio-effects', 'audio effects on a track')
     await requireEffects(desktop, input.effects)
     await requireKeysBetweenFrames(desktop, input.effects)
     if (input.sends !== undefined) await desktop.requireCapability('shared-effects', SHARED_EFFECTS)
     if (input.above !== undefined && input.below !== undefined) throw new Error('Send above or below, not both.')
-    if (input.above !== undefined || input.below !== undefined) await desktop.requireCapability('clip-panels', 'placing a lane among the others')
+    if (input.above !== undefined || input.below !== undefined) await desktop.requireCapability('clip-panels', 'placing a track among the others')
     if (input.muted === false || input.volume) await refuseWakingLane(desktop, { projectId: input.projectId, trackId: input.trackId })
     return ok(await desktop.post('/agent/timeline/update-track', input))
   },
@@ -11997,7 +11859,7 @@ export const updateTimelineSettings: Operation<{
 } & CutOptions> = {
   id: 'slates_update_timeline_settings',
   description:
-    "Update a timeline's output settings: resolution, frame rate (24/30/60; all clips are conformed to it on export), masterVolume, or delivery formats, naming taxonomy and explicit variant grid bindings. New fields require ad-variant-export; null clears them. Read aspects and dimensions from slates_get_variant_grid. Delivery-only updates on an explicit timeline return the computed formats. masterVolume is the output fader (linear gain: 0 is silent, 1 is unity, 4 is the maximum boost) applied to the preview and the final mix; use it to prevent clipping when stacking loud tracks. These are normally auto-managed: the first video clip sets fps and resolution, higher-res clips raise the canvas, and delivery preserves the master aspect. A width or height set here (or in the app's settings button) stays: from then on clips never resize the timeline, and the first clip still sets fps. Changing frameRate keeps clip positions, lengths and markers in seconds, rounded to the nearest new frame. effects puts an effect list on the master, after the output fader (the same shape as slates_update_clip, keys in frames from the timeline start). returns are shared effects, one reverb or delay that many lanes play into: use one when separate clips should sound like they are in one room, one reverb with mix 1 here, then sends on each voice lane (slates_update_timeline_track); prefer it to a reverb on every lane, and for one word or clip put the effect on that clip. audioBitrate is the exported MP4's sound in kb/s, the Sound bitrate the settings button shows.",
+    "Update a timeline's output settings: resolution, frame rate (24/30/60; all clips are conformed to it on export), masterVolume, or delivery formats, naming taxonomy and explicit variant grid bindings. New fields require ad-variant-export; null clears them. Read aspects and dimensions from slates_get_variant_grid. Delivery-only updates on an explicit timeline return the computed formats. masterVolume is the output fader (linear gain: 0 is silent, 1 is unity, 4 is the maximum boost) applied to the preview and the final mix; use it to prevent clipping when stacking loud tracks. These are normally auto-managed: the first video clip sets fps and resolution, higher-res clips raise the canvas, and delivery preserves the master aspect. A width or height set here (or in the app's settings button) stays: from then on clips never resize the timeline, and the first clip still sets fps. Changing frameRate keeps clip positions, lengths and markers in seconds, rounded to the nearest new frame. effects puts an effect list on the master, after the output fader (the same shape as slates_update_clip, keys in frames from the timeline start). returns are shared effects, one reverb or delay that many tracks play into: use one when separate clips should sound like they are in one room, one reverb with mix 1 here, then sends on each voice track (slates_update_timeline_track); prefer it to a reverb on every track, and for one word or clip put the effect on that clip. audioBitrate is the exported MP4's sound in kb/s, the Sound bitrate the settings button shows.",
   input: z.object({
     projectId: z.string().uuid(), timelineId: z.string().uuid().optional(),
     width: z.number().int().min(16).optional(),
@@ -12050,7 +11912,7 @@ export const exportVideo: Operation<{
   id: 'slates_export_video',
   billable: false,
   description:
-    "Render the project's timeline to a video file on disk through the desktop app's timeline engine, the renderer its monitor shows, so the file matches the preview (H.264 + AAC by default, every video lane composited with its transitions, fades and keyframes, gaps rendered as black). It renders in the Slates window, opening the timeline's project there first and answering openedProject: true when it did; headless: true renders out of sight instead and leaves the window as it is, for another project's timeline or while the user is working. Camera files (ProRes, DNxHR, 10-bit or 4:2:2) need no converting first: decoded names the ones Slates converted. A graded cut exported as ProRes or 10-bit H.265 keeps 10 bits from the camera file to the finished one, so skies stay smooth (tenBit: true in the answer when it did). No dialogs — pass an absolute outputPath ending in .mp4 (.mov for codec prores). presetId exports for a platform (tiktok, reels, meta-feed, stories, shorts, youtube: its bitrate, frame-rate ceiling and sound); codec, videoBitrateMbps and fps override it, or the cut's own encoding, for this file. A name already taken keeps its file: the export goes beside it under the next free name and outputPath says which (a Slates from before this refuses the name instead); overwrite=true replaces it. It answers as the export starts, with an exportId: ask slates_get_export_batch with it and waitSeconds 45 until it says completed, with the real file size and duration, or failed; slates_cancel_export_batch with it stops the export. A Slates older than export-background answers when the file is done instead; if no answer comes in time, look for the file at outputPath and do not export again. Pass verify: true to self-verify the rendered file (its length, LUFS loudness, silence, A/V drift, unreadable, black or frozen frames; verifyIncludeFrames: true also returns sampled frames inline). After success, consider slates_reveal_file to show the file to the user. Requires at least one video clip on the timeline. The sound is AAC at the timeline's Sound bitrate (slates_update_timeline_settings audioBitrate; default 320 kb/s) unless audioBitrate names one for this file. Pass exactly one of projectId (the project's default timeline) or timelineId (a named cut).",
+    "Render the project's timeline to a video file on disk through the desktop app's timeline engine, the renderer its monitor shows, so the file matches the preview (H.264 + AAC by default, every video track composited with its transitions, fades and keyframes, gaps rendered as black). It renders in the Slates window, opening the timeline's project there first and answering openedProject: true when it did; headless: true renders out of sight instead and leaves the window as it is, for another project's timeline or while the user is working. Camera files (ProRes, DNxHR, 10-bit or 4:2:2) need no converting first: decoded names the ones Slates converted. A graded cut exported as ProRes or 10-bit H.265 keeps 10 bits from the camera file to the finished one, so skies stay smooth (tenBit: true in the answer when it did). No dialogs — pass an absolute outputPath ending in .mp4 (.mov for codec prores). presetId exports for a platform (tiktok, reels, meta-feed, stories, shorts, youtube: its bitrate, frame-rate ceiling and sound); codec, videoBitrateMbps and fps override it, or the cut's own encoding, for this file. A name already taken keeps its file: the export goes beside it under the next free name and outputPath says which (a Slates from before this refuses the name instead); overwrite=true replaces it. It answers as the export starts, with an exportId: ask slates_get_export_batch with it and waitSeconds 45 until it says completed, with the real file size and duration, or failed; slates_cancel_export_batch with it stops the export. A Slates older than export-background answers when the file is done instead; if no answer comes in time, look for the file at outputPath and do not export again. Pass verify: true to self-verify the rendered file (its length, LUFS loudness, silence, A/V drift, unreadable, black or frozen frames; verifyIncludeFrames: true also returns sampled frames inline). After success, consider slates_reveal_file to show the file to the user. Requires at least one video clip on the timeline. The sound is AAC at the timeline's Sound bitrate (slates_update_timeline_settings audioBitrate; default 320 kb/s) unless audioBitrate names one for this file. Pass exactly one of projectId (the project's default timeline) or timelineId (a named cut).",
   input: z
     .object({
       projectId: z.string().uuid().optional(),
@@ -12192,7 +12054,7 @@ export const renderTimelineFrames: Operation<{
   id: 'slates_render_timeline_frames',
   billable: false,
   description:
-    'Render exact composited frames from the live timeline engine (including colour grading, LUTs, subject masks, 3D panels, blend modes, transitions, text, pictures, and motion layers) with automated exposure scope and horizontal black-band/gap detection (`findings`, `blackBands`). Select frames with `frames`, `timesSec`, `range: {from, to, step}`, or `around: {frame, before, after, step}` (up to 16 inline, or up to 240 with `output: "files"`, each at the full size asked for). Set `sheet: true` for a labelled contact sheet. `lanes` draws only the picture lanes named, and `transparent: true` gives PNGs see-through where nothing is drawn (both need lane-stills). Pass `compareCheckpointId` from slates_timeline_checkpoint for side-by-side before/after diffs. Free. Requires editor-superpowers; update Slates on capability refusal.',
+    'Render exact composited frames from the live timeline engine (including colour grading, LUTs, subject masks, 3D panels, blend modes, transitions, text, pictures, and motion layers) with automated exposure scope and horizontal black-band/gap detection (`findings`, `blackBands`). Select frames with `frames`, `timesSec`, `range: {from, to, step}`, or `around: {frame, before, after, step}` (up to 16 inline, or up to 240 with `output: "files"`, each at the full size asked for). Set `sheet: true` for a labelled contact sheet. `lanes` draws only the picture tracks named, and `transparent: true` gives PNGs see-through where nothing is drawn (both need lane-stills). Pass `compareCheckpointId` from slates_timeline_checkpoint for side-by-side before/after diffs. Free. Requires editor-superpowers; update Slates on capability refusal.',
   input: z.object({
     projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
     timelineId: z.string().min(1).optional().describe("Defaults to the project's default timeline."),
@@ -12205,13 +12067,13 @@ export const renderTimelineFrames: Operation<{
     aspect: deliveryAspectInput.optional().describe('Optional delivery aspect to preview.'),
     maxLongSide: z.number().int().min(160).max(1920).optional().describe('Longest output edge in pixels (default 960, max 1920).'),
     format: z.enum(['jpeg', 'png']).optional().describe('Image encoding (default jpeg).'),
-    lanes: z.array(z.string().min(1)).min(1).optional().describe('Track ids of the only picture lanes to draw, a hidden one too. Not with compareCheckpointId.'),
+    lanes: z.array(z.string().min(1)).min(1).optional().describe('Track ids of the only picture tracks to draw, a hidden one too. Not with compareCheckpointId.'),
     transparent: z.boolean().optional().describe('true: PNGs with a see-through background instead of black. Not with compareCheckpointId.'),
     compareCheckpointId: z.string().min(1).optional().describe('Optional checkpointId from slates_timeline_checkpoint for side-by-side before/after diff.'),
   }).strict(),
   async run(input, ctx) {
     await ctx.desktop().requireCapability('editor-superpowers', SUPERPOWERS)
-    if (input.lanes || input.transparent) await ctx.desktop().requireCapability('lane-stills', 'pictures of some lanes on their own, or see-through')
+    if (input.lanes || input.transparent) await ctx.desktop().requireCapability('lane-stills', 'pictures of some tracks on their own, or see-through')
     const r = await ctx.desktop().post<{
       timelineId: string
       fps: number
@@ -12651,7 +12513,7 @@ export const removeRange: Operation<{
   id: 'slates_remove_range',
   billable: false,
   description:
-    'Take a stretch of time out of the timeline, from one moment to another, and close the gap, on every unlocked lane at once, so picture, sound and captions stay together. One undo step. To take out words, use slates_cut_by_transcript; to leave the gap open or cover it, slates_overwrite_range. Free. Requires remove-range; update Slates on capability refusal.',
+    'Take a stretch of time out of the timeline, from one moment to another, and close the gap, on every unlocked track at once, so picture, sound and captions stay together. One undo step. To take out words, use slates_cut_by_transcript; to leave the gap open or cover it, slates_overwrite_range. Free. Requires remove-range; update Slates on capability refusal.',
   input: z.object({
     projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
     timelineId: z.string().min(1).optional().describe("Defaults to the project's default timeline."),
@@ -12659,7 +12521,7 @@ export const removeRange: Operation<{
     startSec: z.number().min(0).optional().describe('Where it starts, in seconds. Or startFrame.'),
     endFrame: z.number().int().min(1).optional().describe('Where it ends: the first frame that stays. Or endSec.'),
     endSec: z.number().positive().optional().describe('Where it ends, in seconds. Or endFrame.'),
-    trackIds: z.array(z.string().min(1)).min(1).optional().describe('Take it from these lanes only. Default: every unlocked one.'),
+    trackIds: z.array(z.string().min(1)).min(1).optional().describe('Take it from these tracks only. Default: every unlocked one.'),
   }).strict()
     .refine((d) => (d.startFrame === undefined) !== (d.startSec === undefined), { message: 'Pass exactly one of startFrame or startSec' })
     .refine((d) => (d.endFrame === undefined) !== (d.endSec === undefined), { message: 'Pass exactly one of endFrame or endSec' }),
@@ -12817,7 +12679,7 @@ export const pinClipToTrack: Operation<{
   id: 'slates_pin_clip_to_track',
   billable: false,
   description:
-    "Pin a clip (text, picture, video or a graphic, on a lane above) to a motion track from slates_track_motion, change its pin, or let it go (trackId null). mode point keeps the clip where it sits beside the target and moves, sizes and turns it with the target; planar lays the clip over the tracked surface in perspective (a screen or sign replacement), ignoring its own position and size. behindSubject draws it behind the tracked clip's subject, so a person passes in front: that clip needs a subject mask (slates_mask_subject). On the track it is already pinned to, fields left out keep their values. Check a few frames with slates_render_timeline_frames. Free. Requires motion-tracking; update Slates on capability refusal.",
+    "Pin a clip (text, picture, video or a graphic, on a track above) to a motion track from slates_track_motion, change its pin, or let it go (trackId null). mode point keeps the clip where it sits beside the target and moves, sizes and turns it with the target; planar lays the clip over the tracked surface in perspective (a screen or sign replacement), ignoring its own position and size. behindSubject draws it behind the tracked clip's subject, so a person passes in front: that clip needs a subject mask (slates_mask_subject). On the track it is already pinned to, fields left out keep their values. Check a few frames with slates_render_timeline_frames. Free. Requires motion-tracking; update Slates on capability refusal.",
   input: z.object({
     ...motionTimelineInput,
     clipId: z.string().min(1).describe('The clip to pin, not the clip the track was made on.'),
@@ -12856,13 +12718,13 @@ export const addAdjustmentLayer: Operation<{
   id: 'slates_add_adjustment_layer',
   billable: false,
   description:
-    'Add an adjustment layer: a clip with no picture of its own that grades or blurs every video, picture and title on the lanes under it from startFrame up to endFrame. One look or LUT over a scene or the whole cut, a blur behind a title. Without trackId it goes on the overlay lane just above the video, made if there is none free, so titles above it stay as they are. opacity is how much of it shows. Returns the clip and its track; change it with slates_update_clip (look, blur, matte for a shape, fades), key it with slates_set_clip_keyframes, take it off with slates_remove_clip, and check a frame with slates_render_timeline_frames. Free. Requires adjustment-and-compound; update Slates on capability refusal.',
+    'Add an adjustment layer: a clip with no picture of its own that grades or blurs every video, picture and title on the tracks under it from startFrame up to endFrame. One look or LUT over a scene or the whole cut, a blur behind a title. Without trackId it goes on the overlay track just above the video, made if there is none free, so titles above it stay as they are. opacity is how much of it shows. Returns the clip and its track; change it with slates_update_clip (look, blur, matte for a shape, fades), key it with slates_set_clip_keyframes, take it off with slates_remove_clip, and check a frame with slates_render_timeline_frames. Free. Requires adjustment-and-compound; update Slates on capability refusal.',
   input: z.object({
     projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
     timelineId: z.string().min(1).optional().describe("Defaults to the project's default timeline."),
     startFrame: z.number().int().min(0).describe('First timeline frame it changes.'),
     endFrame: z.number().int().min(1).describe('The timeline frame it stops before.'),
-    trackId: z.string().min(1).optional().describe('A video or overlay track with room there; only lanes under it change.'),
+    trackId: z.string().min(1).optional().describe('A video or overlay track with room there; only tracks under it change.'),
     name: z.string().min(1).max(120).optional().describe('Its name on the timeline. Default "Adjustment layer".'),
     look: clipLookInput.optional().describe('The grade, as slates_update_clip takes it, laid over the picture as it already is.'),
     blur: z.object({ amount: z.number().min(0).max(1).describe('0 sharp to 1 very soft.') }).strict().optional().describe('A lens blur over everything under it.'),
@@ -12879,7 +12741,7 @@ export const createCompoundClip: Operation<{ projectId?: string; timelineId?: st
   id: 'slates_create_compound_clip',
   billable: false,
   description:
-    'Group clips on any lanes into one compound clip in their place, to move, trim, grade, fade or mute whole. They move onto a timeline of their own (compoundTimelineId in the answer) under new IDs: pass that as timelineId to read or edit inside, and every compound clip playing it follows. Set the whole with slates_update_clip on the returned clip. Clips linked to the named ones come along. Compound clips can hold compound clips, four deep. slates_decompose_compound_clip takes one apart. Save slates_timeline_checkpoint first if it might be undone. Free. Requires adjustment-and-compound; update Slates on capability refusal.',
+    'Group clips on any tracks into one compound clip in their place, to move, trim, grade, fade or mute whole. They move onto a timeline of their own (compoundTimelineId in the answer) under new IDs: pass that as timelineId to read or edit inside, and every compound clip playing it follows. Set the whole with slates_update_clip on the returned clip. Clips linked to the named ones come along. Compound clips can hold compound clips, four deep. slates_decompose_compound_clip takes one apart. Save slates_timeline_checkpoint first if it might be undone. Free. Requires adjustment-and-compound; update Slates on capability refusal.',
   input: z.object({
     projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
     timelineId: z.string().min(1).optional().describe("Defaults to the clips' own timeline."),
@@ -12897,7 +12759,7 @@ export const decomposeCompoundClip: Operation<{ projectId?: string; timelineId?:
   id: 'slates_decompose_compound_clip',
   billable: false,
   description:
-    "Take a compound clip apart: its clips go back on the timeline where it played them, trimmed as it was, on free lanes or new ones that keep their stacking, under new IDs (clipIds in the answer). Its volume and mute carry over; its own look, transform, fades and keys go. Free. Requires adjustment-and-compound; update Slates on capability refusal.",
+    "Take a compound clip apart: its clips go back on the timeline where it played them, trimmed as it was, on free tracks or new ones that keep their stacking, under new IDs (clipIds in the answer). Its volume and mute carry over; its own look, transform, fades and keys go. Free. Requires adjustment-and-compound; update Slates on capability refusal.",
   input: z.object({
     projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
     timelineId: z.string().min(1).optional().describe("Defaults to the clip's own timeline."),
@@ -13019,11 +12881,11 @@ export const levelDialogue: Operation<{
   id: 'slates_level_dialogue',
   billable: false,
   description:
-    "Even out a voice, as the Inspector's Level dialogue does: each spoken phrase is brought toward one loudness, like a hand on the fader. Only speech is measured, so breaths, pauses and room tone are never turned up. Name trackId to match every unmuted clip on a lane to the same loudness (a voiceover or VSL cut from many takes), or clipId for one. It writes a keyed gain on each clip (the effect with id dialogue-leveler, before any compressor, de-esser, limiter or voice_enhance), which splits, trims and moves keep; leave its leveler in when you send a clip's effects back. Run slates_isolate_voice first on noisy sound; run this again after changing a clip's sound or speed. Returns clipsLeveled, phraseCount, beforeSpreadDb and afterSpreadDb (how far apart the phrases are), maxBoostAppliedDb, maxCutAppliedDb, engineUsed and each clip's loudness, never the keys. Free. Requires dialogue-leveler; update Slates on capability refusal.",
+    "Even out a voice, as the Inspector's Level dialogue does: each spoken phrase is brought toward one loudness, like a hand on the fader. Only speech is measured, so breaths, pauses and room tone are never turned up. Name trackId to match every unmuted clip on a track to the same loudness (a voiceover or VSL cut from many takes), or clipId for one. It writes a keyed gain on each clip (the effect with id dialogue-leveler, before any compressor, de-esser, limiter or voice_enhance), which splits, trims and moves keep; leave its leveler in when you send a clip's effects back. Run slates_isolate_voice first on noisy sound; run this again after changing a clip's sound or speed. Returns clipsLeveled, phraseCount, beforeSpreadDb and afterSpreadDb (how far apart the phrases are), maxBoostAppliedDb, maxCutAppliedDb, engineUsed and each clip's loudness, never the keys. Free. Requires dialogue-leveler; update Slates on capability refusal.",
   input: z.object({
     projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
-    timelineId: z.string().min(1).optional().describe("Defaults to the lane's or clip's own timeline."),
-    trackId: z.string().min(1).optional().describe('A lane with sound (slates_get_timeline): all its clips, to one loudness. This or clipId.'),
+    timelineId: z.string().min(1).optional().describe("Defaults to the track's or clip's own timeline."),
+    trackId: z.string().min(1).optional().describe('A track with sound (slates_get_timeline): all its clips, to one loudness. This or clipId.'),
     clipId: z.string().min(1).optional().describe('One clip with sound. This or trackId.'),
     targetLufs: z.union([z.number().min(-24).max(-10), z.literal('auto')]).optional().describe("The loudness speech is brought to, or auto for the voice's own middle loudness. Default -16."),
     strength: z.number().min(0.1).max(1).optional().describe('How much of the way each phrase goes: 1 evens it fully, less keeps some of the performance. Default 0.75.'),
@@ -13051,7 +12913,7 @@ const audioTargetInput = {
   projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
   timelineId: z.string().min(1).describe('From slates_get_timeline.'),
   clipId: z.string().min(1).optional().describe('One clip with sound. This, trackId or master.'),
-  trackId: z.string().min(1).optional().describe('A lane with sound (slates_get_timeline). This, clipId or master.'),
+  trackId: z.string().min(1).optional().describe('A track with sound (slates_get_timeline). This, clipId or master.'),
   master: z.boolean().optional().describe('true: the whole mix. This, clipId or trackId.'),
 }
 
@@ -13062,12 +12924,12 @@ export const applyAudioPreset: Operation<{
   id: 'slates_apply_audio_preset',
   billable: false,
   description:
-    "Make a voice or a whole mix sound finished in one call, as the Inspector's audio presets do: it listens to the sound and sets every effect to suit it. Use this first for a voiceover, talking head, VSL, ad or podcast, and pick by the recording, not by the effect. standardize-dialogue (Make voice clear) for any raw talking video: voice isolation on one clip, EQ, the dialogue level, a compressor, a de-esser, and a limiter on the master at -14 LUFS. echoey-room (Phone in an echoey room) for a phone or webcam in a hard, bare room: voice isolation on one clip, the room turned down between words, and a limiter on the master. podcast-dialogue (Podcast or interview) for a long talk: warmer and firmer, no isolation, no limiter. voice-over for a dry read close to a good microphone, no isolation, no limiter. master-broadcast (Finish the mix, with master: true) last, once every lane sounds right. presetId also takes a saved voice's id or name; one made on this person's own microphone beats any preset (slates_list_saved_voices). Name a lane's trackId for a voice cut from many takes: the chain goes on the lane, and each clip is leveled. It replaces the EQ, voice_enhance, de-esser and compressor there and keeps other effects, each still editable with slates_update_clip, slates_update_timeline_track or slates_update_timeline_settings. Returns the effects written, calibrations (what each was set to, and by what it heard), leveled, and checkpointId, which slates_timeline_restore goes back to. Free. Requires audio-presets; update Slates on capability refusal.",
+    "Make a voice or a whole mix sound finished in one call, as the Inspector's audio presets do: it listens to the sound and sets every effect to suit it. Use this first for a voiceover, talking head, VSL, ad or podcast, and pick by the recording, not by the effect. standardize-dialogue (Make voice clear) for any raw talking video: voice isolation on one clip, EQ, the dialogue level, a compressor, a de-esser, and a limiter on the master at -14 LUFS. echoey-room (Phone in an echoey room) for a phone or webcam in a hard, bare room: voice isolation on one clip, the room turned down between words, and a limiter on the master. podcast-dialogue (Podcast or interview) for a long talk: warmer and firmer, no isolation, no limiter. voice-over for a dry read close to a good microphone, no isolation, no limiter. master-broadcast (Finish the mix, with master: true) last, once every track sounds right. presetId also takes a saved voice's id or name; one made on this person's own microphone beats any preset (slates_list_saved_voices). Name a track's trackId for a voice cut from many takes: the chain goes on the track, and each clip is leveled. It replaces the EQ, voice_enhance, de-esser and compressor there and keeps other effects, each still editable with slates_update_clip, slates_update_timeline_track or slates_update_timeline_settings. Returns the effects written, calibrations (what each was set to, and by what it heard), leveled, and checkpointId, which slates_timeline_restore goes back to. Free. Requires audio-presets; update Slates on capability refusal.",
   input: z.object({
     ...audioTargetInput,
     presetId: z.string().trim().min(1).describe(`${AUDIO_PRESET_IDS.join(', ')}, or a saved voice's id or name.`),
     clipIds: z.array(z.string().uuid()).min(1).optional().describe('A saved voice only, in place of clipId: several clips of one timeline.'),
-    includeVoiceIsolation: z.boolean().optional().describe('Dialogue presets. Default: standardize-dialogue and echoey-room, on one clip. true on a lane isolates every clip.'),
+    includeVoiceIsolation: z.boolean().optional().describe('Dialogue presets. Default: standardize-dialogue and echoey-room, on one clip. true on a track isolates every clip.'),
     includeMasterLimiter: z.boolean().optional().describe('Dialogue presets, never a saved voice: also a limiter on the master. Default: standardize-dialogue and echoey-room.'),
     levelerStrength: z.number().min(0.1).max(1).optional().describe('Dialogue presets, never a saved voice: how much of the way each phrase goes to one loudness. Default 0.75, echoey-room 0.85, podcast-dialogue 0.8, voice-over 0.45.'),
   }).strict(),
@@ -13086,7 +12948,7 @@ export const autoCalibrateEffect: Operation<{
   id: 'slates_auto_calibrate_effect',
   billable: false,
   description:
-    "Set one compressor, de-esser, limiter or hum remover by listening to the sound that plays into it, as its Auto button in the Inspector does. compressor: about 3 dB off the loudest words, and the level given back. de_esser: at the frequency the voice's s is loudest, taking more off the harsher the s stands over the voice (4 to 9 dB, heard.cutDb). limiter: driven to -14 LUFS on the master, -16 on a clip or lane, under a -1 dB true-peak ceiling; a mix already louder is turned down to it. dehum: for a recording that buzzes or hums, whether the mains are 50 or 60 Hz, how far up the buzz goes and how deep to cut, which is safer than guessing the country; 'There is no hum in this sound' is an answer, not a failure: the noise is something else, so use slates_isolate_voice on a voice. With no such effect there it adds one, last, and a dehum first. It replaces that effect's values and their keys. Run it again after changing the sound before it. For a whole chain use slates_apply_audio_preset. Returns calibration (params, and what it heard in dB or LUFS) and the effects there now. Free. Requires audio-presets; update Slates on capability refusal.",
+    "Set one compressor, de-esser, limiter or hum remover by listening to the sound that plays into it, as its Auto button in the Inspector does. compressor: about 3 dB off the loudest words, and the level given back. de_esser: at the frequency the voice's s is loudest, taking more off the harsher the s stands over the voice (4 to 9 dB, heard.cutDb). limiter: driven to -14 LUFS on the master, -16 on a clip or track, under a -1 dB true-peak ceiling; a mix already louder is turned down to it. dehum: for a recording that buzzes or hums, whether the mains are 50 or 60 Hz, how far up the buzz goes and how deep to cut, which is safer than guessing the country; 'There is no hum in this sound' is an answer, not a failure: the noise is something else, so use slates_isolate_voice on a voice. With no such effect there it adds one, last, and a dehum first. It replaces that effect's values and their keys. Run it again after changing the sound before it. For a whole chain use slates_apply_audio_preset. Returns calibration (params, and what it heard in dB or LUFS) and the effects there now. Free. Requires audio-presets; update Slates on capability refusal.",
   input: z.object({
     ...audioTargetInput,
     effectType: z.enum(CALIBRATED_EFFECTS),
@@ -13103,7 +12965,7 @@ export const autoCalibrateEffect: Operation<{
 
 const clipOrLaneInput = {
   clipId: z.string().uuid().optional().describe('One clip with sound. This or trackId.'),
-  trackId: z.string().min(1).optional().describe('A lane with sound. This or clipId.'),
+  trackId: z.string().min(1).optional().describe('A track with sound. This or clipId.'),
 }
 const savedVoiceInput = z.string().trim().min(1).describe("The saved voice's id or name (slates_list_saved_voices).")
 
@@ -13123,7 +12985,7 @@ export const saveVoice: Operation<{ action: 'save' | 'update'; projectId: string
   id: 'slates_save_voice',
   billable: false,
   description:
-    "Save how a person's voice sounds on a clip or lane, under a name, to use on their next recording in any project. It keeps voice isolation, the effects in order, Level dialogue's settings and how loud the voice was recorded, which is how the next recording is matched. Automation, dips under speech, volume and loudness matches belong to one cut and are not kept. After you build a voice sound the person likes, offer to save it. save needs name; update needs voice, and answers was, the voice as it stood before: slates_edit_voice (restore) takes it back. It listens to the sound first, about a minute for each few minutes of speech. Free. Requires saved-voices; update Slates on capability refusal.",
+    "Save how a person's voice sounds on a clip or track, under a name, to use on their next recording in any project. It keeps voice isolation, the effects in order, Level dialogue's settings and how loud the voice was recorded, which is how the next recording is matched. Automation, dips under speech, volume and loudness matches belong to one cut and are not kept. After you build a voice sound the person likes, offer to save it. save needs name; update needs voice, and answers was, the voice as it stood before: slates_edit_voice (restore) takes it back. It listens to the sound first, about a minute for each few minutes of speech. Free. Requires saved-voices; update Slates on capability refusal.",
   input: z.object({
     action: z.enum(['save', 'update']).describe('save makes a new one; update writes over one.'),
     projectId: z.string().uuid(),
@@ -13142,13 +13004,13 @@ export const applyVoice: Operation<{ projectId: string; voice: string; clipId?: 
   id: 'slates_apply_voice',
   billable: false,
   description:
-    "Make a new recording sound like the same person did last time: put a saved voice on it, even when it was recorded quieter or louder. It listens to the take, sets one gain first (Match level) so every setting after it holds the voice as it did when saved, then corrects what is left. On a lane every clip is matched, one gain for each recording. A built-in preset's id or name works too. Read voice.notes and tell the person what it says: a take too quiet or too noisy will not sound quite the same (gainDb under wantedDb is one too quiet to reach). Returns the effects written and checkpointId, which slates_timeline_restore goes back to. Free. Requires saved-voices; update Slates on capability refusal.",
+    "Make a new recording sound like the same person did last time: put a saved voice on it, even when it was recorded quieter or louder. It listens to the take, sets one gain first (Match level) so every setting after it holds the voice as it did when saved, then corrects what is left. On a track every clip is matched, one gain for each recording. A built-in preset's id or name works too. Read voice.notes and tell the person what it says: a take too quiet or too noisy will not sound quite the same (gainDb under wantedDb is one too quiet to reach). Returns the effects written and checkpointId, which slates_timeline_restore goes back to. Free. Requires saved-voices; update Slates on capability refusal.",
   input: z.object({
     projectId: z.string().uuid(),
     voice: savedVoiceInput,
     clipId: z.string().uuid().optional().describe('One clip. This, clipIds or trackId.'),
     clipIds: z.array(z.string().uuid()).min(1).optional().describe('Several clips of one timeline (a saved voice only).'),
-    trackId: z.string().min(1).optional().describe('A whole lane.'),
+    trackId: z.string().min(1).optional().describe('A whole track.'),
     includeVoiceIsolation: z.boolean().optional().describe("False leaves the sound's own noise in."),
   }).strict().refine((d) => [d.clipId, d.clipIds, d.trackId].filter((v) => v !== undefined).length === 1, { message: 'Pass exactly one of clipId, clipIds or trackId' }),
   async run(input, ctx) {
@@ -13184,7 +13046,7 @@ export const copyEffects: Operation<{ projectId: string; from: z.infer<typeof ef
   id: 'slates_copy_effects',
   billable: false,
   description:
-    "Copy the sound effects of one clip, lane or the whole mix onto others in one edit, in place of what they had. Use it when one clip sounds right and its neighbours came from the same recording. The settings go over as they are: for a recording that is quieter or louder use slates_apply_voice, which matches it first. An auto duck dip and a dialogue level are never copied, and a target keeps its own. leftOut says why any clip named was not written, and checkpointId is the way back (slates_timeline_restore). For colour, framing or a clip's volume and fades, use slates_paste_clip_settings. Free. Requires effects-copy; update Slates on capability refusal.",
+    "Copy the sound effects of one clip, track or the whole mix onto others in one edit, in place of what they had. Use it when one clip sounds right and its neighbours came from the same recording. The settings go over as they are: for a recording that is quieter or louder use slates_apply_voice, which matches it first. An auto duck dip and a dialogue level are never copied, and a target keeps its own. leftOut says why any clip named was not written, and checkpointId is the way back (slates_timeline_restore). For colour, framing or a clip's volume and fades, use slates_paste_clip_settings. Free. Requires effects-copy; update Slates on capability refusal.",
   input: z.object({
     projectId: z.string().uuid(),
     from: effectsFrom.describe('One of { clipId }, { trackId } or { master: true, timelineId }.'),
@@ -13608,158 +13470,10 @@ export const setFolderCover: Operation<{ folderId: string; assetId: string | nul
   },
 }
 
-export const updateCharacter: Operation<{
-  characterId: string
-  name?: string
-  description?: string
-  style?: string
-  voiceAssetId?: string | null
-}> = {
-  id: 'slates_update_character',
-  description:
-    'Update a character\'s name, description, style, or voice. Use slates_set_character_identity_asset for its canonical image.' + LIBRARY_TWIN('slates_update_library_item', 'edits the same row'),
-  input: z.object({
-    characterId: z.string().uuid(),
-    name: z.string().min(1).max(120).optional(),
-    description: z.string().optional(),
-    style: z.string().max(200).optional().describe(STYLE_DESCRIBE('Omit to keep the stored style.')),
-    // Agent parity for the character card's voice slot: the desktop route has
-    // taken this since 2026-08-28; the op never exposed it, so an agent could
-    // render a voice and had no way to keep it on the character.
-    voiceAssetId: z
-      .string()
-      .uuid()
-      .nullable()
-      .optional()
-      .describe('The character’s voice clip for inworld-tts-2 cloning. Null detaches it and keeps the clip.'),
-  }),
-  async run(input, ctx) {
-    return ok(
-      await ctx.desktop().post('/agent/characters/update', {
-        id: input.characterId,
-        data: {
-          name: input.name,
-          description: input.description,
-          style: input.style,
-          // Sent only when given: the route treats presence as intent, and an
-          // explicit null is the detach.
-          ...(input.voiceAssetId !== undefined ? { voiceAssetId: input.voiceAssetId } : {}),
-        },
-      })
-    )
-  },
-}
-
-export const deleteCharacter: Operation<{ characterId: string }> = {
-  id: 'slates_delete_character',
-  description: 'Delete a character from its project.' + LIBRARY_TWIN('slates_delete_library_item', 'deletes the same row'),
-  input: z.object({ characterId: z.string().uuid() }),
-  async run(input, ctx) {
-    return ok(await ctx.desktop().post('/agent/characters/delete', { id: input.characterId }))
-  },
-}
-
-export const updateEnvironment: Operation<{
-  environmentId: string
-  name?: string
-  description?: string
-  style?: string
-  referenceAssetId?: string | null
-}> = {
-  id: 'slates_update_environment',
-  description:
-    'Update a location\'s name, description, style, or bound reference image (referenceAssetId=null clears it).' + LIBRARY_TWIN('slates_update_library_item', 'edits the same row'),
-  input: z.object({
-    environmentId: z.string().uuid(),
-    name: z.string().min(1).max(120).optional(),
-    description: z.string().optional(),
-    style: z.string().max(200).optional().describe(STYLE_DESCRIBE('Omit to keep the stored style.')),
-    referenceAssetId: z.string().uuid().nullable().optional(),
-  }),
-  async run(input, ctx) {
-    return ok(
-      await ctx.desktop().post('/agent/environments/update', {
-        id: input.environmentId,
-        data: {
-          name: input.name,
-          description: input.description,
-          style: input.style,
-          referenceAssetId: input.referenceAssetId,
-        },
-      })
-    )
-  },
-}
-
-export const deleteEnvironment: Operation<{ environmentId: string }> = {
-  id: 'slates_delete_environment',
-  description: 'Delete a location from its project.' + LIBRARY_TWIN('slates_delete_library_item', 'deletes the same row'),
-  input: z.object({ environmentId: z.string().uuid() }),
-  async run(input, ctx) {
-    return ok(await ctx.desktop().post('/agent/environments/delete', { id: input.environmentId }))
-  },
-}
-
-export const listStyles: Operation<{ projectId: string }> = {
-  id: 'slates_list_styles',
-  description: 'List the looks (styles) in a Slates project.' + LIBRARY_TWIN('slates_list_library', 'lists them with every other Library item, each with its category and mention (#name for a look)'),
-  input: z.object({ projectId: z.string().uuid() }),
-  async run(input, ctx) {
-    return ok(await ctx.desktop().get('/agent/styles', { projectId: input.projectId }))
-  },
-}
-
-export const createStyle: Operation<{ projectId: string; name: string; description?: string }> = {
-  id: 'slates_create_style',
-  description: 'Older form of slates_create_library_item, which does the same for every kind and is the one to use (it takes a category and returns the #mention). Creates a new look (style) in a Slates project.',
-  input: z.object({
-    projectId: z.string().uuid(),
-    name: z.string().min(1).max(120),
-    description: z.string().optional(),
-  }),
-  async run(input, ctx) {
-    return ok(await ctx.desktop().post('/agent/styles', input))
-  },
-}
-
-export const updateStyle: Operation<{
-  styleId: string
-  name?: string
-  description?: string
-  imageAssetId?: string | null
-}> = {
-  id: 'slates_update_style',
-  description:
-    'Update a look\'s name, description, or bound reference image (imageAssetId=null clears it).' + LIBRARY_TWIN('slates_update_library_item', 'edits the same row'),
-  input: z.object({
-    styleId: z.string().uuid(),
-    name: z.string().min(1).max(120).optional(),
-    description: z.string().optional(),
-    imageAssetId: z.string().uuid().nullable().optional(),
-  }),
-  async run(input, ctx) {
-    return ok(
-      await ctx.desktop().post('/agent/styles/update', {
-        id: input.styleId,
-        data: { name: input.name, description: input.description, imageAssetId: input.imageAssetId },
-      })
-    )
-  },
-}
-
-export const deleteStyle: Operation<{ styleId: string }> = {
-  id: 'slates_delete_style',
-  description: 'Delete a look from its project.' + LIBRARY_TWIN('slates_delete_library_item', 'deletes the same row'),
-  input: z.object({ styleId: z.string().uuid() }),
-  async run(input, ctx) {
-    return ok(await ctx.desktop().post('/agent/styles/delete', { id: input.styleId }))
-  },
-}
-
 // ── The Library ─────────────────────────────────────────────────
 // One saved reference in a category the USER names (characters, locations,
-// products, looks…). The character / environment / style ops above read and
-// write the same rows and stay for published clients; new work uses these.
+// products, looks…). The character, location and look tools that came before
+// are old names of these (old-names.ts).
 
 export const listLibrary: Operation<{ projectId: string }> = {
   id: 'slates_list_library',
@@ -13782,34 +13496,39 @@ export const createLibraryItem: Operation<{
 }> = {
   id: 'slates_create_library_item',
   description:
-    'Save a reference to the Library in one of the project\'s categories (ids from slates_list_library) — a person, a location, a product, a prop, a look. Names share ONE namespace per sigil: a name whose handle is already taken comes back suffixed ("Candle 2"), so read `mention` from the result instead of assuming it. Pass imageAssetId (UUID or badge code) to bind its picture in the same call.',
+    'Save a reference to the Library: a person, a location, a product, a prop, a look. Names share ONE namespace per sigil: a name whose handle is already taken comes back suffixed ("Candle 2"), so read `mention` from the result instead of assuming it. Pass imageAssetId (UUID or badge code) to bind its picture in the same call.',
   input: z.object({
     projectId: z.string().uuid(),
-    categoryId: z.string().uuid(),
+    categoryId: z.union([z.enum(['characters', 'locations', 'looks']), z.string().uuid()]).describe("'characters', 'locations' or 'looks' files it in the project's own category of that kind, made when missing. For any other category, its id from slates_list_library."),
     name: z.string().min(1).max(120),
     description: z.string().optional(),
-    style: z.string().max(200).optional().describe('Optional free-text style instruction the sheet tools read.'),
+    style: z.string().max(200).optional().describe(STYLE_DESCRIBE('Read by the tools that make its pictures. Omitted, they keep the medium of the picture they start from.')),
     imageAssetId: z.string().min(1).optional().describe('The one image a mention attaches. UUID or badge code ("IMG-A8").'),
   }),
   async run(input, ctx) {
     await ctx.desktop().requireCapability('library', 'the Library')
-    const { imageAssetId, ...body } = input
+    const desktop = ctx.desktop()
+    const { imageAssetId, categoryId, ...body } = input
     // Resolved BEFORE the create, so an unknown code fails without leaving an
     // item behind.
     const resolved = imageAssetId ? await resolveAssetRefs(ctx, input.projectId, [imageAssetId]) : null
-    const created = await ctx.desktop().post<{ item: { id: string } }>('/agent/library/items', body)
-    if (!imageAssetId || !resolved) return ok(created)
-    return ok(
-      await ctx.desktop().post('/agent/library/items/update', {
-        id: created.item.id,
-        data: { imageAssetId: resolved.id(imageAssetId) },
-      })
-    )
+    const image = imageAssetId && resolved ? { imageAssetId: resolved.id(imageAssetId) } : {}
+    // The app finds or makes the category behind these three. The look one takes no style, and none of them answers with the mention.
+    const made = categoryId === 'characters' ? (await desktop.post<{ character: { id: string } }>('/agent/characters', body)).character
+      : categoryId === 'locations' ? (await desktop.post<{ environment: { id: string } }>('/agent/environments', body)).environment
+        : categoryId === 'looks' ? (await desktop.post<{ style: { id: string } }>('/agent/styles', body)).style
+          : null
+    if (made) {
+      return ok(await desktop.post('/agent/library/items/update', { id: made.id, data: { ...(input.style ? { style: input.style } : {}), ...image } }))
+    }
+    const created = await desktop.post<{ item: { id: string } }>('/agent/library/items', { ...body, categoryId })
+    if (!imageAssetId) return ok(created)
+    return ok(await desktop.post('/agent/library/items/update', { id: created.item.id, data: image }))
   },
 }
 
 export const updateLibraryItem: Operation<{
-  projectId: string
+  projectId?: string
   itemId: string
   name?: string
   description?: string
@@ -13825,11 +13544,11 @@ export const updateLibraryItem: Operation<{
   description:
     "Update a Library item: rename it, move it to another category (categoryId), bind its picture (imageAssetId) or its voice (voiceAssetId, an audio asset; a thing in a location category composes as an environment and carries none). null clears an asset; the asset itself stays. Moving between a 'thing' and a 'look' category flips the sigil (@ ↔ #), and moving a thing into or out of a 'location'-template category changes what it composes as. A rename changes its handle. In every case each saved Shot that mentions the item is rewritten to match (the mention in its prompt, and its mention id), and the result's `move` reports `shotsMentioning`, `shotsRetagged` and the old and new `mention`: tell the user what changed. Pass retagShots:false to leave Shots alone; they then show the item as missing until it is mentioned again. Moving it back, or renaming it back, undoes the rewrite. extraAssetIds sets the item's extra pictures (the whole ordered list; [] clears; a mention still sends only its picture) and palette its colours (up to six; [] clears; shown and read, never sent to a model).",
   input: z.object({
-    projectId: z.string().uuid().describe('The project the item is in — asset codes resolve against it.'),
+    projectId: z.string().uuid().optional().describe("The item's project, which asset codes are read in. Defaults to the open project."),
     itemId: z.string().uuid(),
     name: z.string().min(1).max(120).optional(),
     description: z.string().optional(),
-    style: z.string().max(200).optional(),
+    style: z.string().max(200).optional().describe(STYLE_DESCRIBE('Omit to keep the stored one.')),
     categoryId: z.string().uuid().optional(),
     retagShots: z.boolean().optional().describe('Only with categoryId or name. Default true: Shots that mention the item follow a move or a rename that changes how it is mentioned.'),
     imageAssetId: z.string().min(1).nullable().optional().describe('UUID or badge code; null clears.'),
@@ -13843,7 +13562,7 @@ export const updateLibraryItem: Operation<{
       await ctx.desktop().requireCapability('product-intake', "a Library item's extra pictures and colours")
     }
     const refs = [input.imageAssetId, input.voiceAssetId, ...(input.extraAssetIds ?? [])].filter((r): r is string => typeof r === 'string')
-    const resolved = await resolveAssetRefs(ctx, input.projectId, refs)
+    const resolved = await resolveAssetRefs(ctx, input.projectId, refs, { anyProject: true })
     const asset = (ref: string | null | undefined): string | null | undefined =>
       typeof ref === 'string' ? resolved.id(ref) : ref
     return ok(
@@ -13858,6 +13577,8 @@ export const updateLibraryItem: Operation<{
           // Sent only when given: the route treats presence as intent, and an
           // explicit null is the clear.
           ...(input.imageAssetId !== undefined ? { imageAssetId: asset(input.imageAssetId) } : {}),
+          // The expression sheet was drawn from the picture this one replaces.
+          ...(input.imageAssetId ? { sheetAssetId: null } : {}),
           ...(input.voiceAssetId !== undefined ? { voiceAssetId: asset(input.voiceAssetId) } : {}),
           ...(input.extraAssetIds !== undefined ? { extraAssetIds: input.extraAssetIds.map((ref) => resolved.id(ref)) } : {}),
           ...(input.palette !== undefined ? { palette: input.palette } : {}),
@@ -14033,11 +13754,20 @@ export const getReferenceBreakdown: Operation<{ projectId: string; assetId: stri
   },
 }
 
+interface BreakdownRun {
+  breakdown: { segments: unknown[]; sourceCode?: string | null }
+  board: { storyboardId: string; shotCodes: string[]; timing: string[]; warnings: string[] } | null
+  reused: boolean
+  source: { url: string; kind: string; videoUrl: string } | null
+}
+
 export const breakDownReference: Operation<{
-  projectId: string
+  projectId?: string
   assetId?: string
   filePath?: string
   url?: string
+  adId?: string
+  platform?: 'meta' | 'google'
   build?: boolean
   transcribe?: boolean
   name?: string
@@ -14051,17 +13781,19 @@ export const breakDownReference: Operation<{
   id: 'slates_break_down_reference',
   billable: false,
   description:
-    "Start from a reference ad: break a finished video into a new board with one Shot per cut, as the clip's Break down into shots command does, so the user can remake it with their own product. Each Shot is postered with its cut's keyframe (a poster only, never a reference or first frame), named by its seconds in the reference, and holds the words heard in that cut on the Script page. Nothing is generated and nothing spends: the result carries the board's quote, the Shot codes and each timing gap in words (a cut shorter than the model's shortest length). Local and free; the first transcription can take minutes. Name the reference by assetId, filePath or url, one of them: a url is fetched into the project's Media first, and works for a Meta Ad Library ad link (facebook.com/ads/library/?id=...) or a direct link to a video file; TikTok Creative Center, YouTube and TikTok post links are refused with the reason (download the video, then pass filePath). The result's source names the link, its kind and the video file it fetched. build false saves each cut's keyframe and first-and-last composite to a frames folder and returns the cuts, without a board: look at them with slates_get_asset_image, then call again with build (the frames are reused) and `cuts` (each cut's description, written for the user's product, becomes its Shot's prompt; onScreenText becomes a direction line), `sections` (headings) and `roles` (who or what recurs; itemId points the role at the user's own Library item). A still becomes one Shot. Generate only after the user approves the quote (slates_generate_from_shots). To be able to stop a run, name it with jobId; cancel true with that jobId (and projectId, nothing else) stops it at its next step, removing its frames and any video it fetched, until its board build starts (too late then: the board is kept).",
+    "Start from a reference ad: break a finished video into a new board with one Shot per cut, so the user can remake it with their own product. Each Shot is postered with its cut's keyframe (a poster only, never a reference or first frame), named by its seconds in the reference, and holds the words heard in that cut on the Script page. Nothing is generated and nothing spends: the result carries the board's quote, the Shot codes and each timing gap in words (a cut shorter than the model's shortest length). Local and free; the first transcription can take minutes. Name the reference by one of assetId, filePath, url or adId (an ad from slates_find_winning_ads): a url or an ad is fetched into the project's Media first. A url is an ad's page in the Meta Ad Library (facebook.com/ads/library/?id=...) or a video file's own address; TikTok Creative Center, YouTube and TikTok post links are refused with the reason (download the video, then pass filePath). build false saves each cut's keyframe and first-and-last composite to a frames folder and returns the cuts, without a board: look at them with slates_look_at_assets, then call again with build (the frames are reused) and `cuts` (each cut's description, written for the user's product, becomes its Shot's prompt; onScreenText becomes a direction line), `sections` (headings) and `roles` (who or what recurs; itemId points the role at the user's own Library item). A still becomes one Shot. Generate only after the user approves the quote (slates_generate_from_shots). To be able to stop a run, name it with jobId; cancel true with that jobId (and projectId, nothing else) stops it at its next step, removing its frames and any video it fetched, until its board build starts (too late then: the board is kept).",
   input: z
     .object({
-      projectId: z.string().uuid(),
-      assetId: z.string().min(1).optional().describe('A video or picture already in the project: its code (VID-V3) or id. Give this, filePath or url.'),
+      projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
+      assetId: z.string().min(1).optional().describe('A video or picture already in the project: its code (VID-V3) or id.'),
       filePath: localFile('filePath', [...MEDIA_EXTENSIONS.video, ...MEDIA_EXTENSIONS.image]).optional().describe('An absolute path to a video or picture on this computer; it is imported first.'),
       url: z
         .string()
         .url()
         .optional()
         .describe('A link to the reference: a Meta Ad Library ad or a direct video file link, fetched and imported first. Creative Center and post links are refused with the reason.'),
+      adId: z.string().trim().min(1).optional().describe('An ad from slates_find_winning_ads. To add cuts, sections or roles, or leave the words out, break it down with build false, then call again with the assetId it was fetched as.'),
+      platform: z.enum(['meta', 'google']).optional().describe('Where the adId is from. Default meta.'),
       build: z.boolean().optional().describe('false: save the frames and return the cuts, with no board. Default true.'),
       transcribe: z.boolean().optional().describe('Hear the words when no transcript is stored. Default true.'),
       name: z.string().min(1).max(80).optional().describe("The board's name. Defaults to the reference's."),
@@ -14107,18 +13839,22 @@ export const breakDownReference: Operation<{
       return ok(c, c.cancelled ? `Stopping breakdown ${c.jobId}: it ends at its next step, its frames and any fetched video removed.` : `Nothing to stop: no breakdown named ${c.jobId} is running, or it has reached its board build, which finishes and keeps the board.`)
     }
     if (input.jobId) await ctx.desktop().requireCapability('reference-cancel', 'naming a reference breakdown so it can be stopped')
-    if ([input.assetId, input.filePath, input.url].filter(Boolean).length !== 1) {
-      throw new Error('Give exactly one of assetId (a video or picture in the project), filePath or url.')
+    if ([input.assetId, input.filePath, input.url, input.adId].filter(Boolean).length !== 1) {
+      throw new Error('Give exactly one of assetId (a video or picture in the project), filePath, url or adId (slates_find_winning_ads).')
+    }
+    if (input.platform && !input.adId) throw new Error('platform says where an adId is from: give the adId too, or leave platform out.')
+    if (input.adId) {
+      await ctx.desktop().requireCapability('winning-ads', WINNING_ADS)
+      const alone = (['cuts', 'sections', 'roles', 'transcribe'] as const).filter((field) => input[field] !== undefined)
+      if (alone.length) throw new Error(`${alone.join(', ')} cannot go with adId. Break the ad down with build false first, then call again with the assetId it was fetched as (breakdown.sourceAssetId) and ${alone.join(', ')}.`)
     }
     const assetId = input.assetId ? (await resolveAssetRefs(ctx, input.projectId, [input.assetId])).id(input.assetId) : input.assetId
     // Every Shot is stored under this id, as the desktop knows it (`desktopModelId`).
     const seat = await desktopModelId(ctx.desktop(), input.model, `a breakdown's Shots on ${input.model}`)
-    const r = await ctx.desktop().post<{
-      breakdown: { segments: unknown[]; sourceCode?: string | null }
-      board: { storyboardId: string; shotCodes: string[]; timing: string[]; warnings: string[] } | null
-      reused: boolean
-      source: { url: string; kind: string; videoUrl: string } | null
-    }>('/agent/reference/breakdown', { ...input, assetId, model: seat.model, cancel: undefined })
+    const request = { ...input, assetId, model: seat.model, cancel: undefined }
+    const r = await (input.adId
+      ? ctx.desktop().post<BreakdownRun>('/agent/reference/winning-ads/breakdown', request)
+      : ctx.desktop().post<BreakdownRun>('/agent/reference/breakdown', request))
     const cuts = r.breakdown.segments.length
     const fetched = r.source ? `Fetched the ${r.source.kind === 'meta' ? 'Meta Ad Library ad' : 'video link'} into Media as ${r.breakdown.sourceCode ?? 'a video'}. ` : ''
     const head = r.board
@@ -14379,12 +14115,31 @@ export const batchUpdateFrames: Operation<{
   },
 }
 
-export const deleteFrame: Operation<{ frameId: string }> = {
-  id: 'slates_delete_frame',
-  description: 'Delete a Shot by deleting its slot (frame): this is the delete-Shot tool, and it also removes an exploration slot. The takes stay in Media. Ctrl+Z in the app brings back only a Shot the user deleted there, never one you delete, so confirm with the user first.',
-  input: z.object({ frameId: z.string().uuid() }),
+export const deleteShot: Operation<{ shotId?: string; frameId?: string; projectId?: string }> = {
+  id: 'slates_delete_shot',
+  description: "Delete a Shot from its board: name it by shotId, or by frameId, its slot on the board (which also removes an exploration slot). Its takes stay in Media. Nothing brings the Shot back: Ctrl+Z in the app undoes only a delete the user made there, so confirm with the user first.",
+  input: z.object({
+    shotId: z.string().min(1).optional().describe('The Shot: its code (SHOT-A3) or id. Give this or frameId.'),
+    frameId: z.string().uuid().optional().describe('The slot (slates_get_storyboard_with_frames). Every Shot in it goes.'),
+    projectId: z.string().uuid().optional().describe(SHOT_PROJECT_DESCRIBE),
+  }).strict(),
   async run(input, ctx) {
-    return ok(await ctx.desktop().post('/agent/frames/delete', { id: input.frameId }))
+    if (!input.shotId === !input.frameId) throw new Error('Give one of shotId or frameId.')
+    const desktop = ctx.desktop()
+    const remove = async (frameId: string) => ok(await desktop.post('/agent/frames/delete', { id: frameId }))
+    if (input.frameId) return remove(input.frameId)
+    const shot = await shotReader(desktop, input.shotId!, input.projectId)()
+    // The app deletes a Shot by its slot, and a slot takes every Shot in it.
+    const sharing = new Set<string>()
+    for (const frameId of shot.frameIds ?? []) {
+      const others = (await desktop.get<{ shots: ShotSummary[] }>('/agent/shots', { frameId })).shots.filter((other) => other.id !== shot.id)
+      if (others.length === 0) return remove(frameId)
+      for (const other of others) sharing.add(other.code ?? other.id)
+    }
+    const name = shot.code ?? shot.id
+    throw new Error(sharing.size
+      ? `${name} was not deleted: it shares its slot with ${[...sharing].join(', ')}, which would go too. Ask the user to delete it in the app, or pass the slot's frameId to delete them all.`
+      : `${name} was not deleted: it has no slot on a board.`)
   },
 }
 
@@ -14497,7 +14252,7 @@ function shotParamsShape(described: boolean): z.ZodRawShape {
     ),
     audioDurationSeconds: d(
       z.number().int().min(1).max(120).optional(),
-      'Audio lane. On seed-audio-1.5 the requested duration IS the bill.'
+      'Audio Shots only. On seed-audio-1.5 the requested duration IS the bill.'
     ),
     // The TTS voice — the same three fields slates_generate_audio takes, so a
     // Shot is the audio call, serialized. Exactly one of them, enforced at fire.
@@ -14830,7 +14585,6 @@ function assertShotCapabilities(
   return err ? ok(err) : null
 }
 
-const SHOT_PROJECT_DESCRIBE = "The Shot's project. A SHOT-A code is unique only within its project, so pass this with a code."
 
 /**
  * The Shot a ref names, read at most once per call. A SHOT-A code is unique only
@@ -14920,6 +14674,8 @@ interface ShotSummary {
   position: number | null
   /** Where the window puts it on the board ("2C": scene number, slot letter). Absent from a desktop older than 1.6.1. */
   place?: string | null
+  /** Its slots on the board. */
+  frameIds?: string[]
 }
 
 /**
@@ -16602,8 +16358,8 @@ export function resolveGuideTopic(topic: string): string | null {
     return 'slates-prompting-elevenlabs'
   }
   // ⚠️ 2.5 BEFORE the generic `seedance` prefix — the same ordering trap as
-  // seed-audio-before-seedance above. Falling through silently hands the 2.0
-  // guide to 2.5, whose limits, resolutions and task types are all different.
+  // seed-audio-before-seedance above. 2.0 is matched by its number, and a bare
+  // `seedance` opens the default model's guide, 2.5.
   if (
     t.startsWith('seedance-2.5') ||
     t.startsWith('seedance-25') ||
@@ -16613,8 +16369,9 @@ export function resolveGuideTopic(topic: string): string | null {
   ) {
     return 'slates-prompting-seedance-2-5'
   }
-  if (/^seedance-2[.\-]6(?:\b|$)/.test(t)) return 'slates-prompting-seedance-2-6'
-  if (t.startsWith('seedance')) return 'slates-prompting-seedance'
+  if (/^seedance[- ]?2[.\-]?6(?:\b|$)/.test(t)) return 'slates-prompting-seedance-2-6'
+  if (/^seedance[- ]?2(?:[.\-]0)?(?:-|$)/.test(t)) return 'slates-prompting-seedance'
+  if (t.startsWith('seedance')) return 'slates-prompting-seedance-2-5'
   // Style names → the per-style prompting guide (photoreal/anime/painterly/
   // 3d-render across Seedance/Kling/Nano Banana). Matches the style-library ids plus
   // the obvious spellings users type.
@@ -16919,7 +16676,7 @@ export const loadTools: Operation<{ group?: OperationGroup; query?: string; name
       const matches = ranked.map(({ op }) => ({ name: op.id, description: op.description.split(/(?<=\.)\s/)[0], billable: !!op.billable, annotations: op.annotations }))
       return ok({ matches }, matches.map((o) => `${o.name}: ${o.description}`).join('\n') || 'No matching tools. Try another task description.')
     }
-    const names = input.names ?? OPERATION_GROUPS[input.group!]
+    const names = [...new Set((input.names ?? OPERATION_GROUPS[input.group!]).map(currentName))]
     const unknown = names.filter((id) => !ALL_OPERATIONS.some((op) => op.id === id))
     if (unknown.length) {
       // Name the real tools a guessed name was reaching for. On 2026-10-07 the
@@ -17191,9 +16948,7 @@ export const ALL_OPERATIONS: ReadonlyArray<Operation<unknown>> = [
   getPack as unknown as Operation<unknown>,
   setProjectPack as unknown as Operation<unknown>,
   listAssets as unknown as Operation<unknown>,
-  getAssetImage as unknown as Operation<unknown>,
-  getAssetsBatch as unknown as Operation<unknown>,
-  getAssetVideoFrames as unknown as Operation<unknown>,
+  lookAtAssets as unknown as Operation<unknown>,
   uploadReferenceImage as unknown as Operation<unknown>,
   updateAsset as unknown as Operation<unknown>,
   saveExternalImage as unknown as Operation<unknown>,
@@ -17212,11 +16967,6 @@ export const ALL_OPERATIONS: ReadonlyArray<Operation<unknown>> = [
   moveAssetsToProject as unknown as Operation<unknown>,
   copyAssetsToProject as unknown as Operation<unknown>,
   moveEntityToProject as unknown as Operation<unknown>,
-  listCharacters as unknown as Operation<unknown>,
-  createCharacter as unknown as Operation<unknown>,
-  setCharacterIdentity as unknown as Operation<unknown>,
-  listEnvironments as unknown as Operation<unknown>,
-  createEnvironment as unknown as Operation<unknown>,
   generateCharacterIdentity as unknown as Operation<unknown>,
   generateEnvironmentPlate as unknown as Operation<unknown>,
   listStoryboards as unknown as Operation<unknown>,
@@ -17267,7 +17017,7 @@ export const ALL_OPERATIONS: ReadonlyArray<Operation<unknown>> = [
   upscaleImage as unknown as Operation<unknown>,
   getReviewPacket as unknown as Operation<unknown>,
   resolveReviewNote as unknown as Operation<unknown>,
-  getAdWinners as unknown as Operation<unknown>,
+  getMyAdResults as unknown as Operation<unknown>,
   getClientAdReport as unknown as Operation<unknown>,
   exportGoogleAdsEditorCsv as unknown as Operation<unknown>,
   setRecipeVerdict as unknown as Operation<unknown>,
@@ -17285,7 +17035,6 @@ export const ALL_OPERATIONS: ReadonlyArray<Operation<unknown>> = [
   getDiagnosticsStatus as unknown as Operation<unknown>,
   findWinningAds as unknown as Operation<unknown>,
   listWinningAdNiches as unknown as Operation<unknown>,
-  breakDownWinningAd as unknown as Operation<unknown>,
   getTimeline as unknown as Operation<unknown>,
   getTimelineLoudness as unknown as Operation<unknown>,
   addClipToTimeline as unknown as Operation<unknown>,
@@ -17376,14 +17125,6 @@ export const ALL_OPERATIONS: ReadonlyArray<Operation<unknown>> = [
   renameFolder as unknown as Operation<unknown>,
   deleteFolder as unknown as Operation<unknown>,
   setFolderCover as unknown as Operation<unknown>,
-  updateCharacter as unknown as Operation<unknown>,
-  deleteCharacter as unknown as Operation<unknown>,
-  updateEnvironment as unknown as Operation<unknown>,
-  deleteEnvironment as unknown as Operation<unknown>,
-  listStyles as unknown as Operation<unknown>,
-  createStyle as unknown as Operation<unknown>,
-  updateStyle as unknown as Operation<unknown>,
-  deleteStyle as unknown as Operation<unknown>,
   listLibrary as unknown as Operation<unknown>,
   createLibraryItem as unknown as Operation<unknown>,
   updateLibraryItem as unknown as Operation<unknown>,
@@ -17404,7 +17145,7 @@ export const ALL_OPERATIONS: ReadonlyArray<Operation<unknown>> = [
   reorderScenes as unknown as Operation<unknown>,
   updateFrame as unknown as Operation<unknown>,
   batchUpdateFrames as unknown as Operation<unknown>,
-  deleteFrame as unknown as Operation<unknown>,
+  deleteShot as unknown as Operation<unknown>,
   // ── Shots: the prompt bar, serialized ────────────────────────────────
   // Beside the storyboard ops because that is the neighbourhood they belong to
   // — structure, not spend. The one that spends sits last in the group.
@@ -17513,4 +17254,34 @@ for (const op of ALL_OPERATIONS) {
   }
 }
 
+// ── A tool by the name it was called by ─────────────────────────
+//
+// Every host looks a tool up here. A name from before a merge gives back the
+// tool that replaced it (the same object, so what it costs, asks and is gated on
+// is the new tool's), with its arguments turned into the new shape.
+
+const OPS_BY_ID = new Map(ALL_OPERATIONS.map((op) => [op.id, op]))
+for (const { id, to } of OLD_NAMES) {
+  if (OPS_BY_ID.has(id)) throw new Error(`[operations] ${id} is both a tool and an old name. Drop one.`)
+  if (!OPS_BY_ID.has(to)) throw new Error(`[operations] The old name ${id} points at ${to}, which is not a tool.`)
+}
+
+export interface NamedOperation {
+  op: Operation<unknown>
+  /** The arguments as `op` takes them. */
+  input: (given: unknown) => unknown
+}
+
+export function operationNamed(name: string): NamedOperation | undefined {
+  const old = oldName(name)
+  const op = OPS_BY_ID.get(old?.to ?? name)
+  if (!op) return undefined
+  return {
+    op,
+    input: (given) =>
+      old && typeof given === 'object' && given !== null && !Array.isArray(given) ? old.input(given as Record<string, unknown>) : given,
+  }
+}
+
+export { currentName, OLD_NAMES, withCurrentNames, type OldName } from './old-names.js'
 export { toolDefinitions, toolDefinition, groupFor, tierFor, OPERATION_GROUPS, GROUP_SUMMARY, type ToolDefinition, STARTUP_TOOL_IDS } from './surface.js'

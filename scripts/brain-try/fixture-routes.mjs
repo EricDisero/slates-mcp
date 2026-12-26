@@ -4,9 +4,10 @@
 // analysis run and no ad account: an empty answer where the route gives one, else the route's own error, with the
 // status slate's agent server picks for it. Every handler names its source in slate/src/main/agent/.
 
-import { existsSync, readFileSync } from 'node:fs'
-import { createRequire, stripTypeScriptTypes } from 'node:module'
+import { existsSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { join } from 'node:path'
+import { loadTypeScriptModule } from '../load-typescript.mjs'
 
 /**
  * The fixture's errors, with the status slate's agent server sends for each (src/main/agent/server.ts): 400 when the
@@ -16,7 +17,7 @@ import { join } from 'node:path'
  * from before the tags answered 400 only for text `errorClass` reads as `invalid_input`, and so does this.
  */
 export async function agentErrors(desktopDir) {
-  const scrub = await importTs(join(desktopDir, 'src', 'shared', 'telemetryScrub.ts'))
+  const scrub = loadTypeScriptModule(join(desktopDir, 'src', 'shared', 'telemetryScrub.ts'))
   const status = scrub.agentFailureReason
     ? (error) => (scrub.isCallerFault(scrub.agentFailureReason(error)) ? 400 : 500)
     : (error) => (scrub.errorClass(error.message) === 'invalid_input' ? 400 : 500)
@@ -28,7 +29,7 @@ export async function agentErrors(desktopDir) {
 
 /** slate's delivery sizes (src/shared/deliveryFormats.ts), read from the desktop checkout like its error statuses. */
 export async function desktopDelivery(desktopDir) {
-  return (await importTs(join(desktopDir, 'src', 'shared', 'deliveryFormats.ts'))).deliveryFormat
+  return loadTypeScriptModule(join(desktopDir, 'src', 'shared', 'deliveryFormats.ts')).deliveryFormat
 }
 
 /** slate's look check (src/shared/lookCheck.ts), bundled with the desktop checkout's own esbuild; null for a desktop from before it. */
@@ -39,19 +40,6 @@ export async function desktopLook(desktopDir) {
   const { outputFiles } = await build({ entryPoints: [entry], bundle: true, write: false, format: 'esm', platform: 'node', logLevel: 'silent', tsconfigRaw: {}, alias: { '@shared': join(desktopDir, 'src', 'shared') } })
   const { lookCheck, lookNoteForAgent } = await import(`data:text/javascript;base64,${Buffer.from(outputFiles[0].contents).toString('base64')}`)
   return (targets) => { const look = lookCheck(targets); return { look, lookNote: look ? lookNoteForAgent(look) : null } }
-}
-
-/** A TypeScript module with no imports of its own, types stripped (Node 22.13+), without the experimental notice. */
-async function importTs(file) {
-  const emit = process.emitWarning
-  process.emitWarning = (warning, ...rest) => {
-    if ((rest[0]?.type ?? rest[0]) !== 'ExperimentalWarning') emit.call(process, warning, ...rest)
-  }
-  try {
-    return await import(`data:text/javascript,${encodeURIComponent(stripTypeScriptTypes(readFileSync(file, 'utf8')))}`)
-  } finally {
-    process.emitWarning = emit
-  }
 }
 
 /**

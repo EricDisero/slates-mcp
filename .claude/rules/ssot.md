@@ -108,7 +108,7 @@ Each one moved a fact to a single home and left a rebuild-and-publish obligation
     once the agent has read the refusal.
   - Generation results name the review op. Three different pointers, because what the agent already
     HAS differs: a blocking image generation returns the pixels inline ("look at what you have"), a
-    video generation returns none ("call `slates_get_asset_video_frames`"), a background submission
+    video generation returns none ("call `slates_look_at_assets`"), a background submission
     has no asset yet. Telling the agent to re-fetch something already in its context buys a wasted
     turn and teaches the wrong habit.
   - **Measured A/B**, `cheap-image` at k=8, same brain, same day, same scorer: with enforcement OFF,

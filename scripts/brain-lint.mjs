@@ -27,7 +27,10 @@
 //      added) carries a `<!-- src: what it came from, YYYY-MM-DD -->` comment, inline or on the
 //      line right after it (agents never see comments).
 //   9. every tool has a guide that names it, or a line in brain-unnamed-ops.json saying it is
-//      housekeeping: a paid-for tool no guide names is one the Director never offers.
+//      housekeeping: a paid-for tool no guide names is one the Director never offers. A guide may
+//      name a tool as it was called before a merge (packages/shared/src/operations/old-names.ts);
+//  10. no brain guide names a tool newer than the package slate pins: the brain is served to the app
+//      people already have, whose agent would be sent after a tool it lacks. It keeps the old name.
 //
 // A pinned overlap that has since shrunk prints a warning, so the pin gets lowered (Eric's call).
 //
@@ -49,6 +52,7 @@ import { loadTypeScriptModule } from './load-typescript.mjs'
 import { guideCopyProblems } from './brain-prices.mjs'
 import { selfTestServedGuides, servedGuideProblems } from './served-guide-lint.mjs'
 import { brainOrSkip, readAllSkills, readSkillDir } from './brain-source.mjs'
+import { desktopSource } from './desktop-source.mjs'
 
 const REPO = join(import.meta.dirname, '..')
 export const ROUTER = 'slates-start-here'
@@ -59,6 +63,8 @@ export const CAPS = { directorWords: 300, routerWords: SHAPE.caps.fileWords.rout
 const BRAIN_CHECK = loadTypeScriptModule(join(REPO, 'packages', 'shared', 'src', 'skills', 'brain-check.ts'))
 
 const { parseGuideBans } = loadTypeScriptModule(join(REPO, 'packages/shared/src/prompts/guide-bans.ts'))
+
+const { OLD_NAMES, withCurrentNames } = loadTypeScriptModule(join(REPO, 'packages/shared/src/operations/old-names.ts'))
 
 const OPERATIVE_RE = /<!--\s*@operative:start\s*-->([\s\S]*?)<!--\s*@operative:end\s*-->/
 const CARD_START_RE = /<!--\s*@card:start\s*-->/
@@ -551,7 +557,30 @@ function toolProblems(skills) {
   if (ops.length < 200) throw new Error(`found only ${ops.length} tools in operations/index.ts: the pattern no longer matches`)
   const text = Object.values(skills).join('\n') + readFileSync(join(REPO, 'packages/shared/src/prompts/agent-doctrine.ts'), 'utf8')
   const { housekeeping } = JSON.parse(readFileSync(join(import.meta.dirname, 'brain-unnamed-ops.json'), 'utf8'))
-  return unnamedOps(ops, text, housekeeping)
+  return unnamedOps(ops, withCurrentNames(text), housekeeping)
+}
+
+/** Whether `^a.b.c` can install only versions older than `since`. */
+function olderPin(pin, since) {
+  const [have, want] = [pin, since].map((v) => v.match(/\d+/g).map(Number))
+  const at = want.findIndex((n, i) => n !== have[i])
+  return at >= 0 && have[at] < want[at]
+}
+
+/** Brain guides naming a tool under a name the package slate pins does not have yet. */
+function tooNewNames(guides, pin, table = OLD_NAMES) {
+  const unreleased = table.filter(({ since }) => since && olderPin(pin, since))
+  return Object.entries(guides).flatMap(([name, text]) => [...new Set(text.match(/\bslates_[a-z0-9_]+/g) ?? [])].flatMap((id) => {
+    const rows = unreleased.filter(({ to }) => to === id)
+    return rows.length ? [`${name}: names ${id}, new in ${rows[0].since}, and the app people have pins ${pin}. Name ${rows.map((row) => row.id).join(' or ')} until slate pins ${rows[0].since}`] : []
+  }))
+}
+
+function tooNewProblems() {
+  const dir = brainOrSkip('brain-lint')
+  if (!dir) return []
+  const pin = JSON.parse(readFileSync(desktopSource('package.json'), 'utf8')).dependencies['@slatesvideo/shared']
+  return tooNewNames(readSkillDir(dir), pin)
 }
 
 function selfTestTools() {
@@ -559,6 +588,16 @@ function selfTestTools() {
   if (got(['slates_a', 'slates_a_b'], 'use `slates_a_b`', []) !== 1) throw new Error('self-test: a tool named only inside a longer name was not caught')
   if (got(['slates_a'], '', ['slates_a']) !== 0) throw new Error('self-test: a listed tool was refused')
   if (got(['slates_a'], 'slates_a', ['slates_a', 'slates_gone']) !== 2) throw new Error('self-test: a stale list line was not caught')
+  const old = OLD_NAMES.find(({ since }) => since)
+  if (got([old.to], withCurrentNames(`use \`${old.id}\``), []) !== 0) throw new Error('self-test: a tool named by its old name counted as unnamed')
+  const table = [{ id: 'slates_old', to: 'slates_new', since: '0.7.40' }, { id: 'slates_older', to: 'slates_was_there' }]
+  for (const [pin, text, want] of [
+    ['^0.7.39', '`slates_new`', 1], ['^0.7.40', '`slates_new`', 0], ['^0.8.0', '`slates_new`', 0], ['^0.6.99', '`slates_new`', 1],
+    ['^0.7.39', '`slates_old`', 0], ['^0.7.39', '`slates_was_there` and `slates_new_thing`', 0],
+  ]) {
+    const found = tooNewNames({ a: text }, pin, table).length
+    if (found !== want) throw new Error(`self-test: ${text} with slate on ${pin} gave ${found} problem(s), wanted ${want}`)
+  }
 }
 
 function measure(skills) {
@@ -584,7 +623,7 @@ function main() {
   const skills = readSkills()
   if (process.argv.includes('--measure')) return measure(skills)
   const added = addedSinceBoth(skills)
-  const failures = [...lintBrain(skills, { added }), ...toolProblems(skills)]
+  const failures = [...lintBrain(skills, { added }), ...toolProblems(skills), ...tooNewProblems()]
   for (const warning of pinWarnings(skills)) console.warn(`brain lint warning: ${warning}`)
   if (failures.length) {
     console.error(`brain lint: ${failures.length} problem(s):\n  ${failures.join('\n  ')}`)

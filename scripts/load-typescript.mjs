@@ -22,8 +22,9 @@ export function loadTypeScriptModule(path, { onSource } = {}) {
     const sourceRequire = (specifier) => {
       if (specifier.startsWith('.')) {
         const requested = resolve(dirname(filename), specifier)
-        const candidate = requested.replace(/\.js$/, '.ts')
-        if (candidate.endsWith('.ts') && existsSync(candidate)) return load(candidate)
+        // This package writes './x.js', the desktop './x'.
+        const candidate = [requested.replace(/\.js$/, '.ts'), `${requested}.ts`].find((path) => path.endsWith('.ts') && existsSync(path))
+        if (candidate) return load(candidate)
       }
       return nativeRequire(specifier)
     }

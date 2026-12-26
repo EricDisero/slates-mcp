@@ -1,0 +1,250 @@
+// The names tools had before a merge (packages/shared/src/operations/old-names.ts), and the tools they became:
+//   1  every old name hands back the very tool that replaced it, and none is listed, searched, grouped or completed
+//   2  a call in the old shape reaches the app as it did before the merge, and a refusal it had still refuses
+//   3  what the merged tools add: Shots by code, words for a category, a winning ad by its adId
+//   4  the two real hosts, the MCP server and the CLI, run an old name; after the lookup neither reads the name it was called by
+//   5  a guide that names an old tool is served with the name on the tool list
+// Runs against the built packages. An app older than the tool's routes is agent-surface-lockstep-check's subject.
+import assert from 'node:assert/strict'
+import { execFile, spawn } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+// A home of its own, set before the shared package reads it.
+const home = mkdtempSync(join(tmpdir(), 'slates-old-names-'))
+process.on('exit', () => rmSync(home, { recursive: true, force: true, maxRetries: 3 }))
+Object.assign(process.env, { HOME: home, USERPROFILE: home, APPDATA: join(home, 'AppData', 'Roaming') })
+
+const shared = await import('../packages/shared/dist/index.js')
+const { searchTools } = await import('../packages/shared/dist/operations/surface.js')
+const { prepareOpCall } = await import('../packages/cli/dist/commands/op.js')
+const { ALL_OPERATIONS, OLD_NAMES, operationNamed } = shared
+
+const id = (n) => `aaaaaaaa-aaaa-4aaa-8aaa-${String(n).padStart(12, '0')}`
+const [projectId, itemId, frameId, shotId, other] = [1, 2, 3, 4, 5].map(id)
+const picture = { id: id(11), code: 'IMG-A1', type: 'image', label: 'Bench', projectId }
+const second = { id: id(12), code: 'IMG-A2', type: 'image', label: 'Door', projectId }
+const clip = { id: id(13), code: 'VID-V1', type: 'video', label: 'Walk', projectId }
+const sound = { id: id(14), code: 'AUD-S1', type: 'audio', label: 'Rain', projectId }
+const assets = [picture, second, clip, sound]
+
+// ── 1. One tool, two names ──
+const listed = new Set(ALL_OPERATIONS.map((op) => op.id))
+for (const { id: old, to } of OLD_NAMES) {
+  assert.ok(operationNamed(old).op === ALL_OPERATIONS.find((op) => op.id === to), `${old} is ${to} itself, so it costs, asks and is gated as it`)
+  assert.ok(!listed.has(old), `${old} is not on the tool list`)
+  assert.ok(!Object.values(shared.operations.OPERATION_GROUPS).flat().includes(old), `${old} is in no group`)
+  assert.ok(!searchTools(ALL_OPERATIONS, old.replace(/^slates_/, '').replaceAll('_', ' ')).some(({ op }) => op.id === old))
+  const loaded = await operationNamed('slates_load_tools').op.run({ names: [old] }, {})
+  assert.deepEqual(loaded.data.tools.map((tool) => tool.name), [to], `loading ${old} gives the tool that replaced it`)
+  assert.ok(shared.toolDefinitions(ALL_OPERATIONS, { surface: 'desktop', names: [old] }).some((tool) => tool.name === to), `the Director keeps ${to} loaded under ${old}`)
+}
+assert.equal(operationNamed('slates_missing'), undefined)
+
+/** Calls a tool by any name, as a host does, against an app that notes what it is sent. */
+async function call(name, given, { flags, without, shots = {} } = {}) {
+  const sent = []
+  const look = (asset) => ({ asset_id: asset.id, code: asset.code, label: asset.label, file_path: `/tmp/${asset.code}`, data: asset.code, mimeType: 'image/png', bytes: 3 })
+  const byId = (wanted) => {
+    const asset = assets.find((a) => a.id === wanted)
+    if (!asset) throw new Error(`Asset not found: ${wanted}`)
+    return asset
+  }
+  const answers = {
+    'GET /agent/assets': () => ({ assets }),
+    'GET /agent/assets/path': (q) => ({ type: byId(q.id).type }),
+    'GET /agent/assets/image': (q) => look(byId(q.id)),
+    'POST /agent/assets/batch-images': (b) => ({ images: b.ids.map((one) => look(byId(one))), errors: [] }),
+    'GET /agent/assets/video-frames': (q) => {
+      const { data, mimeType, bytes, ...row } = look(byId(q.id))
+      return { ...row, duration_seconds: 8, frames: Array.from({ length: q.count }, (_, i) => ({ data: `${data}-${i}`, mimeType, bytes, timestamp_seconds: i })) }
+    },
+    'GET /agent/shots/get': (q) => ({ shot: { id: shotId, code: q.id, projectId, frameIds: Object.keys(shots) } }),
+    'GET /agent/shots': (q) => ({ shots: shots[q.frameId] }),
+    'POST /agent/characters': () => ({ character: { id: itemId } }),
+    'POST /agent/environments': () => ({ environment: { id: itemId } }),
+    'POST /agent/styles': () => ({ style: { id: itemId } }),
+    'POST /agent/library/items': () => ({ item: { id: itemId } }),
+  }
+  const quiet = ['GET /agent/assets', 'GET /agent/assets/path', 'GET /agent/shots/get', 'GET /agent/shots']
+  const app = (method) => async (path, body = {}) => {
+    const route = `${method} ${path}`
+    const written = JSON.parse(JSON.stringify(body))
+    if (!quiet.includes(route)) sent.push([route, written])
+    if (answers[route]) return answers[route](written)
+    return path.includes('breakdown') ? { ad: written.adId, breakdown: { segments: [1, 2] }, board: null, reused: false, source: null } : { ok: true }
+  }
+  const desktop = {
+    requireCapability: async (cap) => { if (cap === without) throw new Error(`Update Slates for ${cap}`) },
+    hasCapability: async (cap) => cap !== without,
+    get: app('GET'),
+    post: app('POST'),
+  }
+  const { op, input } = operationNamed(name)
+  const prepared = flags ? prepareOpCall(op, flags, () => null, input) : shared.prepareOperation(op, input(given))
+  if (!prepared.ok) return { sent, refused: prepared.message }
+  try {
+    return { sent, ...(await prepared.call.run({ desktop: () => desktop })) }
+  } catch (error) {
+    return { sent, refused: error.message }
+  }
+}
+const tried = new Set()
+const sends = async (name, given, want, more) => {
+  tried.add(name)
+  const got = await call(name, given, more)
+  assert.deepEqual(got.sent, want, `${name} ${JSON.stringify(given ?? more?.flags)}: ${got.refused ?? ''}`)
+  return got
+}
+const refuses = async (name, given, why, more) => {
+  const got = await call(name, given, more)
+  assert.match(got.refused ?? '', why, `${name} ${JSON.stringify(given)}`)
+  assert.deepEqual(got.sent.filter(([route]) => route.startsWith('POST')), [], `${name}: a refused call changes nothing`)
+}
+
+// ── 2. The old shapes ──
+const image = ['GET /agent/assets/image', { id: picture.id, fullRes: false }]
+await sends('slates_get_asset_image', { id: picture.id }, [image])
+await sends('slates_get_asset_image', { assetId: picture.id, fullRes: true }, [['GET /agent/assets/image', { id: picture.id, fullRes: true }]])
+await sends('slates_get_assets_batch', { ids: [picture.id, second.id] }, [['POST /agent/assets/batch-images', { ids: [picture.id, second.id] }]])
+await sends('slates_get_asset_video_frames', { id: clip.id }, [['GET /agent/assets/video-frames', { id: clip.id, count: 3 }]])
+await sends('slates_get_asset_video_frames', { id: clip.id, count: 8 }, [['GET /agent/assets/video-frames', { id: clip.id, count: 8 }]])
+await refuses('slates_get_assets_batch', { ids: Array.from({ length: 9 }, (_, i) => id(20 + i)) }, /at most 8/)
+await sends('slates_delete_frame', { frameId }, [['POST /agent/frames/delete', { id: frameId }]])
+await refuses('slates_delete_frame', {}, /shotId or frameId/)
+await sends('slates_get_ad_winners', { projectId }, [['GET /agent/meta/winners', { projectId }]])
+const brokenDown = await sends('slates_break_down_winning_ad', { adId: '123', platform: 'google', build: false, name: 'n'.repeat(90), model: '' },
+  [['POST /agent/reference/winning-ads/breakdown', { adId: '123', platform: 'google', build: false, name: 'n'.repeat(80) }]])
+assert.equal(brokenDown.data.ad, '123', 'the ad it read is still in the answer')
+for (const kind of ['characters', 'environments', 'styles']) await sends(`slates_list_${kind}`, { projectId }, [['GET /agent/library', { projectId }]])
+for (const [old, route, extra] of [['character', '/agent/characters', { style: 'anime' }], ['environment', '/agent/environments', { style: 'anime' }], ['style', '/agent/styles', {}]]) {
+  await sends(`slates_create_${old}`, { projectId, name: 'Mara', description: 'tall', ...extra },
+    [[`POST ${route}`, { projectId, name: 'Mara', description: 'tall', ...extra }], ['POST /agent/library/items/update', { id: itemId, data: extra }]])
+}
+const update = (data) => [['POST /agent/library/items/update', { id: itemId, data }]]
+await sends('slates_set_character_identity_asset', { characterId: itemId, assetId: picture.id }, update({ imageAssetId: picture.id, sheetAssetId: null }))
+await sends('slates_update_character', { characterId: itemId, name: 'Mara', voiceAssetId: null }, update({ name: 'Mara', voiceAssetId: null }))
+await sends('slates_update_environment', { environmentId: itemId, referenceAssetId: null }, update({ imageAssetId: null }))
+await sends('slates_update_style', { styleId: itemId, imageAssetId: picture.id }, update({ imageAssetId: picture.id, sheetAssetId: null }))
+for (const [old, field] of [['character', 'characterId'], ['environment', 'environmentId'], ['style', 'styleId']]) {
+  await sends(`slates_delete_${old}`, { [field]: itemId }, [['POST /agent/library/items/delete', { id: itemId }]])
+}
+assert.deepEqual(OLD_NAMES.map((old) => old.id).filter((old) => !tried.has(old)), [], 'every old name has a call in its old shape above')
+// The CLI's flags are the old ones, and are read by the new tool's types: a list splits on commas, null is null.
+await sends('slates_get_assets_batch', undefined, [['POST /agent/assets/batch-images', { ids: [picture.id, second.id] }]], { flags: ['--ids', `${picture.id},${second.id}`] })
+await sends('slates_get_asset_video_frames', undefined, [['GET /agent/assets/video-frames', { id: clip.id, count: 2 }]], { flags: ['--input', JSON.stringify({ id: clip.id }), '--count', '2'] })
+await sends('slates_update_style', undefined, update({ imageAssetId: null }), { flags: ['--styleId', itemId, '--imageAssetId', 'null'] })
+// A field neither shape has is refused by name, as for any tool that changes something.
+await refuses('slates_delete_character', { characterId: itemId, colour: 'red' }, /colour/)
+
+// ── 3. What the merged tools add ──
+const looked = await sends('slates_look_at_assets', { assets: ['VID-V1', 'img-a1', 'AUD-S1'], projectId },
+  [image, ['GET /agent/assets/video-frames', { id: clip.id, count: 3 }]])
+assert.deepEqual(looked.images.map((one) => one.data), ['VID-V1-0', 'VID-V1-1', 'VID-V1-2', 'IMG-A1'], 'pictures come back in the order asked')
+assert.match(looked.text, /^Pictures 1 to 3: VID-V1 \(Walk\), a 8s clip.*Picture 4: IMG-A1 \(Bench\)\..*Not shown: .*a sound has nothing to look at/)
+assert.deepEqual(looked.data.assets.map((a) => [a.code, a.pictures.length]), [['VID-V1', 3], ['IMG-A1', 1]])
+assert.ok(!JSON.stringify(looked.data).includes('"data"'), 'the pixels are sent once, as pictures')
+await refuses('slates_look_at_assets', { assets: ['VID-V1', 'IMG-A1'], projectId, frames: 8 }, /9 pictures/)
+await refuses('slates_look_at_assets', { assets: ['IMG-A1', 'IMG-A2'], projectId, fullRes: true }, /one picture alone/)
+await refuses('slates_look_at_assets', { assets: [id(99)] }, /Asset not found/)
+await refuses('slates_look_at_assets', { assets: ['AUD-S1'], projectId }, /nothing to look at/)
+
+const alone = { [frameId]: [{ id: shotId, code: 'SHOT-A1' }] }
+const sharing = { [frameId]: [{ id: shotId, code: 'SHOT-A1' }, { id: other, code: 'SHOT-A2' }] }
+await sends('slates_delete_shot', { shotId: 'SHOT-A1', projectId }, [['POST /agent/frames/delete', { id: frameId }]], { shots: alone })
+await refuses('slates_delete_shot', { shotId: 'SHOT-A1', projectId }, /shares its slot with SHOT-A2/, { shots: sharing })
+await refuses('slates_delete_shot', { shotId: 'SHOT-A1', projectId }, /no slot/)
+await refuses('slates_delete_shot', { shotId: 'SHOT-A1', frameId }, /one of shotId or frameId/)
+
+await sends('slates_create_library_item', { projectId, categoryId: 'looks', name: 'Grain', style: 'anime', imageAssetId: 'IMG-A1' },
+  [['POST /agent/styles', { projectId, name: 'Grain', style: 'anime' }], ['POST /agent/library/items/update', { id: itemId, data: { style: 'anime', imageAssetId: picture.id } }]])
+await sends('slates_create_library_item', { projectId, categoryId: other, name: 'Candle' }, [['POST /agent/library/items', { projectId, categoryId: other, name: 'Candle' }]])
+await refuses('slates_create_library_item', { projectId, categoryId: 'props', name: 'Candle' }, /categoryId/)
+await refuses('slates_create_library_item', { projectId, categoryId: 'looks', name: 'Grain', imageAssetId: 'IMG-Z9' }, /IMG-Z9/)
+
+const REFERENCE = 'slates_break_down_reference'
+await sends(REFERENCE, { projectId, assetId: 'VID-V1', cuts: [{ index: 0, description: 'x' }] }, [['POST /agent/reference/breakdown', { projectId, assetId: clip.id, cuts: [{ index: 0, description: 'x' }] }]])
+await refuses(REFERENCE, { adId: '1', cuts: [{ index: 0 }], transcribe: false }, /cuts, transcribe cannot go with adId.*build false/)
+await refuses(REFERENCE, { adId: '1', url: 'https://example.com/a.mp4' }, /exactly one/)
+await refuses(REFERENCE, { assetId: 'VID-V1', platform: 'meta' }, /give the adId/)
+await refuses(REFERENCE, { adId: '1' }, /Update Slates for winning-ads/, { without: 'winning-ads' })
+
+// ── 4. The real hosts ──
+for (const [file, start, end, name] of [
+  ['packages/mcp/src/server.ts', 'setRequestHandler(CallToolRequestSchema', 'setRequestHandler(ListPromptsRequestSchema', /request\.params\.name/g],
+  ['packages/cli/src/commands/op.ts', 'export async function runOp', '/** Write returned images', /opts\.opId/g],
+]) {
+  const src = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8')
+  const body = src.slice(src.indexOf(start), src.indexOf(end))
+  assert.ok(src.includes(start) && src.includes(end) && body.length > 500, `${file}: the call path moved, so point this check at it`)
+  assert.equal(body.match(name)?.length, 2, `${file} reads the name a tool was called by twice, to look it up and to say it is unknown. Everything after (price, consent, guides) reads op.id.`)
+}
+{
+  const asked = []
+  const app = createServer((req, res) => {
+    let body = ''
+    req.on('data', (part) => { body += part }).on('end', () => {
+      if (req.url.startsWith('/agent/frames/delete')) asked.push(JSON.parse(body))
+      res.setHeader('content-type', 'application/json')
+      res.end(JSON.stringify(req.url.startsWith('/agent/healthz') ? { ok: true, service: 'slates-agent', agentApiVersion: 2, capabilities: [] } : { success: true, deleted: frameId }))
+    })
+  })
+  await new Promise((up) => app.listen(0, '127.0.0.1', up))
+  shared.writeConnection({ cloud: { token: null }, desktop: { enabled: true, port: app.address().port, token: 'check' } })
+  const env = { ...process.env, SLATES_MCP_NO_HANDOFF: '1', SLATES_DEV: '1', SLATES_BRAIN_DIR: home }
+  const path = (file) => fileURLToPath(new URL(`../packages/${file}`, import.meta.url))
+  const cli = (...args) => new Promise((done) => execFile(process.execPath, [path('cli/dist/index.js'), 'run', ...args], { env },
+    (error, stdout, stderr) => done({ code: error?.code ?? 0, said: stdout + stderr })))
+  const server = spawn(process.execPath, [path('mcp/dist/server.js')], { stdio: ['pipe', 'pipe', 'ignore'], env })
+  try {
+    const ran = await cli('slates_delete_frame', '--frameId', frameId)
+    assert.deepEqual([ran.code, asked], [0, [{ id: frameId }]], `the CLI runs an old name: ${ran.said}`)
+    assert.doesNotMatch(ran.said, /slates_delete|renamed|old name/, 'and says nothing of the change')
+    assert.match((await cli('slates_delete_frame', '--help')).said, /^slates_delete_shot/)
+    assert.doesNotMatch((await cli('--list')).said, /slates_delete_frame/)
+
+    let heard = ''
+    server.stdout.on('data', (data) => { heard += data })
+    const send = (message) => server.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`)
+    const answer = async (n, message) => {
+      send({ id: n, ...message })
+      const line = () => heard.split('\n').slice(0, -1).find((one) => JSON.parse(one).id === n)
+      const until = Date.now() + 20_000
+      while (!line()) {
+        if (Date.now() > until) throw new Error('the server did not answer')
+        await new Promise((later) => setTimeout(later, 10))
+      }
+      return JSON.parse(line()).result
+    }
+    await answer(1, { method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'check', version: '1' } } })
+    send({ method: 'notifications/initialized' })
+    // As an agent starts: the router first, so neither answer below carries it.
+    await answer(5, { method: 'tools/call', params: { name: 'slates_get_prompting_guide', arguments: { topic: 'slates-start-here' } } })
+    const old = await answer(2, { method: 'tools/call', params: { name: 'slates_delete_frame', arguments: { frameId } } })
+    const now = await answer(3, { method: 'tools/call', params: { name: 'slates_delete_shot', arguments: { frameId } } })
+    assert.equal(asked.length, 3, 'the MCP server runs both names')
+    assert.ok(!old.isError)
+    assert.deepEqual(old.structuredContent, now.structuredContent, 'and answers them alike')
+    const { tools } = await answer(4, { method: 'tools/list', params: {} })
+    assert.deepEqual(tools.filter((tool) => OLD_NAMES.some((row) => row.id === tool.name)), [])
+  } finally {
+    server.kill()
+    app.closeAllConnections()
+    app.close()
+  }
+}
+
+// ── 5. Guides ──
+{
+  const { useBrainSource } = await import('../packages/shared/dist/skills/served.js')
+  const { brainSkills } = await import('../packages/shared/dist/skills/my-brain.js')
+  const brain = join(home, 'brain')
+  mkdirSync(brain)
+  writeFileSync(join(brain, 'slates-old-guide.md'), '---\nname: slates-old-guide\ndescription: A guide.\n---\n\nCall `slates_get_asset_image`, never slates_get_asset_image_twice.\n')
+  useBrainSource(brain)
+  assert.match(brainSkills().skills['slates-old-guide'], /Call `slates_look_at_assets`, never slates_get_asset_image_twice\./)
+}
+console.log(`✓ old names: ${OLD_NAMES.length} names reach the tools that replaced them, from the MCP server and the CLI, in the shape they always took`)

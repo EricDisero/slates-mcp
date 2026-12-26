@@ -608,7 +608,7 @@ console.log('agent-surface-lockstep-check')
    * proxy is wrong. A new entry here needs a reason on the same line.
    */
   const READ_VIA_POST = new Map([
-    ['slates_get_assets_batch', 'POSTs because the id LIST is the payload; it writes nothing'],
+    ['slates_look_at_assets', 'POSTs because the id LIST is the payload; it writes nothing'],
     ['slates_blender_status', 'runs a read-only scene summary over the bridge'],
     ['slates_blender_scene', 'runs a read-only scene summary over the bridge'],
     ['slates_blender_docs', 'reads the API reference the add-on ships'],

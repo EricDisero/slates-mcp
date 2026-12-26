@@ -263,14 +263,14 @@ for (const model of ['seedance-2.5', 'happywan', 'magi-2', 'minimax-h3']) {
     model, projectId, prompt: 'Remove the tripod from the bench.', aspectRatio: '16:9', duration: 5, ingredientAssetIds: ['IMG-A1'], ...extra,
   }), ctx)).data ?? {}
   for (const [model, label] of [['seedance-2.5', 'Seedance 2.5'], ['seedance-2.6', 'Seedance 2.6'], ['seedance-2.6-flash', 'Seedance 2.6 Flash']]) {
-    const face = await ask(model, { seedanceFace: true })
-    assert.equal(face.confirm_sends_as_written, true, `${model} on the AI-face route warns about an edit word`)
-    assert.ok(face.message.startsWith(`${label} reads "remove"`), face.message)
-  }
-  assert.equal((await ask('seedance-2.5', {})).confirm_sends_as_written, true, 'seedance-2.5 without Face warns too')
-  for (const extra of [{}, { seedanceRealFace: true, realFaceConsent: true }]) {
-    const quiet = await ask('seedance-2.6', extra)
-    assert.ok(quiet.variant && !quiet.confirm_sends_as_written, `seedance-2.6 sends its task by name here: ${JSON.stringify(quiet)}`)
+    // Every route: naming the task to the provider does not stop the words failing it.
+    for (const extra of [{}, { seedanceFace: true }, { seedanceRealFace: true, realFaceConsent: true }]) {
+      const said = await ask(model, extra)
+      assert.equal(said.confirm_sends_as_written, true, `${model} ${JSON.stringify(extra)} warns about an edit word: ${JSON.stringify(said)}`)
+      assert.ok(said.message.startsWith(`${label} reads "remove"`), said.message)
+    }
+    const plain = await ask(model, { prompt: 'The workshop bench, clear and uncluttered.' })
+    assert.ok(plain.variant && !plain.confirm_sends_as_written, `${model} stays quiet with no edit word: ${JSON.stringify(plain)}`)
   }
 }
 

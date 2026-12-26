@@ -133,7 +133,7 @@ const refused = (id, input) => {
 assert.match(refused('slates_generate_image', { ...image, ingredientAssetIds: ['IMG-A1'] }), /slates_generate_image[^]*no `ingredientAssetIds` field\. Did you mean `referenceAssetIds` \(Project assets as references/)
 assert.match(refused('slates_generate_video', { projectId: PROJECT, prompt: 'x', resolution: '720p' }), /Did you mean `videoResolution`/)
 assert.match(refused('slates_generate_image', { ...image, seed: 4 }), /no `seed` field\. It takes: prompt, /, 'with nothing like it, the fields it does take')
-assert.doesNotMatch(refused('slates_get_asset_image', { id: 'IMG-A1', projectId: PROJECT }), /Did you mean/, 'a read that is wrong in another way is refused, naming both')
+assert.doesNotMatch(refused('slates_get_project_directory', { id: 'my-film', projectId: PROJECT }), /Did you mean/, 'a read that is wrong in another way is refused, naming both')
 // The names a model reaches for first, and the field each one means: a start picture sent to the ending field makes the wrong clip.
 const video = { projectId: PROJECT, prompt: 'x', model: 'seedance-2.5' }
 for (const [id, input, wrong, right] of [
@@ -148,7 +148,7 @@ for (const [id, input, wrong, right] of [
   assert.ok(said.includes(`Did you mean \`${right[0]}\``) && hinted.length === right.length, `${id}: \`${wrong}\` points at ${right.join(' or ')}: ${said}`)
 }
 assert.match(refused('slates_create_shot', { projectId: PROJECT, duration: 5 }), /`duration` field here: it goes inside `params`, as `params\.duration`/)
-const readOne = parseOperationInput(opOf('slates_get_asset_image'), { id: PROJECT, projectId: PROJECT })
+const readOne = parseOperationInput(opOf('slates_get_project_directory'), { id: PROJECT, projectId: PROJECT })
 assert.ok(readOne.ok && /no `projectId` field/.test(readOne.ignored) && !/Did you mean `id`/.test(readOne.ignored), 'a field already given is never the hint')
 assert.match(parseOperationInput(opOf('slates_estimate_generation_cost'), { model: 'seedance-2.5', duration: 5, projectId: PROJECT }).ignored, /no `projectId` field/)
 assert.ok(parseOperationInput(opOf('slates_generate_image'), { ...image, referenceAssetIds: ['IMG-A1'] }).ok, 'the right name still goes through')

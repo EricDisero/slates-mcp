@@ -33,6 +33,7 @@ import { PERSON_DIR } from '../auth.js'
 import { BRAIN_ROUTER, MY_BRAIN_TOPIC, ROUTER_ALIASES, overlayGuide } from '../prompts/brain.js'
 import { myBrainProblems } from './brain-check.js'
 import { BRAIN_SHAPE } from './content.js'
+import { withCurrentNames } from '../operations/old-names.js'
 import { brainFiles } from './served.js'
 import { parseSkillMetadata } from './metadata.js'
 
@@ -99,7 +100,9 @@ export function brainSkills(dir = myBrainDir()): Brain {
   // The shared brain: the public card and router, then the files the account's tier opens (skills/served.ts).
   const shared = brainFiles()
   const own = Object.fromEntries(Object.entries(files).map(([name, text]) => [name, Object.hasOwn(shared, name) ? overlayGuide(text, shared[name]) : text]))
-  return { skills: { ...shared, ...own }, mine: new Set(Object.keys(files)), skipped }
+  // An agent can call only the tools it is shown, and a guide may name one as an older package had it.
+  const skills = Object.fromEntries(Object.entries({ ...shared, ...own }).map(([name, text]) => [name, withCurrentNames(text)]))
+  return { skills, mine: new Set(Object.keys(files)), skipped }
 }
 
 /** About 3,000 tokens (plan § My brain): what an agent reads of the user's brain before the router. */

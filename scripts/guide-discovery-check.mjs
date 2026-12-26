@@ -102,7 +102,10 @@ assert.equal(diner.data.guides.length + diner.data.rest.length, everyGuide)
 assert(!names(diner).includes('slates-prompting-seedance-2-5'), 'a clip duration is not a guide match')
 assert(!unfamiliar.text.includes('ask the user'))
 assert.equal(resolveGuideTopic('constructor'), null)
-assert.equal(resolveGuideTopic('seedance-2.5'), 'slates-prompting-seedance-2-5')
+for (const [topic, guide] of [
+  ['seedance', '-2-5'], ['seedance-2', ''], ['seedance-2.0', ''], ['seedance-2-0-fast', ''], ['seedance-2-fast', ''], ['seedance 2.0', ''],
+  ['seedance-2.5', '-2-5'], ['seedance-2.5-edit', '-2-5'], ['seedance-2.6', '-2-6'], ['seedance-2-6-flash', '-2-6'], ['seedance-26-flash', '-2-6'],
+]) assert.equal(resolveGuideTopic(topic), `slates-prompting-seedance${guide}`, topic)
 // Every Muse Video 2 seat, alias and cost key reaches its one guide; `museum` and `music` do not.
 for (const topic of ['muse', 'muse-video-2', 'muse-video-2-edit', 'muse-video-2-continue', 'muse-video-2-v2v-20s', 'meta-muse-video-2', 'muse video 2']) {
   assert.equal(resolveGuideTopic(topic), 'slates-prompting-muse-video-2', topic)

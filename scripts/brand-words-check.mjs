@@ -11,9 +11,13 @@
 // hosted service dropped); this checks that every one of them comes out clean and tests the rules.
 // Internal strings no agent reads stay, each on the list below with its reason.
 //
+// It also holds our own word for a timeline's track: the app says "track", so tool text that says
+// "lane" fails. "Lane" stays the app's word for the prompt box's Image, Video and Audio lanes.
+//
 //   node scripts/brand-words-check.mjs [--self-test]     (part of npm run build)
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
+import ts from 'typescript'
 import { servingSourceHits } from './serving-words.mjs'
 import { readAllSkills } from './brain-source.mjs'
 
@@ -35,8 +39,31 @@ const ALLOWED = [
   [/^const VENDOR_(?:URL|JSON_LINE) = \/.*$/g, "the patterns `whiteLabel` finds the company's name with, to drop it from upstream text"],
 ]
 
+/** Where "lane" is right: the prompt box's own, a field name in backticks, a capability token. */
+const LANE = /\blanes?\b/i
+const LANE_FIELD = /`lanes`|\blane-stills\b/g
+const PROMPT_BOX_LINE = /prompt box (?:\(|holds right now)|in the user's prompt box/i
+/** Text about the timeline: what every tool says and answers, and the words of the clients and hosts around them. */
+const TRACK_TEXT = /^packages\/(?:shared\/src\/(?:operations|clients)|mcp\/src|cli\/src)\//
+
 const stripComments = (src) => src.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' ')).replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1')
 const STRING = /(['"`])(?:\\.|(?!\1)[^\\])*\1/g
+
+/** Every string of a source file, a template inside a template too, that calls a track a lane. */
+function laneHits(src) {
+  const ast = ts.createSourceFile('source.ts', src, ts.ScriptTarget.Latest, true)
+  const lines = src.split('\n')
+  const hits = []
+  const visit = (node) => {
+    if ((ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddleOrTemplateTail(node)) && LANE.test(node.text.replace(LANE_FIELD, ''))) {
+      const { line } = ast.getLineAndCharacterOfPosition(node.getStart(ast))
+      if (!PROMPT_BOX_LINE.test(lines[line])) hits.push({ line: line + 1, text: node.text.trim() })
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(ast)
+  return hits
+}
 
 /** Each line of `src` (a source file) that holds the name in a string no allowance covers. */
 export function sourceHits(src) {
@@ -72,9 +99,16 @@ function selfTest() {
     ['an import passes', "import { x } from '../skills/hyperframes.js'", 0],
     ['an identifier in a template passes', 'const t = `topic motion/${HYPERFRAMES_MAPPING}`', 0],
   ]
+  const lanes = [
+    ['a timeline track called a lane fails', "description: 'Mute a lane.'", 1],
+    ['in a template inside a template too', 'parts.push(`Room${on ? ` on lane ${id}` : ""}.`)', 1],
+    ["the prompt box's lane passes", 'lines.push(`Prompt box (${open}), ${r.lane} lane, x`)', 0],
+    ['a field name passes', "description: '`lanes` draws only the tracks named'", 0],
+    ['a parameter passes', 'lanes: z.array(z.string())', 0],
+  ].map((c) => [...c, laneHits])
   let failed = 0
-  for (const [name, src, want] of cases) {
-    const got = sourceHits(src).length
+  for (const [name, src, want, hits = sourceHits] of [...cases, ...lanes]) {
+    const got = hits(src).length
     if (got !== want) failed++
     console.log(`${got === want ? 'ok ' : 'BAD'}  ${name}${got === want ? '' : `: ${got} hit(s), expected ${want}`}`)
   }
@@ -115,12 +149,16 @@ if (process.argv.includes('--self-test')) selfTest()
 
 const rel = (path) => relative(REPO, path).split(sep).join('/')
 const problems = []
+const laneProblems = []
 for (const pkg of readdirSync(PACKAGES)) {
   const src = join(PACKAGES, pkg, 'src')
   try { statSync(src) } catch { continue }
   for (const file of files(src, (n) => /\.(ts|tsx|js|mjs)$/.test(n) && !n.startsWith('hyperframes-content'))) {
     if (rel(file).startsWith('packages/shared/src/prompts/')) {
       for (const hit of servingSourceHits(readFileSync(file, 'utf8'), file)) problems.push(`${rel(file)}:${hit.line}  ${hit.text}`)
+    }
+    if (TRACK_TEXT.test(rel(file))) {
+      for (const hit of laneHits(readFileSync(file, 'utf8'))) laneProblems.push(`${rel(file)}:${hit.line}  ${hit.text.slice(0, 160)}`)
     }
     for (const hit of sourceHits(readFileSync(file, 'utf8'))) problems.push(`${rel(file)}:${hit.line}  ${hit.text.slice(0, 160)}`)
   }
@@ -139,8 +177,12 @@ else {
   }
 }
 
+if (laneProblems.length) {
+  console.error(`✖ check:brand-words: ${laneProblems.length} place(s) call a timeline's track a lane:\n  ${laneProblems.join('\n  ')}\n\n  The app says "track". Put a field named lanes in backticks.`)
+  process.exitCode = 1
+}
 if (problems.length) {
   console.error(`✖ check:brand-words: ${problems.length} place(s) an agent reads a vendor's name:\n  ${problems.join('\n  ')}\n\n  Slates is white-labelled: say what it is ("motion block", "composition"), never whose it is.`)
   process.exit(1)
 }
-console.log("✓ check:brand-words: no vendor name in the packages' strings, Slates' skills or the served motion guides")
+if (!laneProblems.length) console.log("✓ check:brand-words: no vendor name in the packages' strings, Slates' skills or the served motion guides, and no track called a lane")

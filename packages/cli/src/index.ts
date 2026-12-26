@@ -16,7 +16,7 @@ import { runUse } from './commands/use.js'
 import { runCompletion } from './commands/completion.js'
 import { printOpHelp } from './commands/op.js'
 import { EXIT } from './exit-codes.js'
-import { ALL_OPERATIONS, type Operation } from '@slatesvideo/shared'
+import { ALL_OPERATIONS, operationNamed, type Operation } from '@slatesvideo/shared'
 
 // Slates CLI. The CLI mirrors the MCP tool surface as commands so Claude
 // Code can shell out to them instead of loading every tool schema into
@@ -176,7 +176,7 @@ program
     }
 
     if (args.some((a) => a === '--help' || a === '-h')) {
-      const op = ops.find((o) => o.id === opId)
+      const op = operationNamed(opId)?.op
       if (!op) {
         console.error(`Unknown operation: ${opId}`)
         process.exit(EXIT.ERROR)

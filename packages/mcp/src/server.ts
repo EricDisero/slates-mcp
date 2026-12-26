@@ -32,6 +32,7 @@ import {
   noteUsed,
   APP_MANUAL,
   defaultContext,
+  operationNamed,
   prepareOperation,
   operations,
   runOperation,
@@ -70,7 +71,6 @@ import { toolNote } from './tool-note.js'
 // the host has to route something through the model instead.
 
 const ops = ALL_OPERATIONS as readonly Operation<unknown>[]
-const opsById = new Map<string, Operation<unknown>>(ops.map((o) => [o.id, o]))
 
 // Version comes from this package's own package.json (dist/server.js →
 // ../package.json) so the reported version never drifts from the publish.
@@ -290,13 +290,15 @@ const guidesRead = new Set<string>()
 const guideEvidence = { cards: new Set<string>(), full: new Set<string>(), rejected: new Set<string>() }
 
 server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
-  const op = opsById.get(request.params.name)
-  if (!op) {
+  // A name from before a merge calls the tool that replaced it; past here only `op.id` names it.
+  const called = operationNamed(request.params.name)
+  if (!called) {
     return {
       content: [{ type: 'text', text: `Unknown tool: ${request.params.name}` }],
       isError: true,
     }
   }
+  const { op } = called
   // MCP exposes request boundaries, but no assistant message ID. An overlapping call
   // keeps the cards available when it arrived, even if consent or a quote waits.
   const evidenceAtArrival = { ...guideEvidence, cards: new Set(guideEvidence.cards) }
@@ -305,7 +307,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
     if (op.billable) operations.recordGenerationRejection({ guideEvidence }, op.id, request.params.arguments?.model, topics)
   }
   try {
-    const prepared = prepareOperation(op, request.params.arguments)
+    const prepared = prepareOperation(op, called.input(request.params.arguments))
     if (!prepared.ok) {
       rejectGeneration()
       return { content: [{ type: 'text', text: prepared.message }], isError: true }
@@ -571,9 +573,7 @@ server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
     }
     const shots = /^slates:\/\/project\/([^/]+)\/shots$/.exec(uri)
     if (shots) {
-      const op = opsById.get('slates_list_shots')
-      if (!op) throw new Error('slates_list_shots is not registered')
-      const r = await runOperation(op, { projectId: decodeURIComponent(shots[1]) }, defaultContext())
+      const r = await runOperation(operationNamed('slates_list_shots')!.op, { projectId: decodeURIComponent(shots[1]) }, defaultContext())
       if (r.invalid) throw new Error(r.text)
       return JSON.stringify(r.data ?? {}, null, 2)
     }

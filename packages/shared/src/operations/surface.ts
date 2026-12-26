@@ -30,6 +30,7 @@
 // ============================================================
 
 import { searchTerms } from '../prompts/search-terms.js'
+import { currentName } from './old-names.js'
 import { PLAIN_WORDS } from './plain-words.js'
 import { zodToJsonSchema } from 'zod-to-json-schema'
 import type { z } from 'zod/v3'
@@ -53,6 +54,8 @@ export interface SurfaceOp {
 const READ_ONLY_PREFIXES = [
   'slates_get_',
   'slates_list_',
+  // Several pictures at once POST, because the ids are the payload; it writes nothing.
+  'slates_look_at_assets',
   'slates_estimate_',
   'slates_blender_status',
   'slates_blender_scene',
@@ -133,7 +136,7 @@ const REGISTRY_IDS: ReadonlySet<string> = new Set(['slates_list_motion_blocks', 
  * Ops that fetch a web address the user names: product intake (a store's page and its pictures) and a
  * reference link (a Meta Ad Library page and the ad's video file, or a direct video link).
  */
-const WEB_PAGE_IDS: ReadonlySet<string> = new Set(['slates_get_product_page', 'slates_import_product', 'slates_break_down_reference', 'slates_break_down_winning_ad'])
+const WEB_PAGE_IDS: ReadonlySet<string> = new Set(['slates_get_product_page', 'slates_import_product', 'slates_break_down_reference'])
 const CONNECTED_IMAGE_IDS: ReadonlySet<string> = new Set(['slates_generate_chatgpt_image', 'slates_generate_antigravity_image'])
 
 /**
@@ -189,10 +192,6 @@ export const OPERATION_GROUPS: Record<OperationGroup, readonly string[]> = {
     'slates_move_assets_to_project',
     'slates_copy_assets_to_project',
     'slates_move_entity_to_project',
-    'slates_list_styles',
-    'slates_create_style',
-    'slates_update_style',
-    'slates_delete_style',
     'slates_list_library',
     'slates_quote_draft_finish', 'slates_finish_draft',
     'slates_create_library_item',
@@ -331,16 +330,12 @@ export const OPERATION_GROUPS: Record<OperationGroup, readonly string[]> = {
     'slates_update_asset',
     'slates_delete_project',
     'slates_delete_asset',
-    'slates_update_character',
-    'slates_delete_character',
-    'slates_update_environment',
-    'slates_delete_environment',
     'slates_update_storyboard',
     'slates_delete_storyboard',
     'slates_update_scene',
     'slates_delete_scene',
     'slates_reorder_scenes',
-    'slates_delete_frame',
+    'slates_delete_shot',
     'slates_batch_update_frames',
     'slates_duplicate_shot',
     'slates_split_shot',
@@ -354,14 +349,14 @@ export const OPERATION_GROUPS: Record<OperationGroup, readonly string[]> = {
   ads: [
     'slates_get_client_ad_report',
     'slates_export_google_ads_editor_csv',
-    'slates_get_ad_winners',
+    'slates_get_my_ad_results',
     'slates_set_recipe_verdict',
     'slates_more_like_this',
     'slates_plan_split_test',
     'slates_evaluate_split_test_winner',
     'slates_find_winning_ads',
     'slates_list_winning_ad_niches',
-    'slates_break_down_winning_ad',
+    'slates_break_down_reference',
   ],
   // Built-in 3D previs: blocking scenes, surgical edits and the baked reference clip.
   previs: [
@@ -396,7 +391,7 @@ export function groupFor(id: string): OperationGroup | undefined {
 export const STARTUP_TOOL_IDS = new Set([
   'slates_load_tools', 'slates_get_prompting_guide', 'slates_get_workspace_state',
   'slates_list_projects', 'slates_create_project', 'slates_list_assets',
-  'slates_get_asset_image', 'slates_get_generation_status', 'slates_estimate_generation_cost',
+  'slates_look_at_assets', 'slates_get_generation_status', 'slates_estimate_generation_cost',
 ])
 
 export function tierFor(id: string): OperationTier {
@@ -409,7 +404,7 @@ export const GROUP_SUMMARY: Record<OperationGroup, string> = {
   script: 'script documents, anchored sections and their saved versions, reusable passages, variations and take history',
   timeline: 'named cuts and exporting several, what made an exported ad (its recipe ID); the timeline (tracks, clips, markers, settings), free Stock SFX and My SFX, text, picture and HTML motion layers, captions and subtitle files, finding what is said, the sample project, colour, looks, LUTs, copying clips, a first cut, saved voices, fitting music, what changed, video export and XML for DaVinci Resolve or Premiere, trimming',
   ads: 'ad accounts, Google Ads Editor CSV export, split tests and winning ads',
-  admin: 'rename / delete / reorder for projects, characters, locations, looks, boards, scenes and frames; shot duplicate, split and merge; spend limits',
+  admin: 'rename / delete / reorder for projects, assets, boards, scenes and shots; shot duplicate, split and merge; spend limits',
   previs: 'built-in 3D previs: programmable scenes, camera paths, stand-ins and reference clips',
   blender: 'the Blender previs bridge — scene inspection, bpy execution, API docs, grey-box render',
 }
@@ -491,11 +486,12 @@ export function toolDefinitions(
   opts: { surface: 'desktop' | 'mcp'; groups?: readonly OperationGroup[]; names?: readonly string[] }
 ): ToolDefinition[] {
   const loaded = new Set(opts.groups ?? [])
+  const named = new Set((opts.names ?? []).map(currentName))
   return ops
     .filter((op) => {
       if (opts.surface === 'mcp') return true
       const group = groupFor(op.id)
-      return STARTUP_TOOL_IDS.has(op.id) || !!opts.names?.includes(op.id) || (group !== undefined && loaded.has(group))
+      return STARTUP_TOOL_IDS.has(op.id) || named.has(op.id) || (group !== undefined && loaded.has(group))
     })
     .map(toolDefinition)
 }

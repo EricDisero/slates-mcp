@@ -671,13 +671,14 @@ export function seedanceBilledInputSeconds(model: string, face: boolean | 'real'
 }
 
 /**
- * Whether the provider decides from the prompt's words if a request with
- * references is a new take or an edit. Seedance 2.5 does. On 2.6 and Flash,
- * BytePlus is sent the task by name and fal defaults to it, so only the AI-face
- * route (`face` true, EvoLink) does.
+ * Whether the prompt's words can turn a take with references into an edit, or
+ * fail it. Every route of Seedance 2.5, 2.6 and Flash: a request that names its
+ * task (`omni_reference_task_type`) is still checked against the words, so
+ * "remove the tripod" in a new take disagrees with the task and is refused.
+ * `_face` no longer changes the answer; the released app still passes it.
  */
-export function seedanceReadsTaskFromPrompt(model: string, face: boolean | 'real' | undefined): boolean {
-  return model === 'seedance-2.5' || (!!SEEDANCE_26[model] && face === true)
+export function seedanceReadsTaskFromPrompt(model: string, _face?: boolean | 'real'): boolean {
+  return model === 'seedance-2.5' || !!SEEDANCE_26[model]
 }
 
 export const HAPPYWAN_4K_OUTPUT_RATE = 0.51

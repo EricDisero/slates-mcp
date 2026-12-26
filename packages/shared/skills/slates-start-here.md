@@ -17,7 +17,7 @@ description: "Start any Slates job here: the Director card (how every job begins
    End with the job's one question only if the brief leaves it open. If most is open ("make me an ad"), offer "Want me to walk you through it instead?" On a yes, ask in one message what it is, who it is for, where it runs and an example they love. With guided questions off, just say what you assumed. <!-- src: brain read and craft before-run (vague 1.75, questions-off 1.25, dr-plan 0.60), 2026-12-23 -->
 2. If `_activePack` is set, follow its `activationDirective` and guides before using the router. Open the playbook for the job from the router below and follow its steps. Open a rule or model guide only when a step calls for it, and read its operative summary first.
 3. Plan best-practice setups on open briefs (sheets, plates, @mentions, previs, low-resolution drafts), say why in one line and quote them upfront, offering methods from the list below; push back only on provable traps and honour overrides. <!-- src: Eric, 2026-10-25: the brain should know its own capabilities; silent-auto best practices and anti-fuckup guardrails, 2026-12-06 -->
-4. An ad starts from a proven winner: their example (`slates_break_down_reference`), their own best (`slates_get_ad_winners`), or one you find (`slates_find_winning_ads`, then `slates_break_down_winning_ad`). Copy its structure shot for shot and swap in their product, people and words. Anything else starts from their brief. <!-- src: brain read and craft before-run (vague 1.75, questions-off 1.25, dr-plan 0.60), 2026-12-23 -->
+4. An ad starts from a proven winner: their example (`slates_break_down_reference`), their own best (`slates_get_my_ad_results`), or one you find (`slates_find_winning_ads`). Copy its structure shot for shot and swap in their product, people and words. Anything else starts from their brief. <!-- src: brain read and craft before-run (vague 1.75, questions-off 1.25, dr-plan 0.60), 2026-12-23 -->
 5. Work in their current project. Scripts, Shots and cuts cost nothing; write them before anything generates.
 <!-- @director:end -->
 
@@ -70,7 +70,7 @@ When a want below fits, plan that part this way; they can switch. <!-- src: Eric
 | The same place in every shot | A location plate first (`slates_generate_environment_plate`) | One set to work from |
 | The frame right before paying for video | Pictures first, used as first frames (`slates_use_pictures_as_first_frames`) | A picture costs far less; most models take it without references | <!-- src: router cap, room for the rows above, 2026-10-26 -->
 | An exact start and end, or action longer than one clip | First and last frames; the last frame of one clip opens the next | Clips join on one frame |
-| One look across every shot | A saved look (`slates_create_style`) | Same light and grade | <!-- src: router cap, room for the rows above, 2026-10-26 -->
+| One look across every shot | A saved look (`slates_create_library_item`) | Same light and grade | <!-- src: router cap, room for the rows above, 2026-10-26 -->
 | Their product's real label in shot | The product as a Library item (`slates_import_product`) | The real label |
 | Movement on a still, or a speed ramp on a beat | Keys in the cut (`slates_set_clip_keyframes`; a ramp is `speedRamp`, `slates-cuts`) | Free, exact to the frame |
 | The same video in another format | Reframe the clip (`slates_reframe_clip`); wide film sits whole on a canvas | No new generation | <!-- src: brain read and craft before-run (vague 1.75, questions-off 1.25, dr-plan 0.60), 2026-12-23 -->

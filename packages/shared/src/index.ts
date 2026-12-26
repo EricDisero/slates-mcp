@@ -12,6 +12,7 @@ export * as operations from './operations/index.js'
 // Every host turns raw tool arguments into an op call through these, so the schema applies everywhere.
 export { flattenZodError, parseOperationInput, prepareOperation, runOperation, type ParsedInput, type PreparedOperation } from './operations/parse-input.js'
 export { ALL_OPERATIONS, VIDEO_MODELS, AUDIO_MODELS, IMAGE_MODELS, TTS_MODEL, TTS_MODELS, isTtsModel, ttsMaxCharactersFor, defaultContext, GuideNotReadError, OperationCancelledError, type Operation, type OperationContext, type OperationResult, type OperationAnnotations, type OperationTier, type OperationGroup, type TtsModel } from './operations/index.js'
+export { currentName, OLD_NAMES, operationNamed, withCurrentNames, type NamedOperation, type OldName } from './operations/index.js'
 // The spend thresholds the DESKTOP and the SKILLS both quote. `CONFIRM_CREDITS`
 // is the op-level confirm gate; `DEVIATION_FACTOR` is the Studio Agent's
 // re-ask multiplier, which lived only in `loop.ts` while `slates-cost-discipline`

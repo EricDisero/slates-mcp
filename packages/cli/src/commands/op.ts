@@ -1,11 +1,12 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join, extname } from 'node:path'
 import {
-  ALL_OPERATIONS,
   defaultContext,
+  operationNamed,
   prepareOperation,
   readDefaultProjectId,
   toolDefinition,
+  type NamedOperation,
   type Operation,
 } from '@slatesvideo/shared'
 import { EXIT, exitFor } from '../exit-codes.js'
@@ -229,13 +230,13 @@ export function printOpHelp(op: Operation<unknown>): void {
 }
 
 export async function runOp(opts: RunOpOptions): Promise<void> {
-  const ops = ALL_OPERATIONS as readonly Operation<unknown>[]
-  const op = ops.find((o) => o.id === opts.opId)
-  if (!op) {
+  const called = operationNamed(opts.opId)
+  if (!called) {
     console.error(`Unknown operation: ${opts.opId}`)
     console.error('Run `slates run --list` to see all operations.')
     process.exit(EXIT.ERROR)
   }
+  const { op } = called
 
   if (opts.rawArgs.some((a) => a === '--help' || a === '-h')) {
     printOpHelp(op)
@@ -243,7 +244,7 @@ export async function runOp(opts: RunOpOptions): Promise<void> {
   }
 
   const { properties } = opFields(op)
-  const prepared = prepareOpCall(op, opts.rawArgs, readDefaultProjectId)
+  const prepared = prepareOpCall(op, opts.rawArgs, readDefaultProjectId, called.input)
   if (!prepared.ok) {
     // One line per problem (the shared flattener), never Zod's issue JSON: an
     // agent shelling out pays a turn for every unreadable error.
@@ -339,15 +340,19 @@ function saveImages(images: Array<{ data: string; mimeType: string }>, dir: stri
  *
  * Numbers and booleans are not touched here: `prepareOperation` repairs them
  * for every host the same way, and refuses `--sound on` by name.
+ *
+ * `asOp` turns the flags of an old name into the op's own, before any of that
+ * reads the op's fields (`operationNamed`).
  */
 export function buildOpInput(
   op: Operation<unknown>,
   rawArgs: string[],
-  defaultProjectId: () => string | null
+  defaultProjectId: () => string | null,
+  asOp: NamedOperation['input'] = (given) => given
 ): Record<string, unknown> {
   const { properties } = opFields(op)
-  const input: Record<string, unknown> = { ...readInputObject(rawArgs) }
-  for (const [key, value] of Object.entries(parseArgs(rawArgs).flags)) {
+  const input = asOp(readInputObject(rawArgs)) as Record<string, unknown>
+  for (const [key, value] of Object.entries(asOp(parseArgs(rawArgs).flags) as Record<string, unknown>)) {
     const types = typesOf(properties[key])
     if (value === 'null' && types.includes('null')) input[key] = null
     else if (types.includes('array') && !types.includes('string') && !Array.isArray(value)) {
@@ -370,16 +375,16 @@ export function buildOpInput(
  * flags are tried as written. When both are refused, the refusal naming fewer
  * problems is the one shown (one line each), so the guess is never the complaint.
  */
-export function prepareOpCall(op: Operation<unknown>, rawArgs: string[], defaultProjectId: () => string | null) {
+export function prepareOpCall(op: Operation<unknown>, rawArgs: string[], defaultProjectId: () => string | null, asOp?: NamedOperation['input']) {
   const { stray } = parseArgs(rawArgs)
   if (stray.length) {
     const words = stray.map((word) => JSON.stringify(word)).join(', ')
     return { ok: false as const, message: `Nothing ran. ${words} belongs to no --flag. Write each input as --name "value", with quotes around a value that has spaces.` }
   }
-  const input = buildOpInput(op, rawArgs, defaultProjectId)
+  const input = buildOpInput(op, rawArgs, defaultProjectId, asOp)
   const prepared = prepareOperation(op, input)
   if (prepared.ok) return prepared
-  const asWritten = buildOpInput(op, rawArgs, () => null)
+  const asWritten = buildOpInput(op, rawArgs, () => null, asOp)
   if (asWritten.projectId === input.projectId) return prepared
   const retried = prepareOperation(op, asWritten)
   const problems = (message: string): number => message.split(/\n/).length

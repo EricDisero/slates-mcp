@@ -2,11 +2,11 @@ import assert from 'node:assert/strict'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { APP_MANUAL, appManualIndex, appManualSections, ALL_OPERATIONS, brainFiles, toolDefinition, useBrainSource } from '../packages/shared/dist/index.js'
+import { APP_MANUAL, appManualIndex, appManualSections, ALL_OPERATIONS, brainFiles, currentName, toolDefinition, useBrainSource } from '../packages/shared/dist/index.js'
 import { brainDir } from './brain-source.mjs'
 
-// Every op the manual, a skill or a tool definition may name. `present_plan` is the Studio Agent's loop
-// tool, not an op.
+// Every op a skill of this package or a tool definition may name: today's names, since an agent can call only
+// the tools it is shown. `present_plan` is the Studio Agent's loop tool, not an op.
 const opIds = new Set([...ALL_OPERATIONS.map((o) => o.id), 'present_plan'])
 
 // The tool definitions an agent reads (description and schema) name only real tools, and never a retired
@@ -86,9 +86,10 @@ for (const [topic, depth] of [['slates-prompting-minimax-h3', 'full'], ['slates-
 // Every op the manual names exists. The manual tells an agent which op does what a control does; an
 // op name that is not in the registry sends it to call a tool that is not there (1.6.1: a draft cited
 // `slates_get_asset` before it was built).
+// It describes the app people have, so it may still name a tool as that app's package does (old-names.ts).
 // `<slates_reference>` is the manual's own wrapper tag, not an op.
 const cited = [...new Set(APP_MANUAL.match(/(?<![</])\bslates_[a-z0-9_]+/g) ?? [])].filter((id) => !/_$/.test(id))
-const unknownOps = cited.filter((id) => !opIds.has(id))
+const unknownOps = cited.filter((id) => !opIds.has(currentName(id)))
 assert.deepEqual(unknownOps, [], `The manual names op(s) the registry does not have: ${unknownOps.join(', ')}`)
 
 // One question costs one small section (plans/2026-09-30-slates-manual-for-llms-1-6-1-decisions.md § 0):
