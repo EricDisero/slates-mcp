@@ -6271,10 +6271,12 @@ export const extractGridCells: Operation<{
     if (assets.length === 0) throw new Error(result.error ?? 'Extraction failed')
     const codes = assets.map((a) => (a.code as string | undefined) ?? (a.id as string)).join(', ')
     const late = result.stillArriving ?? []
+    // A cell that failed is refunded, so what came back and what is on its way is what it cost.
+    const spent = result.success === false ? quote.creditsPerCell * (assets.length + late.length) : quote.credits
     const partial = result.success === false ? ` Only ${assets.length} of ${quote.cells.length} cells came back. ${late.length ? `Paid for and still being fetched, so do not make them again: ${late.join(', ')} (slates_get_generation_status). ` : ''}${assets.length + late.length < quote.cells.length ? 'The rest failed (slates_list_generations shows why).' : ''}`.trimEnd() : ''
     return {
       text:
-        `Extracted ${assets.length} cell${assets.length === 1 ? '' : 's'} (${quote.cells.join(', ')}) of ${gridName} as ${codes} via ${quote.modelLabel} at ${quote.resolution}, ${fmtCredits(quote.credits)}.${partial} ` +
+        `Extracted ${assets.length} cell${assets.length === 1 ? '' : 's'} (${quote.cells.join(', ')}) of ${gridName} as ${codes} via ${quote.modelLabel} at ${quote.resolution}, ${fmtCredits(spent)}.${partial} ` +
         (notes ? `${notes} ` : '') +
         BACKGROUND_REVIEW_POINTER +
         LOOK_BEFORE_REPORT,
@@ -6285,7 +6287,7 @@ export const extractGridCells: Operation<{
         model: quote.model,
         resolution: quote.resolution,
         aspectRatio: quote.aspectRatio,
-        cost_credits: quote.credits,
+        cost_credits: spent,
         assets,
         generationIds: result.generationIds,
       },
@@ -16639,6 +16641,12 @@ export const getBoardProgress: Operation<{ projectId: string }> = {
   },
 }
 
+/** How long the in-app agent waits on a finish. One whose file cannot be saved stays "processing", so it is handed back
+ *  to check later rather than waited on for good. */
+const FINISH_WAIT_MS = 30 * 60_000
+const finishStillGoing = (checkWith: string) =>
+  `Still being made or fetched after ${FINISH_WAIT_MS / 60_000} minutes. It is paid for, so do not finish it again: tell the user, and check ${checkWith} later.`
+
 const draftFinishResolution = z.enum(['1080p', '4k'])
 const cutDraftInput = z.object({ projectId: z.string().uuid(), timelineId: z.string().uuid() })
 const draftQuoteId = z.string().min(1).describe('Quote ID from slates_quote_drafts for this timeline.')
@@ -16697,7 +16705,9 @@ export const finishDrafts: Operation<z.infer<typeof finishDraftsInput>> = {
       let receipt = await desktop.post<{ status: string; cost_credits: number }>('/agent/timeline/cut', {
         ...input, maxCredits: Math.min(input.maxCredits, atMost), action: 'finishDrafts', background: true,
       })
+      const until = Date.now() + FINISH_WAIT_MS
       while (ctx.waitForCutFinish && receipt.status === 'running') {
+        if (Date.now() > until) return ok({ ...receipt, message: finishStillGoing('slates_get_cut_draft_status') })
         if (ctx.signal?.aborted) throw new OperationCancelledError('check the cut finish status for any source already submitted')
         await new Promise(resolve => setTimeout(resolve, 2000))
         receipt = await desktop.get('/agent/timeline/draft-finish', query)
@@ -16724,6 +16734,7 @@ export const finishDrafts: Operation<z.infer<typeof finishDraftsInput>> = {
     )
     if (!ctx.waitForCutFinish || receipt.status === 'completed') return ok(receipt)
     if (!receipt.generationId) throw new Error('The finish did not return a generation ID.')
+    const until = Date.now() + FINISH_WAIT_MS
     for (;;) {
       if (ctx.signal?.aborted) throw new OperationCancelledError('check the submitted finish in Generations')
       const status = await desktop.get<{
@@ -16736,6 +16747,7 @@ export const finishDrafts: Operation<z.infer<typeof finishDraftsInput>> = {
       if (status.generation.status !== 'processing' && status.generation.status !== 'pending') {
         throw new Error(status.generation.error || 'The draft finish failed.')
       }
+      if (Date.now() > until) return ok({ ...receipt, message: finishStillGoing('slates_get_generation_status') })
       await new Promise(resolve => setTimeout(resolve, 2000))
     }
   },

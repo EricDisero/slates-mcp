@@ -112,4 +112,29 @@ assert.deepEqual((await call('finish_cut_drafts', { ...cut, quoteId: 'quote', ..
 charged = 0
 assert.equal((await call('get_cut_draft_status', { ...cut, quoteId: 'quote' }, external)).data.cost_credits, 0)
 assert.equal(terminalReads, 5)
+// A finish whose file never lands stays `processing`: the in-app agent hands it back to check later, and never waits for good.
+{
+  const realNow = Date.now, realTimer = globalThis.setTimeout
+  let ahead = 0, polls = 0
+  Date.now = () => realNow() + ahead
+  globalThis.setTimeout = (fn, ms = 0, ...rest) => { ahead += ms; return setImmediate(fn, ...rest) }
+  const get = async (path) => {
+    if (path === '/agent/assets') return { assets: [{ id: assetId, code: take.assetId, type: 'video' }] }
+    if (++polls > 3000) throw new Error('still waiting after 3000 asks')
+    return path === '/agent/generation/status' ? { generation: { status: 'processing' } } : { status: 'running', cost_credits: 0 }
+  }
+  const stuck = { ...studio, desktop: () => ({ ...desktop, get }) }
+  try {
+    const one = await call('finish_draft', { ...take, ...confirm }, stuck)
+    assert.equal(one.data.status, 'processing')
+    assert.match(one.data.message, /still being made or fetched.*do not finish it again.*slates_get_generation_status/i)
+    polls = 0
+    const whole = await call('finish_cut_drafts', { ...cut, quoteId: 'quote', ...confirm }, stuck)
+    assert.equal(whole.data.status, 'running')
+    assert.match(whole.data.message, /do not finish it again.*slates_get_cut_draft_status/i)
+  } finally {
+    Date.now = realNow
+    globalThis.setTimeout = realTimer
+  }
+}
 console.log('Seedance draft operations passed for estimates, old desktops, spend ceilings and finish receipts.')

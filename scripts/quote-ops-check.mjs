@@ -1151,6 +1151,19 @@ try {
     console.log('quote-ops: an order already placed is fetched with no second price form; another tool, or an older desktop, is asked as before')
   }
 
+  // ── 10b. a grid that came back in part is said at what it cost: a failed cell is refunded ──
+  {
+    const d = await desktop({
+      ...assetRoutes,
+      'POST /agent/generation/extract-quote': () => ({ cells: ['1A', '1B', '1C', '2A'], credits: 80, creditsPerCell: 20, model: 'nano-banana-3', modelLabel: 'Nano Banana 3', resolution: '2k', aspectRatio: '1:1', notes: [], prompt: 'x' }),
+      'POST /agent/generation/extract-cells': () => ({ success: false, error: '1 cell failed', cells: ['1A', '1B', '1C', '2A'], assets: [{ id: id(51), code: 'IMG-D1' }, { id: id(52), code: 'IMG-D2' }], stillArriving: ['gen-late'], generationIds: ['a', 'b', 'gen-late', 'c'] }),
+    }, { withCaps: ['image-models-v7'] })
+    const op = operations.extractGridCells
+    const got = await op.run(op.input.parse({ projectId, assetId: 'IMG-A1', cells: ['1A', '1B', '1C', '2A'], confirm: true, approvedCredits: 80 }), ctxFor(d, cloud({}, 80)))
+    assert.equal(got.data.cost_credits, 60, 'two saved and one on its way are paid for, the failed one is not')
+    assert.ok(!/80 credits/.test(got.text), got.text)
+  }
+
   // ── 11. one sign-in for every agent on the computer ──
   {
     const paid = ['image', 'edit-image', 'extract-cells', 'video', 'audio', 'edit-video', 'image-studio', 'upscale-image'].map((r) => `POST /agent/generation/${r}`)
