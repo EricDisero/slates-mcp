@@ -167,6 +167,7 @@ const REQUIRED_CAPABILITIES: Array<[token: string, what: string, fallback?: stri
   ['winning-ads', 'searching winning ads and breaking one down'],
   ['director-packs', 'browsing Director Packs and setting the active pack on a project'],
   ['motion-tracking', 'tracking a point or a plane in a clip and pinning another clip to it'],
+  ['pin-stands', 'standing a pinned clip upright'],
   ['adjustment-and-compound', 'adjustment layers over the cut and compound clips'],
   ['motion-effects', 'motion blur and camera shake on a clip'],
   ['pro-audio', 'voice isolation, and the compressor, limiter, de-esser and stereo pan'],

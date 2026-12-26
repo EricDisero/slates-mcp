@@ -12697,13 +12697,14 @@ export const pinClipToTrack: Operation<{
   rotation?: number
   applyScale?: boolean
   applyRotation?: boolean
+  stands?: boolean
   behindSubject?: boolean
   maskId?: string
 }> = {
   id: 'slates_pin_clip_to_track',
   billable: false,
   description:
-    "Pin a clip (text, picture, video or a graphic, on a track above) to a motion track from slates_track_motion, change its pin, or let it go (trackId null). mode point keeps the clip where it sits beside the target and moves, sizes and turns it with the target; planar lays the clip over the tracked surface in perspective (a screen or sign replacement), ignoring its own position and size. behindSubject draws it behind the tracked clip's subject, so a person passes in front: that clip needs a subject mask (slates_mask_subject). On the track it is already pinned to, fields left out keep their values. Check a few frames with slates_render_timeline_frames. Free. Requires motion-tracking; update Slates on capability refusal.",
+    "Pin a clip (text, picture, video or a graphic, on a track above) to a motion track from slates_track_motion, change its pin, or let it go (trackId null). mode point keeps the clip where it sits beside the target and moves, sizes and turns it with the target; planar lays the clip over the tracked surface in perspective (a screen or sign replacement), ignoring its own position and size. With stands it stands up from that surface on its bottom edge instead, in its own shape (a sign on a road, a card on a table). behindSubject draws it behind the tracked clip's subject, so a person passes in front: that clip needs a subject mask (slates_mask_subject). On the track it is already pinned to, fields left out keep their values. Check a few frames with slates_render_timeline_frames. Free. Requires motion-tracking; update Slates on capability refusal.",
   input: z.object({
     ...motionTimelineInput,
     clipId: z.string().min(1).describe('The clip to pin, not the clip the track was made on.'),
@@ -12715,11 +12716,14 @@ export const pinClipToTrack: Operation<{
     rotation: z.number().min(-360).max(360).optional().describe('Degrees clockwise, on top of the track. Default 0.'),
     applyScale: z.boolean().optional().describe('point: false keeps its size as the target grows or shrinks. Default true.'),
     applyRotation: z.boolean().optional().describe('point: false keeps it upright as the target turns. Default true.'),
+    stands: z.boolean().optional().describe('planar: true stands the clip upright on the surface, its foot moved by offsetX and offsetY; false lays it flat. Default false.'),
     behindSubject: z.boolean().optional().describe("true draws it behind the tracked clip's subject mask; false puts it in front again."),
     maskId: z.string().min(1).optional().describe('Which subject mask to go behind, when the tracked clip has several.'),
   }).strict(),
   async run(input, ctx) {
     await ctx.desktop().requireCapability('motion-tracking', MOTION_TRACKING)
+    // A desktop from before it would lay the clip flat and say nothing.
+    if (input.stands) await ctx.desktop().requireCapability('pin-stands', 'standing a pinned clip upright')
     return ok(await ctx.desktop().post('/agent/timeline/pin-to-track', input))
   },
 }
