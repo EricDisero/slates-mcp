@@ -439,7 +439,7 @@ const OMNI_FLASH_EDIT: PromptingTipsEntry = {
 const GPT_IMAGE_26: PromptingTipsEntry = {
   label: 'GPT Image 2.6',
   intro: [
-    'Two tiers at the same price: Flare is the faster one; Sunburst is the better-quality one, and slower. Explore on Flare, finish on Sunburst.',
+    'Two models at the same price: Flare is the faster one; Sunburst is the better-quality one, and slower. Explore on Flare, finish on Sunburst.',
     'The most reliable model for readable text, ordered panels, designed graphics and exact placement. For photoreal people and video start frames, use Seedream 5.5, the default image model.',
   ],
   columns: [
@@ -540,8 +540,8 @@ const NANO_BANANA: PromptingTipsEntry = {
       },
       {
         heading: 'Physics-based lighting',
-        example: 'Single key light at 45 degrees from upper left. Color temperature 4500K. Crisp catchlights in the eyes.',
-        note: 'Direction + Kelvin temp + named source. "Single key light at 10 o\'clock" beats "soft lighting" every time.',
+        example: 'Single key light at 45 degrees from upper left. Warm lamplight on his face, cold blue daylight on the wall behind him. Crisp catchlights in the eyes.',
+        note: 'Direction + named source + the colour you see. "Single key light at 10 o\'clock" beats "soft lighting", and a colour described on a surface beats a Kelvin number.',
       },
       {
         heading: 'Imperfection vocabulary',
@@ -695,7 +695,7 @@ const ELEVEN_SFX: PromptingTipsEntry = {
 const MINIMAX_H3: PromptingTipsEntry = {
   label: 'MiniMax H3',
   intro: [
-    'MiniMax H3 generates picture and sound in one pass — 24fps, 32kHz stereo, 5-15 seconds, 11 stably-supported languages. It is the only video model in Slates where audio is AUTHORED rather than switched on: synchronised dialogue and action sounds go in the body of the prompt, ambience goes in a soundscape section, and audience-only music goes in a score section. Put a sound in the wrong section and it is dropped, doubled, or attributed to the wrong source.',
+    'MiniMax H3 generates picture and sound in one pass — 24fps, 32kHz stereo, 5-15 seconds, 11 stably-supported languages. It is the only video model in Slates where audio is AUTHORED rather than switched on: dialogue and any sound that must land on one beat go in the body of the prompt, ambience and ordinary action sounds go in a soundscape section, and audience-only music goes in a score section. Put a sound in the wrong section and it is dropped, doubled, or attributed to the wrong source.',
     'Three models. Base H3 runs 480p / 768p / 2K / 4K; H3 Max is a faster post-train and runs 480p / 768p / 1080p, dearer than base H3 at 768p and equal at 480p - a deliberate speed pick, never the cheap one; H3 Max Turbo has Max\'s ladder at half Max\'s rate and takes NO references. Base H3 and Max read up to 9 reference images plus 3 video and 3 audio clips (12 files total, and audio never travels alone); all three animate a start frame and an end frame. 768p is the default on all three because it is the tier the model natively generates; base H3\'s 2K and 4K are upscales of a 768p base, and 1080p on Max and Turbo is a refinement of it. Reference images past the free allowance are billed and the allowances DIFFER: 5 free on base H3, 4 on Max.',
   ],
   columns: [
@@ -703,7 +703,7 @@ const MINIMAX_H3: PromptingTipsEntry = {
       {
         heading: 'Three audio layers, three places',
         example: 'body: "First batch of the morning."\noverall_soundscape: shutters scrape, trays clink\nnon_diegetic_music: solo piano, slow, no swell',
-        note: 'Dialogue, singing and diegetic music (a radio in the scene) go in the BODY on the beat they land. Ambience goes in the soundscape. The score is audience-only — name instruments and tempo, not moods.',
+        note: 'Dialogue, singing and diegetic music (a radio in the scene) go in the BODY on the beat they land. Ambience and ordinary action sounds go in the soundscape. The score is audience-only — name instruments and tempo, not moods.',
         critical: true,
       },
       {
@@ -782,7 +782,7 @@ const SEED_TTS_3: PromptingTipsEntry = {
       {
         heading: 'Natural-language delivery direction',
         example: 'Speak warmly at a measured documentary pace',
-        note: 'Use voiceInstruction (or speed 0.5–2.0, pitch -12..+12, volume 0.5–2.0) to shape the whole read without stuffing tags into every sentence.',
+        note: 'Use voiceInstruction (or pitch -12..+12, volume 0.5–2.0) to shape the whole read without stuffing tags into every sentence. A voice always plays at its natural speed.',
       },
     ],
     [
@@ -870,7 +870,7 @@ const INWORLD_TTS: PromptingTipsEntry = {
 const HAPPYWAN: PromptingTipsEntry = {
   label: 'HappyWan',
   intro: [
-    'HappyWan is Alibaba\'s flagship all-in-one video model: 2-45s in a single pass at 480p, 720p or 1080p, native audio on or off, and six ratios including 21:9. Supports first frame, last frame, or both, or up to 70 multimodal references (50 images, 10 videos up to 45s total at 24-60 fps, 10 audio clips up to 45s total). Frames and references never mix.',
+    'HappyWan is Alibaba\'s flagship all-in-one video model: 2-45s in a single pass at 480p, 720p, 1080p or 4K, native audio on or off, and six ratios including 21:9. Supports first frame, last frame, or both, or up to 70 multimodal references (50 images, 10 videos up to 45s total at 24-60 fps, 10 audio clips up to 45s total). Frames and references never mix.',
   ],
   columns: [
     [
@@ -1001,8 +1001,8 @@ const MAGI_2: PromptingTipsEntry = {
     [
       {
         heading: 'Numbered shots for longer takes',
-        example: 'Shot 1: wide, rain over the harbour. Shot 2: close-up, her hands on the rope.',
-        note: 'One event per shot, starting just before the action and ending on its result. Repeat key appearance details in every shot.',
+        example: 'Shot 1 | 0-5 seconds: wide, snow on the station roof. Shot 2 | 5-8 seconds: close-up, his glove on the ticket.',
+        note: 'One event per shot, starting just before the action and ending on its result. The times add up to the duration. Repeat key appearance details in every shot.',
       },
       {
         heading: 'A Sound: line, and dialogue in quotes',
@@ -1017,7 +1017,7 @@ const MAGI_2: PromptingTipsEntry = {
     ],
   ],
   footer: [
-    'Draft at a short length, then render the full take once the shot works. The provider may rewrite prompts on its side and offers no switch to turn that off on this model.',
+    'Draft at a short length, then render the full take once the shot works. Slates turns the model\'s prompt rewriting off, so what you write is what it reads.',
   ],
 }
 

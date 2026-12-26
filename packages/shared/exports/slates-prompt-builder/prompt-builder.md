@@ -23,8 +23,8 @@ This export includes the current Slates image, video and video-edit defaults plu
 1. Read the brief. A sentence or a full storyboard is enough.
 2. If intent is clear, take the fast path: choose the model and write the prompt immediately. Do not interrogate the user for optional detail.
 3. Load the matching generated reference file before writing:
-   - `reference-seedance-2-5.md` for Seedance 2.5; its grammar points directly to `reference-seedance.md`.
-   - `reference-seedance.md` for Seedance 2.0 and shared Seedance grammar.
+   - `reference-seedance-2-5.md` for Seedance 2.5.
+   - `reference-seedance.md` for Seedance 2.0 only.
    - `reference-kling.md` for Kling 4.5 Preview generation and 480p Draft Mode.
    - `reference-seedream-5-5.md` for Seedream 5.5.
    - `reference-gpt-image-2-6.md` for GPT Image 2.6.
