@@ -282,6 +282,20 @@ try {
     const refused = await editVideo.run({ ...call, confirm: true, approvedCredits: 60 }, ctx)
     assert.deepEqual([refused.data.quote_exceeded, refused.data.approvedCredits, refused.data.quote_fingerprint], [true, 66, 'fp-16s'], "the desktop's own refusal comes back as the new price")
     console.log('quote-ops: a video edit is quoted, approved and sent at one figure, the Director\'s included')
+
+    // Paid for, its file still on the way: an answer to wait on, never an error that invites a second one.
+    for (const late of [{ status: 'processing', generationIds: ['gen-late'] }, { recovering: true, generationId: 'gen-late' }]) {
+      answer = { success: false, error: 'Could not download the finished video', ...late }
+      const waits = await editVideo.run({ ...call, background: false, confirm: true, approvedCredits: 60 }, ctx)
+      assert.deepEqual(waits.data, { status: 'processing', generationIds: ['gen-late'] })
+      assert.match(waits.text, /paid for.*slates_get_generation_status.*gen-late.*Do not make it again/s)
+    }
+    answer = { success: false, error: 'The model refused it' }
+    await assert.rejects(editVideo.run({ ...call, background: false, confirm: true, approvedCredits: 60 }, ctx), /The model refused it/)
+    const thrown = readFileSync(new URL('../packages/shared/src/operations/index.ts', import.meta.url), 'utf8').split(/\r?\n/)
+      .flatMap((line, i, lines) => /throw new Error\(result\.error \?\?/.test(line) ? [lines.slice(Math.max(0, i - 5), i).join('\n')] : [])
+    assert.deepEqual([thrown.length, thrown.filter((before) => !/stillArriving\(/.test(before)).length], [6, 0], 'image, edit image, grid cells, video, audio and edit video each read it before they call the run failed')
+    console.log('quote-ops: a paid result still being fetched is told as one to wait for')
   }
 
   // ── 2b. a confirm carries the amount that was quoted, on every op that quotes ──

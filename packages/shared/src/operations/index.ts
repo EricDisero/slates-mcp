@@ -700,6 +700,17 @@ function backgroundSubmitted(
   }
 }
 
+/**
+ * A paid run that is over in Slates while its file is still on the way. Read before a failed answer is thrown: an agent
+ * told "failed" buys it again. `recovering` alone is a desktop from before it named `status`.
+ */
+function stillArriving(what: string, r: { success?: boolean; status?: string; recovering?: boolean; assets?: unknown[]; generationId?: string; generationIds?: string[] }): OperationResult | null {
+  if (r.success !== false || r.assets?.length || !(r.recovering || r.status === 'processing')) return null
+  const generationIds = r.generationIds ?? (r.generationId ? [r.generationId] : [])
+  return ok({ status: 'processing', generationIds },
+    `This ${what} is paid for, and Slates is still fetching the finished file. Call slates_get_generation_status with waitSeconds 45${generationIds.length ? ` and ${generationIds.join(', ')}` : ''}. Do not make it again: that would be charged again.`)
+}
+
 // ── Workspace + identity ────────────────────────────────────────
 
 interface ActiveDirectorPack {
@@ -2270,7 +2281,7 @@ async function maskTargetBody(ctx: OperationContext, input: MaskTargetInput & { 
 export const getSubjectMask: Operation<MaskTargetInput & { maskId?: string; sheet?: boolean; boxes?: boolean; waitSeconds?: number }> = {
   id: 'slates_get_subject_mask',
   description:
-    "Read a video file's subject masks (a mask is a matte that follows one subject, a person or a thing, through the whole file). Without maskId: every mask on the file with its status, mean confidence and lost spans. With maskId (alone, or with the file or clip): that mask in full: status (pending, working with progress, ready, failed), confidence for every file frame from 0 to 1, lostSpans (runs under 0.5 where the track is unsure: the subject hidden or the track gone, in frames and seconds), outOfFrameSpans (the subject out of the picture: nothing to fix), meanConfidence over the frames the subject is in, the prompts and strokes it was made from, its hand controls and mattePath. sheet true saves a contact sheet PNG (frames across the file with the mask tinted over them, each labelled with its confidence, the middle of the four longest lost spans framed in red) and returns its path: look at it to judge the mask, and before adding a point in a lost span. boxes true adds the subject's box on every frame ([x, y, w, h], null where lost). waitSeconds (up to 50) waits for a mask still being made. Free; runs on this machine. Requires subject-mask; update Slates on capability refusal.",
+    "Read a video file's subject masks (a mask is a matte that follows one subject, a person or a thing, through the whole file). Without maskId: every mask on the file with its status, mean confidence and lost spans. With maskId (alone, or with the file or clip): that mask in full: status (pending, working with progress, ready, failed), confidence for every file frame from 0 to 1, lostSpans (runs under 0.5 where the track is unsure: the subject hidden or the track gone, in frames and seconds; a Hide through this mask covers the whole picture there), outOfFrameSpans (the subject out of the picture: nothing to fix), meanConfidence over the frames the subject is in, the prompts and strokes it was made from, its hand controls and mattePath. sheet true saves a contact sheet PNG (frames across the file with the mask tinted over them, each labelled with its confidence, the middle of the four longest lost spans framed in red) and returns its path: look at it to judge the mask, and before adding a point in a lost span. boxes true adds the subject's box on every frame ([x, y, w, h], null where lost). waitSeconds (up to 50) waits for a mask still being made. Free; runs on this machine. Requires subject-mask; update Slates on capability refusal.",
   input: z
     .object({
       projectId: z.string().uuid(),
@@ -5567,6 +5578,8 @@ export const generateImage: Operation<{
         assets?: Array<Record<string, unknown>>
         generationId?: string
         generationIds?: string[]
+        /** Of these, the ones paid for and still being fetched. */
+        stillArriving?: string[]
         error?: string
         quoteExceeded?: { credits: number; costKey: string; fingerprint?: string }
       }>('/agent/generation/image', {
@@ -5607,6 +5620,9 @@ export const generateImage: Operation<{
       // that double-spends — surface what landed instead.
       const partialFailure =
         !result.success && Array.isArray(result.assets) && result.assets.length > 0
+      const arriving = stillArriving('image', result)
+      if (arriving) return arriving
+      const late = result.stillArriving?.length ?? 0
       if (!result.success && !partialFailure) {
         throw new Error(result.error ?? 'Generation failed')
       }
@@ -5646,8 +5662,8 @@ export const generateImage: Operation<{
       }
       const requestedCount = input.count ?? 1
       // Each image is its own billed request and a failed one is refunded, so a partial batch cost the
-      // saved images, not the quoted total.
-      const chargedCents = partialFailure ? price.credits * assetList.length : totalCents
+      // saved images and the ones still being fetched, not the quoted total.
+      const chargedCents = partialFailure ? price.credits * (assetList.length + late) : totalCents
       return {
         // The pixels are ALREADY here when the disk read worked, so the
         // review pointer says "look at what you have", not "call another op".
@@ -5659,7 +5675,7 @@ export const generateImage: Operation<{
           ? `Partial result: ${assetList.length} of ${requestedCount} image(s) saved into project ${input.projectId} ` +
             `for ${fmtCredits(chargedCents)}, not the ${fmtCredits(totalCents)} quoted ` +
             `(error on the rest: ${result.error ?? 'unknown error'}). ` +
-            `The saved assets are in data.assets — re-generate only the missing count, don't redo the whole batch. ` +
+            `The saved assets are in data.assets — ${assetList.length + late < requestedCount ? `re-generate only the ${requestedCount - assetList.length - late} that failed, don't redo the whole batch` : 'make none of them again'}. ` +
             `Prompt: "${truncateText(input.prompt, 60)}${input.prompt.length > 60 ? '...' : ''}"`
           : `Generated ${assetList.length} image(s) into project ${input.projectId} ` +
             `for ${fmtCredits(totalCents)}. ` +
@@ -6059,6 +6075,8 @@ export const editImage: Operation<{
       ...(takesBackgroundMode(sentModel) ? { gptBackground: input.backgroundMode } : {}),
       background: input.background,
     })
+    const arriving = stillArriving('image edit', result)
+    if (arriving) return arriving
     if (!result.success) throw new Error(result.error ?? 'Image edit failed')
     const substitution = [seat.note, desktopSeat.note].filter(Boolean).join(' ')
     if (result.background) {
@@ -6233,6 +6251,7 @@ export const extractGridCells: Operation<{
       background?: boolean
       assets?: Array<Record<string, unknown>>
       generationIds?: string[]
+      stillArriving?: string[]
       cells: string[]
       error?: string
     }>('/agent/generation/extract-cells', { ...request, background: input.background })
@@ -6246,10 +6265,13 @@ export const extractGridCells: Operation<{
         ...(notes ? { notes: quote.notes } : {}),
       })
     }
+    const arriving = stillArriving('extraction', result)
+    if (arriving) return arriving
     const assets = result.assets ?? []
     if (assets.length === 0) throw new Error(result.error ?? 'Extraction failed')
     const codes = assets.map((a) => (a.code as string | undefined) ?? (a.id as string)).join(', ')
-    const partial = result.success === false ? ` Only ${assets.length} of ${quote.cells.length} cells came back; the rest failed (slates_list_generations shows why).` : ''
+    const late = result.stillArriving ?? []
+    const partial = result.success === false ? ` Only ${assets.length} of ${quote.cells.length} cells came back. ${late.length ? `Paid for and still being fetched, so do not make them again: ${late.join(', ')} (slates_get_generation_status). ` : ''}${assets.length + late.length < quote.cells.length ? 'The rest failed (slates_list_generations shows why).' : ''}`.trimEnd() : ''
     return {
       text:
         `Extracted ${assets.length} cell${assets.length === 1 ? '' : 's'} (${quote.cells.join(', ')}) of ${gridName} as ${codes} via ${quote.modelLabel} at ${quote.resolution}, ${fmtCredits(quote.credits)}.${partial} ` +
@@ -7872,6 +7894,8 @@ export const generateVideo: Operation<{
         listOnly: isDiscountedTier && exceededDebit == null,
       }))
     }
+    const arriving = stillArriving('video', result)
+    if (arriving) return arriving
     if (!result.success) {
       throw new Error(result.error ?? 'Generation failed')
     }
@@ -8333,6 +8357,8 @@ export const generateAudio: Operation<{
       background: input.background,
     })
 
+    const arriving = stillArriving('audio', result)
+    if (arriving) return arriving
     if (!result.success) throw new Error(result.error ?? 'Audio generation failed')
 
     if (result.background) {
@@ -8645,6 +8671,8 @@ export const editVideo: Operation<{
       ...heldBody(quotedCredits, approved.quoteFingerprint),
     }).catch((error: unknown) => nameRunningVideo(desktop, input.projectId, startedAt, error))
     if (result.quoteExceeded) return toolPriceChanged(`${model} edit`, quotedCredits, result.quoteExceeded)
+    const arriving = stillArriving('video edit', result)
+    if (arriving) return arriving
     if (!result.success) throw new Error(result.error ?? 'Video edit failed')
     if (result.background) {
       const ids = result.generationId ? [result.generationId] : []
@@ -9007,7 +9035,7 @@ async function exportedAnswer(desktop: SlatesDesktopClient, where: { projectId?:
 const CHECKS_FIT_MS = 25_000
 
 export const getExportBatch: Operation<{ projectId: string; batchId?: string; exportId?: string; waitSeconds?: number }> = {
-  id: 'slates_get_export_batch', description: 'How an export stands. exportId (from slates_export_video or slates_export_sound) with waitSeconds 45: waiting, running with its percent, completed with the file, its size and checks (checksLeft: true: ask once more for those), or failed with the reason. batchId (from slates_export_cuts): an ad variant batch, its receipts and per-output states, after a desktop restart too; neither id lists the saved batches in the project. Never starts or retries a render and never spends credits. Requires export-background or ad-variant-export; update Slates on capability refusal.',
+  id: 'slates_get_export_batch', description: 'How an export stands. Needs projectId, with exportId or batchId. exportId (from slates_export_video or slates_export_sound) with waitSeconds 45: waiting, running with its percent, completed with the file, its size and checks (checksLeft: true: ask once more for those), or failed with the reason. batchId (from slates_export_cuts): an ad variant batch, its receipts and per-output states, after a desktop restart too; neither id lists the saved batches in the project. Never starts or retries a render and never spends credits. Requires export-background or ad-variant-export; update Slates on capability refusal.',
   billable: false,
   input: z.object({
     projectId: z.string().uuid(),
@@ -9028,7 +9056,8 @@ export const getExportBatch: Operation<{ projectId: string; batchId?: string; ex
             return ok({ exportId: run.exportId, status: run.status, outputPath: run.result.outputPath ?? run.outputPath, checksLeft: true },
               `The export is finished: ${run.result.outputPath ?? run.outputPath}. Its checks and the pictures of its speech joins are still to come: ask once more with the same exportId, without waitSeconds, before you call it good.`)
           }
-          return exportedAnswer(desktop, { projectId: run.projectId, timelineId: run.timelineId }, run.result, run.outputPath, run.result.verification !== undefined)
+          const done = { exportId: run.exportId, status: run.result.canceled ? 'cancelled' as const : run.status, ...run.result }
+          return exportedAnswer(desktop, { projectId: run.projectId, timelineId: run.timelineId }, done, run.outputPath, run.result.verification !== undefined)
         }
         const going = run.status === 'waiting' || run.status === 'running'
         if (!going || Date.now() >= deadline) {
@@ -11085,10 +11114,10 @@ const clipPanel = z.object({
     inside: z.boolean().optional().describe('true: shines in from the edge, over the picture.'),
   }).strict().optional().describe("Light from the picture's own shape. Present is on."),
   hide: z.object({
-    blur: z.number().min(0).max(1).optional().describe('1 leaves nothing to recognise.'),
-    pixelate: z.number().min(0).max(1).optional().describe("Block size; 1 is 15% of the frame's height."),
-    cover: z.union([subjectMatteInput, shapeMatteInput]).optional().describe("Only this part: { shape } or { maskId }. Absent, and while its mask is not made or its track is gone, the whole picture."),
-  }).strict().optional().describe('Hides a face, a number plate or the whole picture. Give blur or pixelate: 0 or absent hides nothing. With a shape on a motion track it stays on as the target moves; look at the clip\'s first, middle and last frames before calling it hidden.'),
+    pixelate: z.number().min(0).max(1).optional().describe("Use this one, at 0.5: at 0.25 eyes and mouth still show. Block size; 1 is 15% of the frame's height."),
+    cover: z.union([subjectMatteInput, shapeMatteInput]).optional().describe('Only this part. A face: { maskId } of a slates_mask_subject mask made from a box on the face alone, brow to chin (a box round the head can take the hat and leave the face). A plate, a screen, a name: { shape } a little larger than it, with the trackId that follows it. Absent, the whole picture.'),
+    blur: z.number().min(0).max(1).optional().describe('A soft look instead of blocks: on a face it leaves a smooth mannequin that still reads as the person.'),
+  }).strict().optional().describe('Hides a face, a number plate or the whole picture: pixelate 0.5 with cover. 0 or absent hides nothing. Where its motion track has ended, or its mask is not made or has lost its subject, the whole picture is hidden: compare the track\'s notTracked or the mask\'s lostSpans with the clip, and look at its first, middle and last frames before calling it hidden.'),
   sharpen: z.number().min(0).max(1).optional().describe('Crisper edges, for soft footage; 0 is off. The app has no button to add it: put it on when the person asks.'),
   split: z.object({
     amount: z.number().min(0).max(0.05).optional(),
@@ -12997,7 +13026,7 @@ export const trackMotion: Operation<{
   id: 'slates_track_motion',
   billable: false,
   description:
-    "Track something through a video clip so another clip can be pinned to it (slates_pin_clip_to_track): a point (a thing's place, size and turn) or a plane (the four corners of a flat surface in perspective: a sign, a screen, a phone, a wall). Place it on referenceFrame, which must show it clear and sharp: look at that frame first (slates_extract_video_frame) and give the place exactly. Places are fractions of the source picture, 0,0 its top left and 1,1 its bottom right; frames are the source file's own (slates_get_timeline gives each clip's sourceInFrame and sourceFps). Returns the saved track: frames, meanConfidence (0 to 1) and occludedFrames, where something covered it and its place is carried across. Something with no detail, like a blank wall, is refused. Up to a few minutes for a long clip: if the call times out, slates_list_motion_tracks shows the track once it is saved. Free. Requires motion-tracking; update Slates on capability refusal.",
+    "Track something through a video clip so another clip can be pinned to it (slates_pin_clip_to_track): a point (a thing's place, size and turn) or a plane (the four corners of a flat surface in perspective: a sign, a screen, a phone, a wall). Place it on referenceFrame, which must show it clear and sharp: look at that frame first (slates_extract_video_frame) and give the place exactly. Places are fractions of the source picture, 0,0 its top left and 1,1 its bottom right; frames are the source file's own (slates_get_timeline gives each clip's sourceInFrame and sourceFps). Returns the saved track: frames, meanConfidence (0 to 1) and occludedFrames, where something covered it and its place is carried across. When the clip plays on past what was tracked, notTracked and note say from which second: a pinned clip stands still there, and a Hide that follows the track covers the whole picture. Something with no detail, like a blank wall, is refused. Up to a few minutes for a long clip: if the call times out, slates_list_motion_tracks shows the track once it is saved. Free. Requires motion-tracking; update Slates on capability refusal.",
   input: z.object({
     ...motionTimelineInput,
     clipId: z.string().min(1).describe('The video clip to track in.'),
@@ -13022,7 +13051,7 @@ export const listMotionTracks: Operation<{ projectId?: string; timelineId?: stri
   id: 'slates_list_motion_tracks',
   billable: false,
   description:
-    "List a timeline's motion tracks: each one's mode, source clip, source frames, meanConfidence, occludedFrames, its first and last place, and the clips pinned to it. Free. Requires motion-tracking; update Slates on capability refusal.",
+    "List a timeline's motion tracks: each one's mode, source clip, source frames, meanConfidence, occludedFrames, notTracked (where its clip plays on without it), its first and last place, and the clips pinned to it. Free. Requires motion-tracking; update Slates on capability refusal.",
   input: z.object({
     projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
     timelineId: z.string().min(1).optional().describe("Defaults to the project's default timeline."),
