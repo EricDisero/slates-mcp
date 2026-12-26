@@ -1145,6 +1145,8 @@ function zodDescriptions(op) {
       ['SATURATION_CHARACTERS', list(read('src', 'shared', 'audioEffects.ts'), 'SATURATION_CHARACTERS'), 'SATURATION_CHARACTERS', list(opsSrc, 'SATURATION_CHARACTERS')],
       // The hand edits: the ready-made movements by name, and the rates the timeline plays at.
       ['MOVEMENTS', [.../const MOVEMENTS = \{([\s\S]*?)\n\}/.exec(read('src', 'shared', 'clipMovement.ts'))?.[1].matchAll(/^\s*'?([\w-]+)'?: \{ slot/gm) ?? []].map((x) => x[1]).join(',') || null, 'MOVEMENT_NAMES', list(opsSrc, 'MOVEMENT_NAMES')],
+      ['RECORDER_RATES', numbers(read('src', 'shared', 'recorder.ts'), 'RECORDER_RATES'), 'RECORDER_RATES', numbers(opsSrc, 'RECORDER_RATES')],
+      ['RECORDER_COUNT_INS', numbers(read('src', 'shared', 'recorder.ts'), 'RECORDER_COUNT_INS'), 'RECORDER_COUNT_INS', numbers(opsSrc, 'RECORDER_COUNT_INS')],
       ['PLAY_RATES', numbers(read('src', 'shared', 'playRate.ts'), 'PLAY_RATES'), 'PLAY_RATES', numbers(opsSrc, 'PLAY_RATES')],
       ['CHANNEL_USES', list(read('src', 'shared', 'audioEffects.ts'), 'CHANNEL_USES'), 'CHANNEL_USES', list(opsSrc, 'CHANNEL_USES')],
       ['VOICE_STYLES', list(read('src', 'shared', 'audioEffects.ts'), 'VOICE_STYLES'), 'VOICE_STYLES', list(opsSrc, 'VOICE_STYLES')],

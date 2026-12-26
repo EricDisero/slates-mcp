@@ -12238,6 +12238,103 @@ export const exportSound: Operation<{
   },
 }
 
+// ── The recorder (slate's routes-recorder.ts and src/shared/recorder.ts, lockstep check 12) ─
+
+const RECORDER = 'the recorder'
+const RECORDER_RATES = [24, 30, 60] as const
+const RECORDER_COUNT_INS = [0, 3, 5] as const
+interface RecorderAnswer {
+  phase: 'off' | 'waiting' | 'starting' | 'counting' | 'recording' | 'paused' | 'saving'
+  seconds: number
+  recording: string[]
+  saved?: { clips: unknown[]; clipIds: string[]; note?: string }
+  error?: string
+  next?: string
+}
+const describeRecorder = (r: RecorderAnswer): string => {
+  const at = `${Math.round(r.seconds)} s`, what = r.recording?.length ? r.recording.join(', ') : 'nothing chosen'
+  const now = r.phase === 'waiting' ? `NOT recording yet: the recorder is open and waits for the person to press Start recording (${what}).`
+    : r.phase === 'starting' || r.phase === 'counting' ? `Starting: ${what}.`
+    : r.phase === 'recording' ? `Recording ${what}, ${at} so far.`
+    : r.phase === 'paused' ? `Paused at ${at} (${what}).`
+    : r.phase === 'saving' ? 'Saving the recording: read slates_get_recorder again until it is off.'
+    : 'Not recording.'
+  const last = r.phase !== 'off' ? '' : r.error ? ` The last one failed: ${r.error}.` : r.saved ? ` The last one is saved as ${r.saved.clips.length} ${r.saved.clips.length === 1 ? 'clip' : 'clips'}.${r.saved.note ? ` ${r.saved.note}` : ''}` : ''
+  return `${now}${last}${r.next ? ` ${r.next}` : ''}`
+}
+
+export const getRecorder: Operation<{ sources?: boolean }> = {
+  id: 'slates_get_recorder',
+  billable: false,
+  description:
+    "See whether Slates is recording the screen, camera, microphone or computer sound, for how long, and what the last recording became (saved, with its clips). sources: true also lists what can be recorded: screens and windows, cameras and microphones with their ids, whether computer sound can be had, and blocked, what the computer has turned off, such as a Mac's screen permission. Requires recorder; update Slates on capability refusal.",
+  input: z.object({ sources: z.boolean().optional().describe('true: also what there is to record. Ask before slates_start_recording.') }).strict(),
+  async run(input, ctx) {
+    const desktop = ctx.desktop()
+    await desktop.requireCapability('recorder', RECORDER)
+    const status = await desktop.get<RecorderAnswer>('/agent/recorder/status')
+    const sources = input.sources ? await desktop.get<Record<string, unknown>>('/agent/recorder/sources') : undefined
+    return ok({ ...status, ...(sources ? { sources } : {}) }, describeRecorder(status))
+  },
+}
+
+export const startRecording: Operation<{
+  projectId: string; screen?: string; camera?: boolean | string; microphone?: boolean | string; computerSound?: boolean
+  countIn?: (typeof RECORDER_COUNT_INS)[number]; fps?: (typeof RECORDER_RATES)[number]; playTimeline?: boolean; hideSlates?: boolean; startFrame?: number
+}> = {
+  id: 'slates_start_recording',
+  billable: false,
+  description:
+    "Record the person's screen, a window, their camera, microphone and computer sound together; each lands on the timeline as its own clip, in sync. Only when the person asked to record, and only the kinds they asked for: it captures them and what is on their screen. Name at least one. The first time in a session each kind is asked for, Slates opens the recorder filled in and answers phase waiting: nothing records until the person presses Start recording, so tell them to. After that it starts with a count-in. For a voiceover, microphone with playTimeline plays the timeline as they speak; they should wear headphones. Stop it with slates_control_recording. Free and local. Requires recorder; update Slates on capability refusal.",
+  input: z.object({
+    projectId: z.string().uuid().describe('Slates shows this project, and the clips go on its timeline.'),
+    screen: z.string().regex(/^(screen|window):/).optional().describe('A screen or window id from slates_get_recorder with sources: true.'),
+    camera: z.union([z.boolean(), z.string().min(1)]).optional().describe("true for the computer's own default, or a camera's id."),
+    microphone: z.union([z.boolean(), z.string().min(1)]).optional().describe("true for the computer's own default, or a microphone's id."),
+    computerSound: z.boolean().optional().describe('What the computer plays.'),
+    countIn: z.union([z.literal(0), z.literal(3), z.literal(5)]).optional().describe('Seconds counted down first.'),
+    fps: z.union([z.literal(24), z.literal(30), z.literal(60)]).optional().describe('Pictures a second for the screen and camera.'),
+    playTimeline: z.boolean().optional().describe('Plays the timeline from the playhead while it records, for a voiceover.'),
+    hideSlates: z.boolean().optional().describe("true leaves Slates' own window out of a recorded screen."),
+    startFrame: z.number().int().min(0).optional().describe('The timeline frame the clips start at.'),
+  }).strict().refine((d) => !!(d.screen || d.camera || d.microphone || d.computerSound), { message: 'Choose at least one of screen, camera, microphone and computerSound' }),
+  async run(input, ctx) {
+    const desktop = ctx.desktop()
+    await desktop.requireCapability('recorder', RECORDER)
+    const r = await desktop.post<RecorderAnswer>('/agent/recorder/start', input)
+    return ok(r, describeRecorder(r))
+  },
+}
+
+export const controlRecording: Operation<{ action: 'pause' | 'resume' | 'stop' }> = {
+  id: 'slates_control_recording',
+  billable: false,
+  description:
+    "Pause, resume or stop the recording under way. A pause is cut out of the clips. stop saves it to Media and the timeline; a long one is still saving when this answers, so read slates_get_recorder until it is off, then saved names the clips. To throw the recording away, use slates_delete_recording. Requires recorder; update Slates on capability refusal.",
+  input: z.object({ action: z.enum(['pause', 'resume', 'stop']) }).strict(),
+  async run(input, ctx) {
+    const desktop = ctx.desktop()
+    await desktop.requireCapability('recorder', RECORDER)
+    const r = input.action === 'stop' ? await desktop.post<RecorderAnswer>('/agent/recorder/stop', {})
+      : await desktop.post<RecorderAnswer>('/agent/recorder/pause', { paused: input.action === 'pause' })
+    return ok(r, describeRecorder(r))
+  },
+}
+
+export const deleteRecording: Operation<Record<string, never>> = {
+  id: 'slates_delete_recording',
+  billable: false,
+  description:
+    "Stop the recording under way and throw it away: nothing is saved, and it cannot be brought back. Only when the person says to discard it. To keep it, use slates_control_recording with stop. Requires recorder; update Slates on capability refusal.",
+  input: z.object({}).strict(),
+  async run(_input, ctx) {
+    const desktop = ctx.desktop()
+    await desktop.requireCapability('recorder', RECORDER)
+    const r = await desktop.post<RecorderAnswer>('/agent/recorder/stop', { discard: true })
+    return ok(r, describeRecorder(r))
+  },
+}
+
 export const importTimeline: Operation<{ projectId: string; path: string; sequence?: string; frameRate?: number }> = {
   id: 'slates_import_timeline',
   billable: false,
@@ -12246,8 +12343,8 @@ export const importTimeline: Operation<{ projectId: string; path: string; sequen
   input: z.object({
     projectId: z.string().uuid(),
     path: localFile('path', ['xml', 'edl']).describe('Absolute path of the .xml or .edl file.'),
-    sequence: z.string().min(1).optional().describe('Which timeline, by name, when the file holds more than one.'),
-    frameRate: z.number().min(10).max(120).optional().describe("The rate an EDL was cut at, which the file does not say. Omit unless the clips land in the wrong places."),
+    sequence: z.string().min(1).optional().describe('Which timeline, by name, when an XML holds more than one.'),
+    frameRate: z.number().min(10).max(120).optional().describe("An EDL only: the rate it was cut at, which the file does not say. Refused with an XML."),
   }).strict(),
   async run(input, ctx) {
     await ctx.desktop().requireCapability('timeline-import', "opening another editor's timeline")
@@ -13258,7 +13355,7 @@ export const applyAudioPreset: Operation<{
   id: 'slates_apply_audio_preset',
   billable: false,
   description:
-    "Make a voice or a whole mix sound finished in one call, as the Inspector's audio presets do: it listens to the sound and sets every effect to suit it. Use this first for a voiceover, talking head, VSL, ad or podcast, and pick by the recording, not by the effect. standardize-dialogue (Make voice clear) for any raw talking video: voice isolation on a clip or across a track, EQ, the dialogue level, a compressor, a de-esser, and a limiter on the master at the chosen loudness. echoey-room (Phone in an echoey room) for a phone or webcam in a hard, bare room: voice isolation on a clip or across a track, the room turned down between words, and a limiter on the master. podcast-dialogue (Podcast or interview) for a long talk: warmer and firmer, no isolation, no limiter. voice-over for a dry read close to a good microphone, no isolation, no limiter. master-broadcast (Finish the mix, with master: true) last, once every track sounds right. deeper-voice, higher-voice, disguised-voice, robot-voice, whisper-voice, monster-voice, radio-voice and phone-voice put a character's voice on a clip or track, over its other effects; own-voice takes it off. They are for a character, never a fix for a person talking. presetId also takes a saved voice's id or name; one made on this person's own microphone beats any preset (slates_list_saved_voices). Name a track's trackId for a voice cut from many takes: the chain goes on the track, and each clip is leveled. It replaces the EQ, Voice tone, de-esser and compressor there and keeps other effects, each still editable with slates_update_clip, slates_update_timeline_track or slates_update_timeline_settings. Returns the effects written, calibrations, leveled, and notIsolated (clipId, name and reason for each clip it could not isolate). Long recordings on a track may exceed the 300-second wait. Finished isolation is kept so you can call again to continue. Slates 1.6.27 and older isolate one clip and use -14 LUFS on the master. Returns checkpointId, which slates_timeline_restore goes back to. Free. Requires audio-presets; update Slates on capability refusal.",
+    "Make a voice or a whole mix sound finished in one call, as the Inspector's audio presets do: it listens to the sound and sets every effect to suit it. Use this first for a voiceover, talking head, VSL, ad or podcast, and pick by the recording, not by the effect. standardize-dialogue (Make voice clear) for any raw talking video: voice isolation on a clip or across a track, EQ, the dialogue level, a compressor, a de-esser, and a limiter on the master at the chosen loudness. echoey-room (Phone in an echoey room) for a phone or webcam in a hard, bare room: voice isolation on a clip or across a track, the room turned down between words, and a limiter on the master. podcast-dialogue (Podcast or interview) for a long talk: warmer and firmer, no isolation, no limiter. voice-over for a dry read close to a good microphone, no isolation, no limiter. master-broadcast (Finish the mix, with master: true) last, once every track sounds right. deeper-voice to phone-voice put a character's voice on a clip or track and own-voice takes it off: an effect, never a fix for a person talking. presetId also takes a saved voice's id or name; one made on this person's own microphone beats any preset (slates_list_saved_voices). Name a track's trackId for a voice cut from many takes: the chain goes on the track, and each clip is leveled. It replaces the EQ, Voice tone, de-esser and compressor there and keeps other effects, each still editable with slates_update_clip, slates_update_timeline_track or slates_update_timeline_settings. Returns the effects written, calibrations, leveled, and notIsolated (clipId, name and reason for each clip it could not isolate). Long recordings on a track may exceed the 300-second wait. Finished isolation is kept so you can call again to continue. Slates 1.6.27 and older isolate one clip and use -14 LUFS on the master. Returns checkpointId, which slates_timeline_restore goes back to. Free. Requires audio-presets; update Slates on capability refusal.",
   input: z.object({
     ...audioTargetInput,
     presetId: z.string().trim().min(1).describe(`${AUDIO_PRESET_IDS.join(', ')}, or a saved voice's id or name.`),
@@ -17630,6 +17727,10 @@ export const ALL_OPERATIONS: ReadonlyArray<Operation<unknown>> = [
   importTimeline as unknown as Operation<unknown>,
   exportTimelineEdl as unknown as Operation<unknown>,
   findMissingFiles as unknown as Operation<unknown>,
+  getRecorder as unknown as Operation<unknown>,
+  startRecording as unknown as Operation<unknown>,
+  controlRecording as unknown as Operation<unknown>,
+  deleteRecording as unknown as Operation<unknown>,
   revealFile as unknown as Operation<unknown>,
   updateProject as unknown as Operation<unknown>,
   deleteProject as unknown as Operation<unknown>,

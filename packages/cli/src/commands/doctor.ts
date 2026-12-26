@@ -207,6 +207,7 @@ const REQUIRED_CAPABILITIES: Array<[token: string, what: string, fallback?: stri
   ['audio-tone', 'the gate, saturation and the hum remover'],
   ['audio-bands', 'the multiband compressor'],
   ['audio-pitch', 'changing the pitch of a sound'],
+  ['recorder', 'the recorder'],
   ['close-gaps', 'closing gaps'],
   ['export-sound', 'exporting only the sound'],
   ['export-range', 'exporting part of a timeline'],

@@ -170,6 +170,9 @@ for (const [name, input, method, path, token, body = input] of [
   ['export_timeline_edl', { projectId, outputPath: 'C:\\cuts\\ad.edl', overwrite: true }, 'POST', '/agent/timeline/export-edl', 'timeline-import'],
   ['find_missing_files', { projectId }, 'POST', '/agent/timeline/find-missing', 'find-missing'],
   ['find_missing_files', { projectId, foundAt: 'D:\\footage', apply: true }, 'POST', '/agent/timeline/find-missing', 'find-missing'],
+  ['start_recording', { projectId, screen: 'screen:1:0', microphone: true, countIn: 3, fps: 30, startFrame: 24 }, 'POST', '/agent/recorder/start', 'recorder'],
+  ['control_recording', { action: 'resume' }, 'POST', '/agent/recorder/pause', 'recorder', { paused: false }],
+  ['control_recording', { action: 'stop' }, 'POST', '/agent/recorder/stop', 'recorder', {}],
   ['fix_sound_sides', { projectId, trackId, fix: true }, 'POST', '/agent/timeline/sound-sides', 'audio-channels'],
   ['auto_calibrate_effect', { projectId, timelineId, clipId, effectType: 'dehum' }, 'POST', '/agent/timeline/auto-calibrate-effect', 'audio-tone'],
   ['update_clip', { projectId, clipId, effects: [{ type: 'saturation', params: { character: 'tape' } }] }, 'POST', '/agent/timeline/update-clip', 'audio-tone'],
@@ -240,6 +243,9 @@ for (const [name, input, why] of [
   ['update_clip', { projectId, clipId, panel: { hide: { blur: 1, cover: { chroma: { color: '#00ff00', tolerance: 0.3, softness: 0.2 } } } } }, /cover/],
   ['update_clip', { projectId, clipId, grade: { parts: [{ shape: { kind: 'rect', x: 0.5, y: 0.5, w: 0.4, h: 0.4, trackId: 'track-1' }, exposure: 1 }] } }, /trackId/],
   ['fix_sound_sides', { projectId, clipId, trackId }, /not both/],
+  ['start_recording', { projectId, camera: false }, /at least one of screen/],
+  ['start_recording', { projectId, screen: 'Desktop' }, /screen/],
+  ['start_recording', { projectId, camera: true, fps: 25 }, /fps/],
   ['export_sound', { projectId, outputPath: 'C:\\exports\\mix.mp4' }, /\.wav, \.mp3/],
   ['export_sound', { projectId, outputPath: 'C:\\exports\\mix.wav', audioBitrate: 192 }, /for an MP3/],
   ['export_video', { projectId, outputPath: 'C:\\exports\\a.mp4', range: { from: 9, to: 9 } }, /after from/],
@@ -271,6 +277,23 @@ assert.match((await call('manage_look', { action: 'apply', projectId })).error.m
 assert.match((await call('save_voice', { action: 'update', projectId, clipId })).error.message, /update needs voice/)
 assert.match((await call('edit_voice', { action: 'rename', voice: 'x' })).error.message, /rename needs name/)
 
+// The recorder, against a stand-in: an agent is never told that it records while it waits for the person.
+{
+  const status = '/agent/recorder/status', off = { phase: 'off', seconds: 0, recording: [] }
+  const waits = await call('start_recording', { projectId, camera: true }, { answers: { '/agent/recorder/start': { phase: 'waiting', seconds: 0, recording: ['camera'], next: 'Ask the person to press Start recording.' } } })
+  assert.match(waits.text, /^NOT recording yet.*press Start recording/)
+  const read = await call('get_recorder', {}, { answers: { [status]: { ...off, saved: { clips: [{}, {}], clipIds: [] } } } })
+  assert.match(read.text, /^Not recording\. The last one is saved as 2 clips/); assert.deepEqual(read.sent.map((s) => s.path), [status])
+  const listed = await call('get_recorder', { sources: true }, { answers: { [status]: off, '/agent/recorder/sources': { screens: [], cameras: [{ id: 'c1', name: 'Webcam' }], microphones: [], computerSound: 'yes' } } })
+  assert.equal(listed.data.sources.cameras[0].id, 'c1')
+  const gone = await call('delete_recording', {}, { answers: { '/agent/recorder/stop': off } })
+  assert.deepEqual(gone.sent, [{ method: 'POST', path: '/agent/recorder/stop', body: { discard: true } }])
+  assert.equal(opOf('delete_recording').annotations.destructiveHint, true, 'throwing a recording away asks first')
+  for (const [name, input] of [['get_recorder', {}], ['delete_recording', {}]]) {
+    const older = await call(name, input, { without: 'recorder' })
+    assert.match(older.error.message, /Update Slates/); assert.deepEqual(older.sent, [])
+  }
+}
 // A cut that hides a face is refused by the app for another editor: its words reach the agent whole, through the real client.
 {
   const why = 'This timeline hides part of a picture, and another editor would show it: these files point at your original footage. Export a video instead, or turn Hide off first'
