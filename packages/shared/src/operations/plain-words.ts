@@ -107,7 +107,7 @@ export const PLAIN_WORDS: Readonly<Record<string, string>> = {
   slates_sync_audio_waveform: 'recorded sound separately line up match microphone camera out of multicam',
 
   // How a clip looks and plays
-  slates_update_clip: 'speed up faster slower slow motion fast twice half brighter darker lighter colour black white green screen reverse backwards volume louder quieter loud fade in out blur blurry filter crop warm warmer cold colder cool cooler temperature orange yellow blue bluer red contrast pop punchy vivid tone down sky blown shadows highlights lut film grain harsh light golden hour saturation',
+  slates_update_clip: 'speed up faster slower slow motion fast twice half brighter darker lighter colour black white green screen reverse backwards volume louder quieter loud fade in out blur blurry filter crop warm warmer cold colder cool cooler temperature orange yellow blue bluer red contrast pop punchy vivid tone down sky blown shadows highlights lut film grain harsh light golden hour saturation sharpen sharper crisp glitch colour split pitch higher lower',
   slates_set_optical_flow: 'slow motion choppy jerky smooth smoother',
   slates_punch_in: 'zoom closer slowly slow push emphasise face when say',
   slates_set_clip_keyframes: 'zoom move slowly closer animate pan slide grow drift ken burns push keyframe keyframed ease',
@@ -152,7 +152,7 @@ export const PLAIN_WORDS: Readonly<Record<string, string>> = {
   slates_mute_clips: 'turn off sound silence silent no audio',
   slates_isolate_voice: 'background noise remove get rid of fan wind traffic hum hiss echo noisy clean gate room tone between words',
   slates_level_dialogue: 'some words parts loud quiet uneven barely hear even out volume voice jumps',
-  slates_apply_audio_preset: 'clean up better professional podcast studio voice sound muffled',
+  slates_apply_audio_preset: 'clean up better professional podcast studio voice sound muffled robot whisper monster deeper higher disguise phone call old radio',
   slates_auto_calibrate_effect: 'buzz buzzing humming electrical noise in my recording take out remove',
   slates_list_saved_voices: 'my own usual sound settings i kept which ones presets microphone mic',
   slates_save_voice: 'remember keep how i sound now this sound microphone mic setup reuse again next time under name',

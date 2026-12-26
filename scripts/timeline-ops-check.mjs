@@ -148,7 +148,7 @@ for (const [name, input, method, path, token, body = input] of [
     { panel: { hide: { blur: 1, pixelate: 0.4, cover: { shape: { kind: 'ellipse', x: 0.5, y: 0.5, w: 0.2, h: 0.3, trackId: 'track-1' } } } } },
     { panel: { hide: { blur: 1, cover: { maskId: 'mask-1' } } } },
     { panel: { shadow: { shape: true } } },
-    { panel: { sharpen: 0.4, split: { amount: 0.01, angle: 90 }, tape: { amount: 0.7, wobble: 0 }, wave: { size: 0.02, speed: -2 } } },
+    { panel: { sharpen: 0.4, split: { amount: 0.01, angle: 90 }, tape: { amount: 0.7, wobble: 0 } } },
     { matte: { shape: { kind: 'rect', x: 0.5, y: 0.5, w: 0.4, h: 0.4, trackId: 'track-1' } } },
     { look: { blend: 'add' } },
   ].map((change) => ['update_clip', { projectId, clipId, ...change }, 'POST', '/agent/timeline/update-clip', 'picture-effects']),
@@ -214,7 +214,7 @@ for (const [name, input, method, path, token, body = input] of [
   let fields = 0
   const walk = (type, at) => { for (const [name, field] of Object.entries(unwrap(type).shape ?? {})) { fields++; assert.ok(field.isNullable() && field.isOptional(), `${at}.${name} can be left out or null`); assert.equal(unwrap(field)._def.unknownKeys ?? 'strict', 'strict'); if (name !== 'cover') walk(field, `${at}.${name}`) } }
   for (const group of ['look', 'grade', 'space', 'panel', 'blur']) walk(schema[group], group)
-  assert.ok(fields > 80, `${fields} fields read`)
+  assert.ok(fields > 60, `${fields} fields read`)
   for (const change of [border, { panel: { hide: null, shadow: { color: null } } }, { grade: { wheels: { lift: null }, input: null, parts: null }, look: { lutPath: null, blend: null } }, { blur: { maskId: null } }, { space: { yaw: null } }, { panel: { hide: { cover: null } } }]) {
     const now = await call('update_clip', { projectId, clipId, ...change }, { answers })
     assert.ifError(now.error)
@@ -265,6 +265,8 @@ for (const [name, input, why] of [
   ['update_timeline_track', { projectId, trackId, effects: [{ type: 'gate' }] }, /use slates_isolate_voice/],
   ['fit_music', { projectId, clipId, seconds: 1 }, /seconds/],
   ['update_clip', { projectId, clipId, panel: { hide: { blur: 2 } } }, /blur/],
+  ['update_clip', { projectId, clipId, panel: { wave: { size: 0.02 } } }, /wave/],
+  ['update_clip', { projectId, clipId, panel: { shadow: { shape: 'edge' } } }, /shape/],
   ['update_clip', { projectId, clipId, panel: { hide: { blur: 1, cover: { chroma: { color: '#00ff00', tolerance: 0.3, softness: 0.2 } } } } }, /cover/],
   ['update_clip', { projectId, clipId, grade: { parts: [{ shape: { kind: 'rect', x: 0.5, y: 0.5, w: 0.4, h: 0.4, trackId: 'track-1' }, exposure: 1 }] } }, /trackId/],
   ['fix_sound_sides', { projectId, clipId, trackId }, /not both/],

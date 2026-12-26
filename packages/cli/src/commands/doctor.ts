@@ -142,7 +142,7 @@ const REQUIRED_CAPABILITIES: Array<[token: string, what: string, fallback?: stri
   ['subject-mask', 'subject masks on your video clips'],
   ['clip-panels', 'layers behind the subject, 3D panels, lens blur and compartments'],
   ['panel-colour-keys', "keys on a panel's shadow and border colours"],
-  ['picture-effects', 'outline, glow, hiding a face, sharpen, colour split, tape look, wave, masks that move and the newer blends'],
+  ['picture-effects', 'outline, glow, hiding a face, sharpen, colour split, tape look, masks that move and the newer blends'],
   ['clip-merge', 'changing one picture setting of a clip and keeping the rest'],
   ['grade-mask-keys', 'keys on grade, LUT strength and mask amounts'],
   ['whip-pans', 'whip pans in your footage and joining shots on them'],

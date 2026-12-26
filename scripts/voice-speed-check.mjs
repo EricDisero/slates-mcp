@@ -290,8 +290,7 @@ passes(await apply([{ assetId: ids.river, durationSec: 8, speed: 0.75 }], 'video
     return out
   }
   const said = (v) => v?.description ?? v?._def?.innerType?.description ?? ''
-  // A wave's speed is how fast the picture ripples: it changes no sound.
-  const takes = ALL_OPERATIONS.flatMap((o) => fields(o.input).filter(([name]) => /(?:^|\.)(?:speed|speedRamp|speakingRate|speechRate|playbackRate|tempo|rate)$/.test(name) && !name.endsWith('panel.wave.speed')).map(([name, field]) => [`${o.id} ${name}`, said(field)]))
+  const takes = ALL_OPERATIONS.flatMap((o) => fields(o.input).filter(([name]) => /(?:^|\.)(?:speed|speedRamp|speakingRate|speechRate|playbackRate|tempo|rate)$/.test(name)).map(([name, field]) => [`${o.id} ${name}`, said(field)]))
   assert.deepEqual(takes.map(([name]) => name).sort(), ['slates_generate_audio speed', 'slates_update_clip speed', 'slates_update_clip speedRamp'],
     'a tool gained or lost a speed: it must ask operations/voice-speed.ts first, and be tested above')
   for (const [name, text] of takes) assert.match(text, /refused/i, `${name} does not say a voice is refused`)
