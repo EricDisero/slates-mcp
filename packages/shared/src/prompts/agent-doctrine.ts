@@ -202,7 +202,7 @@ export const HARD_RULES: ReadonlyArray<Record<AgentSurface, string>> = [
   // exported "in case": an export nothing calls is an export nothing keeps
   // honest. `describeRouting()` in model-facts.ts is the renderer now.
   both(
-    `- MODEL KINDS: image, video and audio models are disjoint: each makes only its own kind (a video model can also make the sound inside its clip). Which SEAT to pick inside a kind is on each generate op's \`model\` description; the full table is slates-model-selection.`
+    `- MODEL KINDS: image, video and audio models are disjoint: each makes only its own kind (a video model can also make the sound inside its clip).`
   ),
   both(
     `- ASSET CODES + STALENESS: every asset carries a badge code (IMG-A12 / VID-V3 / AUD-S1, top-left of its gallery card); speak about assets by code + label. For "these", "this one", "here" or an "@ 0:12 · VID-V3" chip, call slates_get_selection rather than asking; on the timeline its timeline field is the place (playhead, clip under it). Asset lists go STALE: the user adds assets mid-conversation, so resolve a code you have NOT seen in a tool result this session with slates_list_assets (search filter) BEFORE using it. NEVER guess an asset id or reuse a nearby UUID; a wrong start frame burns real credits.`

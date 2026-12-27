@@ -476,7 +476,7 @@ function outline(schema: Rendered): Rendered {
   const { description, type, required, items, properties } = schema
   return {
     type, ...(description ? { description } : {}),
-    ...(items ? { items: outline(items) } : {}),
+    ...(items ? { items: items.properties ? outline(items) : bare(items) } : {}),
     ...(properties ? { properties: Object.fromEntries(Object.entries(properties).map(([name, field]) => [name, bare(field)])) } : {}),
     ...(required ? { required } : {}),
   }

@@ -192,6 +192,8 @@ const homes = await opOf('slates_get_timeline').run({ projectId: PROJECT, lists:
 const homed = new Set()
 /** A nullable field as it is without the null: the home sends the field, not that it may be cleared. */
 const present = (field) => { const { description: _, ...shape } = field.anyOf?.length === 2 && field.anyOf[1].type === 'null' ? field.anyOf[0] : field; return shape.type?.includes?.('null') ? { ...shape, type: shape.type[0] } : shape }
+/** A list whose things are written as the field beside it, which sends every word of them. */
+const AS_BESIDE = { also: 'cover' }
 const UNSENT = [['additionalProperties', false], ['minLength', 1]]
 const missing = []
 /** Notes every line of `whole` that `listed` lacks, or has otherwise. */
@@ -211,6 +213,12 @@ function compare(whole, listed, id, place = '') {
     return
   }
   if (!whole || typeof whole !== 'object') return void (whole !== listed && missing.push(`${id}${place}`))
+  const twin = AS_BESIDE[place.split('.').at(-1)]
+  if (twin && /\.hide\./.test(place)) {
+    assert.deepEqual(present(listed).items, { type: 'object' }, `${id}${place} is a plain list`)
+    assert.match(listed.description, new RegExp(`written as ${twin} is`), `${id}${place} says where its things are described`)
+    return
+  }
   for (const key of new Set([...Object.keys(whole), ...Object.keys(listed ?? {})])) {
     if (!UNSENT.some(([name, value]) => name === key && whole[key] === value)) compare(whole[key], listed?.[key], id, `${place}.${key}`)
     else if (listed && key in listed) missing.push(`${id}${place}.${key} is sent, and the parse holds it alone`)
@@ -231,6 +239,8 @@ assert.deepEqual(missing.slice(0, 10), [], 'the listed schema is the tool’s ow
 // The same misspelt calls, made for real by the MCP server and the CLI: at the top, deep inside, and on a free read.
 const wrong = [
   ['slates_generate_image', { ...image, ingredientAssetIds: ['IMG-A1'] }, /no `ingredientAssetIds` field\. Did you mean `referenceAssetIds`/],
+  ['slates_mask_subject', { projectId: PROJECT, action: 'refine', maskId: 'm', addStrokes: [{ frame: 1, mode: 'paint', path: [[0, 0]] }] }, /addStrokes\.0\.mode: .*add.*remove/s],
+  ['slates_update_clip', { projectId: PROJECT, clipId: PROJECT, panel: { hide: { also: ['m'] } } }, /panel\.hide\.also\.0/s],
   ['slates_update_clip', { projectId: PROJECT, clipId: PROJECT, panel: { hide: { also: [{ maskId: 'm', feathered: 0.5 }] } } }, /panel\.hide\.also\.0: .*`feathered`.*`feather`/s],
   ['slates_update_clip', { projectId: PROJECT, timelineId: PROJECT, clipId: PROJECT, panel: { hide: { pixelated: 0.5 } } }, /panel\.hide: there is no `pixelated` field\. Did you mean `pixelate`/],
   ['slates_generate_image', { ...image, prompt: '' }, /prompt: /],
