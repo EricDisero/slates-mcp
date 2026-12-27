@@ -228,6 +228,11 @@ assert.doesNotMatch((await setSpeed(...Object.values(onLane('tts')), { speed: 0.
 }
 {
   // Stretched to fit, a voice would change speed too; a plain picture stretches, and a slowed voice may go back to its own.
+  const interview = clip(null, 0, 0, 10, { assetPath: 'C:/m/interview.mov' })
+  const stretchImport = () => run('stretch_clip', { projectId, clipId: interview.id, sec: 12 }, [cut([lane('video', [interview])])])
+  refused(await stretchImport(), 'a file outside Media stretched from ten seconds to twelve')
+  interview.muted = true
+  passes(await stretchImport(), 'a muted import')
   const voice = clip('recorded', 0, 0, 4), river = clip('river', 5, 0, 4), slowed = clip('recorded', 20, 0, 4, { speed: 0.5 })
   const t = [cut([lane('audio', [voice, slowed]), lane('video', [river])])], stretch = (c, at) => run('stretch_clip', { projectId, clipId: c.id, ...at }, t)
   refused(await stretch(voice, { frame: 120 }), 'a voice stretched by its end'); refused(await stretch(voice, { edge: 'start', sec: 1 }), 'a voice stretched by its start')

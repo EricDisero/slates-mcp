@@ -62,8 +62,12 @@ async function voiceIn(speech: Speech, { clip, track, timeline }: PlacedClip, pr
     }
     return null
   }
-  if (clip.kind || !clip.assetId) return null
-  const asset = await speech.asset(clip.assetId)
+  if (clip.kind) return null
+  const asset = clip.assetId && await speech.asset(clip.assetId)
+  if (!clip.assetId || !asset) {
+    if (soundIsOff(clip, track)) return null
+    throw refusal('this file is missing from Media, so Slates cannot check for speech', 'Add the file to Media and relink the clip first.')
+  }
   const video = asset?.type ? asset.type === 'video' : track.type === 'video'
   if (video && soundIsOff(clip, track)) return null
   const name = nameOf(asset, clip.assetId)
