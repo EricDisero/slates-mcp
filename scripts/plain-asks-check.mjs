@@ -36,6 +36,11 @@ for (const [id, guide] of Object.entries(guideFirst)) {
 const long = toolDefinitions(ALL_OPERATIONS, { surface: 'mcp' }).filter((tool) => tool.description.length > 2048).map((tool) => `${tool.name} ${tool.description.length}`)
 assert.deepEqual(long, [], 'every tool description is at most 2,048 characters')
 
+// The narrow tools of 2026-12-26: each does one thing, so it never comes first for an ask that is not its own.
+const narrow = new Set(['start_recording', 'get_recorder', 'control_recording', 'delete_recording', 'add_movement', 'stretch_clip', 'repeat_clip',
+  'close_timeline_gaps', 'fix_sound_sides', 'export_sound', 'import_timeline', 'find_missing_files'].map((id) => `slates_${id}`))
+const pushedIn = []
+
 const missed = []
 const firstMisses = new Map()
 let one = 0, three = 0, ten = 0, oneWithout = 0, threeWithout = 0, tenWithout = 0
@@ -44,6 +49,7 @@ for (const [ask, tools] of asks) {
   const found = searchTools(ALL_OPERATIONS, ask).map(({ op }) => op.id)
   const at = found.findIndex((id) => right.has(id))
   const without = searchTools(ALL_OPERATIONS, ask, {}).findIndex(({ op }) => right.has(op.id))
+  if (at !== 0 && narrow.has(found[0])) pushedIn.push(`  "${ask}" wants ${tools}; first is ${found[0]}`)
   if (at === 0) one++
   if (without === 0) oneWithout++
   else firstMisses.set(tools, [...(firstMisses.get(tools) ?? []), ask])
@@ -53,6 +59,7 @@ for (const [ask, tools] of asks) {
   if (at >= 0 && at < 3) three++
   else missed.push(`  ${at < 0 ? 'not in ten' : `number ${at + 1}`}: "${ask}" wants ${tools}; first is ${found[0] ?? 'nothing'}`)
 }
+assert.deepEqual(pushedIn, [], `a narrow tool comes first for an ask that is not its own: take the word that brought it out of its line in plain-words.ts, or give it to the right tool\n${pushedIn.join('\n')}`)
 const share = (n) => n / asks.length
 const line = `${asks.length} asks: a right tool in the first three for ${three}, in ten for ${ten}`
 assert.ok(share(three) >= 0.93 && share(ten) >= 0.97, `${line} (floors 93% and 97%). Missed:\n${missed.join('\n')}`)
