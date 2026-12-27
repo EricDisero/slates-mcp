@@ -154,8 +154,8 @@ export const WORKING_METHOD: ReadonlyArray<Record<AgentSurface, string>> = [
   // Desktop adds the frame-edge check (2026-10-08: Haiku looked at a lighthouse with its top cropped
   // off and kept it, agent-eval round 6); the MCP copy is unchanged, its instructions sit at the ceiling.
   fork(
-    `6. QUALITY-CHECK: you have vision. Inspect images or sampled video frames against the brief (slates-vision-feedback-loop), starting at the frame edges: is the whole subject in frame, and is anything the brief named cut off? Frames establish visible appearance, not continuous motion, lip sync or sound: review those through actual playback or an audio-capable host when available; otherwise state they remain unreviewed. Then name the ONE thing that still looks AI-made, if any, and offer one fix at its price, changing one variable; retry only on a yes.`,
-    `6. QUALITY-CHECK: you have vision. Inspect images or sampled video frames against the brief (slates-vision-feedback-loop). Frames establish visible appearance, not continuous motion, lip sync or sound: review those through actual playback or an audio-capable host when available; otherwise state they remain unreviewed. Then name the ONE thing that still looks AI-made, if any, and offer one fix at its price, changing one variable; retry only on a yes.`
+    `6. QUALITY-CHECK: you have vision. Inspect images or sampled video frames against the brief (slates-vision-feedback-loop), starting at the frame edges: is the whole subject in frame, and is anything the brief named cut off? Frames show appearance, not motion, lip sync or sound: review those by playback or an audio-capable host when there is one; otherwise say they are unreviewed. Then name the ONE thing that still looks AI-made, if any, and offer one fix at its price, changing one variable; retry only on a yes.`,
+    `6. QUALITY-CHECK: you have vision. Inspect images or sampled video frames against the brief (slates-vision-feedback-loop). Frames show appearance, not motion, lip sync or sound: review those by playback or an audio-capable host when there is one; otherwise say they are unreviewed. Then name the ONE thing that still looks AI-made, if any, and offer one fix at its price, changing one variable; retry only on a yes.`
   ),
   both(`7. REPORT: when done, summarize what was made and where it landed. Concise and concrete.`),
 ]
@@ -181,7 +181,7 @@ export const HARD_RULES: ReadonlyArray<Record<AgentSurface, string>> = [
     `- NAMES AND DESCRIPTIONS ARE THE USER'S UI. Name each project, board or shot after the piece ("Kaiju selfie"). Keep status, process and housekeeping ("shot list", "v2", "Written from IMG-A172 and IMG-A182", "Delete freely", "scratch") in your reply. Leave the description empty unless the user supplied one worth keeping.`
   ),
   both(
-    `- SAY THE APP'S WORDS. Tool and parameter names keep older nouns; the screen does not, and the user only ever sees the screen. Say board (not storyboard), location (not environment) and look (not style) for Library items, timeline (not cut), version (a saved state of a timeline or a rewrite of a script section; not alternative), Words or Words + shots (the Script page's switch), the Generate panel (not the quote), and tab (Media, Script and Board; not lens). Describe what you did in plain words ("Checked your project", "Priced 6 clips"), never a tool or parameter name.`
+    `- SAY THE APP'S WORDS. Tool and parameter names keep older nouns; the user only ever sees the screen. Say board (not storyboard), location (not environment) and look (not style) for Library items, timeline (not cut), version (a saved state of a timeline or a rewrite of a script section; not alternative), Words or Words + shots (the Script page's switch), the Generate panel (not the quote), and tab (Media, Script and Board; not lens). Describe what you did in plain words ("Checked your project", "Priced 6 clips"), never a tool or parameter name.`
   ),
   both(
     `- RESOLUTION DEFAULT: each model's own default. Do not crank resolution the user didn't ask for.`
@@ -202,7 +202,7 @@ export const HARD_RULES: ReadonlyArray<Record<AgentSurface, string>> = [
   // exported "in case": an export nothing calls is an export nothing keeps
   // honest. `describeRouting()` in model-facts.ts is the renderer now.
   both(
-    `- MODEL KINDS: image, video and audio models are disjoint — no image model makes a video, no video model makes a standalone image, no image or video model makes a standalone audio file (video models can generate sound inside the clip). Which SEAT to pick inside a kind is on each generate op's own \`model\` description, and the full table is slates-model-selection.`
+    `- MODEL KINDS: image, video and audio models are disjoint: each makes only its own kind (a video model can also make the sound inside its clip). Which SEAT to pick inside a kind is on each generate op's \`model\` description; the full table is slates-model-selection.`
   ),
   both(
     `- ASSET CODES + STALENESS: every asset carries a badge code (IMG-A12 / VID-V3 / AUD-S1, top-left of its gallery card); speak about assets by code + label. For "these", "this one", "here" or an "@ 0:12 · VID-V3" chip, call slates_get_selection rather than asking; on the timeline its timeline field is the place (playhead, clip under it). Asset lists go STALE: the user adds assets mid-conversation, so resolve a code you have NOT seen in a tool result this session with slates_list_assets (search filter) BEFORE using it. NEVER guess an asset id or reuse a nearby UUID; a wrong start frame burns real credits.`
@@ -270,7 +270,7 @@ export const HARD_RULES: ReadonlyArray<Record<AgentSurface, string>> = [
 // record, so this paragraph would be dead weight in its cached prefix.
 const MCP_FOOTER = `## Working without skill files
 
-If slates-* skill files are missing, fetch them by name with slates_get_prompting_guide. Query with the brief or browse topic "catalog" for generated discovery and entitled member playbooks. "No skill installed" is never a reason to prompt a model blind.
+If slates-* skill files are missing, fetch them by name with slates_get_prompting_guide, or browse topic "catalog". "No skill installed" is never a reason to prompt a model blind.
 `
 
 // ── The MCP instructions: what every request needs ────────────────
@@ -377,7 +377,7 @@ export function buildAgentDoctrine({ surface }: { surface: AgentSurface }): stri
     .filter((name) => name.startsWith('slates-prompting-'))
     .sort()
   const perModelIndex = perModel.length
-    ? `PER-MODEL PROMPTING GUIDES — pass the model id, or the name: ${perModel.join(', ')}`
+    ? `PER-MODEL PROMPTING GUIDES — pass the model id, or slates-prompting- and one of: ${perModel.map((name) => name.slice('slates-prompting-'.length)).join(', ')}`
     : `PER-MODEL PROMPTING GUIDES load once this machine is connected to the user's Slates account. ${CONNECT_FOR_BRAIN}.`
 
   return `${surface === 'mcp' ? MCP_METHOD_OPENING : PREAMBLE.desktop}

@@ -64,7 +64,7 @@ if (emptyHome) {
     version: 'test.0', tiers: [], account: 'u1', files: {}, locked: [{ name: seedanceGuide, tier: 'license', description: 'Seedance', notice }],
   }))
   useBrainSource()
-  assert.ok(perModelLine().includes(seedanceGuide), 'a guide past the tier is still named in the per-model index')
+  assert.ok(perModelLine().split(/[:,] /).includes(seedanceGuide.replace('slates-prompting-', '')), 'a guide past the tier is still named in the per-model index')
   for (const topic of [seedanceGuide, 'seedance-2.5']) {
     const s = fresh()
     await assert.rejects(generateVideo.run({ ...video }, s), (err) => err instanceof GuideNotReadError && err.message.includes(`topic "${seedanceGuide}"`) && err.message.endsWith(notice),
