@@ -230,7 +230,7 @@ assert.doesNotMatch((await setSpeed(...Object.values(onLane('tts')), { speed: 0.
   // Stretched to fit, a voice would change speed too; a plain picture stretches, and a slowed voice may go back to its own.
   const interview = clip(null, 0, 0, 10, { assetPath: 'C:/m/interview.mov' })
   const stretchImport = () => run('stretch_clip', { projectId, clipId: interview.id, sec: 12 }, [cut([lane('video', [interview])])])
-  refused(await stretchImport(), 'a file outside Media stretched from ten seconds to twelve')
+  passes(await stretchImport(), 'a file outside Media stretched from ten seconds to twelve')
   interview.muted = true
   passes(await stretchImport(), 'a muted import')
   const voice = clip('recorded', 0, 0, 4), river = clip('river', 5, 0, 4), slowed = clip('recorded', 20, 0, 4, { speed: 0.5 })
@@ -279,7 +279,7 @@ await each({
   refused(await again({ assetId: ids.talk, durationSec: 12, speed: 0.5 }, undefined, 'video'), 'a silent slowed picture written with its sound on'); refused(await apply([slowed]), 'a new timeline with that voice')
 }
 refused(await apply([{ assetPath: 'c:/P/RECORDED', durationSec: 5, speed: 0.9 }]), 'a voice named by its file')
-refused(await apply([{ assetPath: 'C:/m/interview.mov', durationSec: 12, sourceOutSec: 10 }]), 'an unchecked import stretched by a timeline write')
+passes(await apply([{ assetPath: 'C:/m/interview.mov', durationSec: 12, sourceOutSec: 10 }]), 'an unchecked import stretched by a timeline write')
 await each({ 'its own length': { durationSec: 6.6 }, 'a part of it': { sourceInSec: 1, sourceOutSec: 3, durationSec: 2 }, 'speed 1': { durationSec: 3, speed: 1 }, 'a rounded frame': { sourceInSec: 1, sourceOutSec: 3, durationFrames: 61 } },
   async (spec, what) => passes(await apply([{ assetId: ids.recorded, ...spec }]), `a voice at ${what}`))
 refused(await apply([{ assetId: ids.talk, durationSec: 8, speed: 0.75 }], 'video'), 'a talking video written slow')

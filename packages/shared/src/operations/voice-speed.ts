@@ -62,12 +62,8 @@ async function voiceIn(speech: Speech, { clip, track, timeline }: PlacedClip, pr
     }
     return null
   }
-  if (clip.kind) return null
-  const asset = clip.assetId && await speech.asset(clip.assetId)
-  if (!clip.assetId || !asset) {
-    if (soundIsOff(clip, track)) return null
-    throw refusal('this file is missing from Media, so Slates cannot check for speech', 'Add the file to Media and relink the clip first.')
-  }
+  if (clip.kind || !clip.assetId) return null
+  const asset = await speech.asset(clip.assetId)
   const video = asset?.type ? asset.type === 'video' : track.type === 'video'
   if (video && soundIsOff(clip, track)) return null
   const name = nameOf(asset, clip.assetId)
@@ -227,24 +223,24 @@ export async function refuseAppliedVoiceSpeed(desktop: Desktop, input: { project
   const speech = new Speech(desktop)
   for (const { spec, track, at } of specs) {
     const asset = find(spec)
-    if (asset?.type === 'image') continue
+    if (!asset || asset.type === 'image') continue
     const start = num(spec.startFrame) ?? (num(spec.startSec) ?? 0) * fps
     const end = num(spec.endFrame) ?? start + (num(spec.durationFrames) ?? (num(spec.durationSec) ?? 0) * fps)
     const length = (end - start) / fps
     if (!(length > 0)) continue
-    const sourceFps = num(spec.sourceFps) ?? asset?.fps ?? 24
+    const sourceFps = num(spec.sourceFps) ?? asset.fps ?? 24
     const speed = num(spec.speed)
-    const fileSec = num(spec.sourceDuration) !== undefined ? num(spec.sourceDuration)! / sourceFps : asset?.duration ?? length
+    const fileSec = num(spec.sourceDuration) !== undefined ? num(spec.sourceDuration)! / sourceFps : asset.duration ?? length
     const from = num(spec.sourceInFrame) !== undefined ? num(spec.sourceInFrame)! / sourceFps : num(spec.sourceInSec) ?? 0
     const to = num(spec.sourceOutFrame) !== undefined ? num(spec.sourceOutFrame)! / sourceFps : num(spec.sourceOutSec) ?? Math.min(fileSec, from + length * (speed ?? 1))
     const drawnOut = Math.abs(to - from - length) > 1.5 * Math.max(1 / fps, 1 / sourceFps)
     if (!asks(speed) && !drawnOut) continue
     const clip: TimelineClip = {
-      id: at, assetId: asset?.id, startFrame: start, endFrame: end, sourceInFrame: from * sourceFps, sourceOutFrame: Math.max(to, from) * sourceFps, sourceFps,
+      id: at, assetId: asset.id, startFrame: start, endFrame: end, sourceInFrame: from * sourceFps, sourceOutFrame: Math.max(to, from) * sourceFps, sourceFps,
       volume: num(spec.volume), muted: spec.muted === true, audioOffsetFrames: num(spec.audioOffsetFrames),
     }
     const voice = await voiceIn(speech, { clip, track: { id: at, type: track.type, muted: track.muted, volume: track.volume, clips: [] }, timeline: { id: '', frameRate: fps, tracks: [] } }, input.projectId)
-    if (!voice || (asset && await asItWas(asset.id, asks(speed) ? speed! : (to - from) / length))) continue
+    if (!voice || (await asItWas(asset.id, asks(speed) ? speed! : (to - from) / length))) continue
     const why = asks(speed) ? `${at} plays it at speed ${speed}`
       : `${at} lasts ${length.toFixed(2)} s but plays ${Math.max(0, to - from).toFixed(2)} s of it, which would stretch or squeeze the voice to fit: make the clip as long as the part of the file it plays`
     refuseVoiced(voice, why, 'If its sound is not needed, send muted: true on that clip.')
