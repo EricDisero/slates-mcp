@@ -13458,7 +13458,7 @@ export const fixSoundSides: Operation<{ projectId?: string; clipId?: string; tra
   id: 'slates_fix_sound_sides',
   billable: false,
   description:
-    "Find sound in one ear on a clip or track. Checks channel routing through clip, track and master. A swap alone still plays in one ear. Returns clips and skipped names with reasons. Only fix: true saves a checkpoint (checkpointId) and puts the recorded side on both, marking changed clips fixed. Edit the effect with slates_update_clip. Free. Requires audio-channels."
+    "Find sound in one ear on a clip or track. Checks channel routing through clip, track and master. A swap alone still plays in one ear. Returns clips and skipped names with reasons. Only fix: true saves a checkpoint (checkpointId) and puts the recorded side on both, marking changed clips fixed. Edit the effect with slates_update_clip. Free. Requires audio-channels.",
   input: z.object({
     projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
     clipId: z.string().uuid().optional().describe('One clip with sound. This or trackId.'),
