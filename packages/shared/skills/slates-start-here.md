@@ -21,31 +21,31 @@ description: "Start any Slates job here: the Director card (how every job begins
 5. Work in their current project. Scripts, Shots and cuts cost nothing; write them before anything generates.
 <!-- @director:end -->
 
-Open the job's playbook with `slates_get_prompting_guide` (topic: its name); with no job named ("make something cool"), card step 1 applies. <!-- src: routing eval misses on Haiku, 2026-10-25 --> <!-- src: router cap, room for the rows above, 2026-10-26 -->
+Open the job's playbook with `slates_get_prompting_guide` (topic: its name, plus the row's `query` if any); with no job named ("make something cool"), card step 1 applies. <!-- src: routing eval misses on Haiku, 2026-10-25 --> <!-- src: router cap, room for the rows above, 2026-10-26 -->
 
 ## Playbooks: one per job
 
 | Job | Playbook | Ask if still open | <!-- src: card step 1, a clear request gets no questions, 2026-12-23 -->
 |---|---|---|
 | A product ad, or a copy of one they found: demonstration, proof, offer | `slates-direct-response-ad` | What are you selling, and which ad to copy? | <!-- src: routing eval misses on Haiku, 2026-10-25 --> <!-- src: router cap, room for the rows above, 2026-10-26 -->
-| A creator or UGC ad: one person talking to camera | `slates-ugc-influencer-ad` | Who is the creator, and which creator ad to copy? | <!-- src: router cap, room for the rows above, 2026-10-26 -->
+| A creator or UGC ad: one person talking to camera | `slates-ugc-influencer-ad` | Who is the creator, and which ad to copy? | <!-- src: router cap, room for the rows above, 2026-10-26 -->
 | Many versions of one ad: hooks, bodies, end cards, formats | `slates-ad-variants` | Which cut is the body, and which hooks? |
-| A finished film, short, trailer or music video from a brief | `slates-one-prompt-film` | What is it, how long, and where will it play? |
+| A finished film, short, trailer or music video from a brief | `slates-one-prompt-film` | What is it, how long, and playing where? |
 | A storyboard from a script, or a remake of a reference ad | `slates-storyboard-from-script` | Paste the script, or share the ad. |
 | Words: write or tighten a script, dialogue or hooks | `slates-script-craft` | Who speaks, to whom, for how long? <!-- src: routing eval misses on Haiku and Sonnet, 2026-10-25 --> |
 | A character who stays the same across shots | `slates-character-identity` | A picture of them, or a description? |
-| Nearly right: fix, refine or redo an image or clip; hide or blur a face, plate or name; grade footage, match shots | `slates-edit-and-iterate` | Which asset, and what is wrong with it? <!-- src: hide, brain tests on real footage, 2026-12-26 --> <!-- src: routing eval misses on Haiku and Sonnet, 2026-10-25 --> |
+| Nearly right: fix, refine or redo an image or clip; hide or blur a face, plate or name (query `hide`); grade footage, match shots | `slates-edit-and-iterate` | Which asset, and what is wrong? <!-- src: hide, brain tests on real footage, 2026-12-26 --> <!-- src: routing eval misses on Haiku and Sonnet, 2026-10-25 --> |
 | A fight with real-looking people | `slates-fight-photoreal` | Who fights, and where? | <!-- src: Eric, two fight styles with their own guides, 2026-12-25 -->
 | A fight in anime or a drawn style | `slates-fight-anime` | Who, and why? | <!-- src: Eric, two fight styles with their own guides, 2026-12-25 -->
-| A one-take or camera move that must be exact (a drift, a chase, a dance), blocked in previs first | `slates-previs-blocking` | Which shot needs the exact move? | <!-- src: routing eval misses on Haiku, 2026-10-25 --> <!-- src: routing eval misses on Haiku (restyle, the motion end card, finding a project, one-take fights), scripts/brain-eval/results/2026-10-26-routing-haiku.json, 2026-10-26 -->
+| A one-take or camera move that must be exact (a drift, a chase, a dance), blocked in previs first | `slates-previs-blocking` | Which shot? | <!-- src: routing eval misses on Haiku, 2026-10-25 --> <!-- src: routing eval misses on Haiku (restyle, the motion end card, finding a project, one-take fights), scripts/brain-eval/results/2026-10-26-routing-haiku.json, 2026-10-26 -->
 | Restyle approved grey-box blocking as anime, claymation, photoreal or any look | `slates-restyle-from-blocking` | Which looks to compare? | <!-- src: routing eval misses on Haiku, 2026-10-25 --> <!-- src: routing eval misses on Haiku (restyle, the motion end card, finding a project, one-take fights), scripts/brain-eval/results/2026-10-26-routing-haiku.json, 2026-10-26 -->
-| Two or more people talking (over-the-shoulder coverage, a walk and talk), eyelines held across cuts | `slates-dialogue-blocking` | Where are they sitting or walking? | <!-- src: routing eval misses on Haiku, 2026-10-25 -->
-| Cut a timeline: trims, pacing, on the beat, by transcript, a vertical following the face; add music; clean sound: noise, echo, ums, retakes; a robot, monster or phone voice | `slates-cuts` | Which cut, and how long? | <!-- src: voices, brain tests on real footage, 2026-12-26 --> <!-- src: bug hunt G1, no row named sound, 2026-12-24 --> <!-- src: plan 2026-10-25-slates-1-6-4-overnight-release step 6b item 4 and the 1.6.4 editing features, routed, 2026-10-26 -->
+| Two or more people talking (over-the-shoulder coverage, a walk and talk), eyelines held across cuts | `slates-dialogue-blocking` | Do they sit or walk? | <!-- src: routing eval misses on Haiku, 2026-10-25 -->
+| Cut a timeline: trims, pacing, on the beat, by transcript, a vertical following the face; add music; clean sound: noise, echo, ums, retakes; a robot, monster or phone voice (query `voice`) | `slates-cuts` | Which cut, and how long? | <!-- src: voices, brain tests on real footage, 2026-12-26 --> <!-- src: bug hunt G1, no row named sound, 2026-12-24 --> <!-- src: plan 2026-10-25-slates-1-6-4-overnight-release step 6b item 4 and the 1.6.4 editing features, routed, 2026-10-26 -->
 | Captions on speech | `slates-captions` | Word by word, or lines? |
 | Titles, lower thirds, an end card (logo, website), other motion layers; a label or arrow stuck to a moving thing; a new picture on a phone screen | `slates-motion` | What words, and where on screen? <!-- src: routing eval misses on Haiku and Sonnet, 2026-10-25 --> | <!-- src: routing eval misses on Haiku (restyle, the motion end card, finding a project, one-take fights), scripts/brain-eval/results/2026-10-26-routing-haiku.json, 2026-10-26 -->
 | A launch video in motion graphics | `slates-launch-video` | What does it prove? | <!-- src: plan 2026-10-25-slates-1-6-4-overnight-release step 6b item 4 and the 1.6.4 editing features, routed, 2026-10-26 -->
 | Images on their ChatGPT or Google plan | `slates-chatgpt-images`; Google: `slates_generate_antigravity_image` | Read `slates_get_chatgpt_status` | <!-- src: brain read and craft before-run (vague 1.75, questions-off 1.25, dr-plan 0.60), 2026-12-23 -->
-| Find media they made, in any project; move, copy or reuse it; record their screen, camera or voice | `slates-project-organization` | Which project and assets? <!-- src: record, brain tests on real footage, 2026-12-26 --> <!-- src: routing eval misses on Haiku and Sonnet, 2026-10-25 --> | <!-- src: routing eval misses on Haiku (restyle, the motion end card, finding a project, one-take fights), scripts/brain-eval/results/2026-10-26-routing-haiku.json, 2026-10-26 -->
+| Find media they made, in any project; move, copy or reuse it; record their screen, camera or voice (query `record`) | `slates-project-organization` | Which project and assets? <!-- src: record, brain tests on real footage, 2026-12-26 --> <!-- src: routing eval misses on Haiku and Sonnet, 2026-10-25 --> | <!-- src: routing eval misses on Haiku (restyle, the motion end card, finding a project, one-take fights), scripts/brain-eval/results/2026-10-26-routing-haiku.json, 2026-10-26 -->
 | A person in front of big words or a HUD; their background black and white or blurred while they stay in colour; 3D panels, compartments, split screen | `slates-layered-effects` | Which clip, and which words? | <!-- src: plan 2026-10-26-slates-subject-masks-and-layered-transitions step 6, the four new playbooks routed, 2026-11-01; reworded in users' words after Haiku routed 6 of 16 of their asks, 2026-11-01 -->
 | One shot melting into the next through its bright parts or one colour, like a sky (luma fade, colour range, track matte) | `slates-matte-transitions` | Which cut? | <!-- src: plan 2026-10-26-slates-subject-masks-and-layered-transitions step 6, the four new playbooks routed, 2026-11-01; reworded in users' words after Haiku routed 6 of 16 of their asks, 2026-11-01 -->
 | Something passing the lens wipes to the next shot (an object wipe), or what to film for one | `slates-object-wipes` | What crosses the frame? | <!-- src: plan 2026-10-26-slates-subject-masks-and-layered-transitions step 6, the four new playbooks routed, 2026-11-01; reworded in users' words after Haiku routed 6 of 16 of their asks, 2026-11-01 -->
@@ -55,9 +55,9 @@ A talking-head cut runs on `slates-cuts` then `slates-captions`. <!-- src: routi
 
 A locked playbook says where it lives: run the job on the rules below, and tell the user once. <!-- src: the brain served by tier, slates-api src/lib/brain.ts lockedNotice, 2026-10-25 --> <!-- src: router cap, room for the rows above, 2026-10-26 -->
 
-## Offer the method that gets the result
+## Offer the method
 
-When a want below fits, plan it this way; they can switch. <!-- src: Eric, 2026-10-25: a drift car or one-take fight brief never got the Blender method offered; the brain should know its own capabilities and suggest the best way to each result --> <!-- src: router cap, room for the rows above, 2026-10-26 -->
+When a want fits, plan it this way; they can switch. <!-- src: Eric, 2026-10-25: a drift car or one-take fight brief never got the Blender method offered; the brain should know its own capabilities and suggest the best way to each result --> <!-- src: router cap, room for the rows above, 2026-10-26 -->
 
 | They want | Offer |
 |---|---|
