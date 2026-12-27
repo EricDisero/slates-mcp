@@ -701,14 +701,20 @@ function backgroundSubmitted(
   }
 }
 
+/** Saved and downloading both count as paid. A missing file alone says nothing about a refund. */
+function paidUnits(saved: number, pending = 0, refunded = 0) {
+  return { paid_count: saved + pending, pending_count: pending, refunded_count: refunded }
+}
+
 /**
  * A paid run that is over in Slates while its file is still on the way. Read before a failed answer is thrown: an agent
  * told "failed" buys it again. `recovering` alone is a desktop from before it named `status`.
  */
-function stillArriving(what: string, r: { success?: boolean; status?: string; recovering?: boolean; assets?: unknown[]; generationId?: string; generationIds?: string[] }): OperationResult | null {
+function stillArriving(what: string, r: { success?: boolean; status?: string; recovering?: boolean; assets?: unknown[]; generationId?: string; generationIds?: string[]; stillArriving?: string[]; refunded_count?: number }, unitCredits: number): OperationResult | null {
   if (r.success !== false || r.assets?.length || !(r.recovering || r.status === 'processing')) return null
-  const generationIds = r.generationIds ?? (r.generationId ? [r.generationId] : [])
-  return ok({ status: 'processing', generationIds },
+  const generationIds = r.stillArriving ?? r.generationIds ?? (r.generationId ? [r.generationId] : [])
+  const counts = paidUnits(0, generationIds.length || 1, r.refunded_count)
+  return ok({ status: 'processing', generationIds, ...counts, cost_credits: unitCredits * counts.paid_count },
     `This ${what} is paid for, and Slates is still fetching the finished file. Call slates_get_generation_status with waitSeconds 45${generationIds.length ? ` and ${generationIds.join(', ')}` : ''}. Do not make it again: that would be charged again.`)
 }
 
@@ -5581,6 +5587,7 @@ export const generateImage: Operation<{
         generationIds?: string[]
         /** Of these, the ones paid for and still being fetched. */
         stillArriving?: string[]
+        refunded_count?: number
         error?: string
         quoteExceeded?: { credits: number; costKey: string; fingerprint?: string }
       }>('/agent/generation/image', {
@@ -5621,10 +5628,10 @@ export const generateImage: Operation<{
       // that double-spends — surface what landed instead.
       const partialFailure =
         !result.success && Array.isArray(result.assets) && result.assets.length > 0
-      const arriving = stillArriving('image', result)
+      const arriving = stillArriving('image', result, price.credits)
       if (arriving) return arriving
       const late = result.stillArriving?.length ?? 0
-      if (!result.success && !partialFailure) {
+      if (!result.success && !partialFailure && !result.refunded_count) {
         throw new Error(result.error ?? 'Generation failed')
       }
       const substitution = [seat.note, desktopSeat.note].filter(Boolean).join(' ')
@@ -5662,9 +5669,12 @@ export const generateImage: Operation<{
         }
       }
       const requestedCount = input.count ?? 1
-      // Each image is its own billed request and a failed one is refunded, so a partial batch cost the
-      // saved images and the ones still being fetched, not the quoted total.
-      const chargedCents = partialFailure ? price.credits * (assetList.length + late) : totalCents
+      const counts = paidUnits(assetList.length, late, result.refunded_count)
+      const chargedCents = result.success ? totalCents : price.credits * counts.paid_count
+      if (!assetList.length && counts.refunded_count) {
+        return ok({ ...counts, cost_credits: 0, status: 'failed', partial: true, error: result.error, generationIds: result.generationIds },
+          `No images saved. Refunds confirmed for ${counts.refunded_count} of ${requestedCount}. ${result.error ?? ''}`)
+      }
       return {
         // The pixels are ALREADY here when the disk read worked, so the
         // review pointer says "look at what you have", not "call another op".
@@ -5674,9 +5684,10 @@ export const generateImage: Operation<{
           (promptWarning ? `${promptWarning} ` : '') +
           (partialFailure
           ? `Partial result: ${assetList.length} of ${requestedCount} image(s) saved into project ${input.projectId} ` +
-            `for ${fmtCredits(chargedCents)}, not the ${fmtCredits(totalCents)} quoted ` +
-            `(error on the rest: ${result.error ?? 'unknown error'}). ` +
-            `The saved assets are in data.assets — ${assetList.length + late < requestedCount ? `re-generate only the ${requestedCount - assetList.length - late} that failed, don't redo the whole batch` : 'make none of them again'}. ` +
+            `for ${fmtCredits(chargedCents)}${chargedCents < totalCents ? `, not the ${fmtCredits(totalCents)} quoted` : ''}. ` +
+            (late ? `${late} paid and still downloading. Check slates_get_generation_status for ${result.stillArriving?.join(', ')}. Do not make them again. ` : '') +
+            (counts.refunded_count ? `${counts.refunded_count} refunded. ` : '') +
+            (result.error ? `${result.error} ` : '') +
             `Prompt: "${truncateText(input.prompt, 60)}${input.prompt.length > 60 ? '...' : ''}"`
           : `Generated ${assetList.length} image(s) into project ${input.projectId} ` +
             `for ${fmtCredits(totalCents)}. ` +
@@ -5694,6 +5705,8 @@ export const generateImage: Operation<{
           resolution,
           cost_cents: chargedCents,
           cost_credits: chargedCents,
+          ...counts,
+          ...(late ? { stillArriving: result.stillArriving } : {}),
           // Compact refs only — the full rows (prompt/settings/paths) were a
           // multi-KB leak per generation and everything needed downstream is
           // the id/code/label.
@@ -6076,7 +6089,7 @@ export const editImage: Operation<{
       ...(takesBackgroundMode(sentModel) ? { gptBackground: input.backgroundMode } : {}),
       background: input.background,
     })
-    const arriving = stillArriving('image edit', result)
+    const arriving = stillArriving('image edit', result, totalCents)
     if (arriving) return arriving
     if (!result.success) throw new Error(result.error ?? 'Image edit failed')
     const substitution = [seat.note, desktopSeat.note].filter(Boolean).join(' ')
@@ -6131,6 +6144,7 @@ export const editImage: Operation<{
         cost_credits: totalCents,
         asset: result.asset,
         generationId: result.generationId,
+        ...paidUnits(1),
         ...(result.note ? { note: result.note } : {}),
       },
     }
@@ -6266,7 +6280,7 @@ export const extractGridCells: Operation<{
         ...(notes ? { notes: quote.notes } : {}),
       })
     }
-    const arriving = stillArriving('extraction', result)
+    const arriving = stillArriving('extraction', result, quote.creditsPerCell)
     if (arriving) return arriving
     const assets = result.assets ?? []
     if (assets.length === 0) throw new Error(result.error ?? 'Extraction failed')
@@ -7897,7 +7911,7 @@ export const generateVideo: Operation<{
         listOnly: isDiscountedTier && exceededDebit == null,
       }))
     }
-    const arriving = stillArriving('video', result)
+    const arriving = stillArriving('video', result, totalCents)
     if (arriving) return arriving
     if (!result.success) {
       throw new Error(result.error ?? 'Generation failed')
@@ -7954,6 +7968,7 @@ export const generateVideo: Operation<{
         cost_credits: totalCents,
         asset: result.asset,
         generationId: result.generationId,
+        ...paidUnits(1),
         ...warningFields,
         ...(draftExpiresAt ? { draftExpiresAt } : {}),
       },
@@ -8360,7 +8375,7 @@ export const generateAudio: Operation<{
       background: input.background,
     })
 
-    const arriving = stillArriving('audio', result)
+    const arriving = stillArriving('audio', result, totalCents)
     if (arriving) return arriving
     if (!result.success) throw new Error(result.error ?? 'Audio generation failed')
 
@@ -8386,6 +8401,7 @@ export const generateAudio: Operation<{
         durationSeconds: seconds,
         cost_cents: totalCents,
         cost_credits: totalCents,
+        ...paidUnits(1),
         asset: result.asset,
         generationId: result.generationId,
       },
@@ -8674,7 +8690,7 @@ export const editVideo: Operation<{
       ...heldBody(quotedCredits, approved.quoteFingerprint),
     }).catch((error: unknown) => nameRunningVideo(desktop, input.projectId, startedAt, error))
     if (result.quoteExceeded) return toolPriceChanged(`${model} edit`, quotedCredits, result.quoteExceeded)
-    const arriving = stillArriving('video edit', result)
+    const arriving = stillArriving('video edit', result, totalCents)
     if (arriving) return arriving
     if (!result.success) throw new Error(result.error ?? 'Video edit failed')
     if (result.background) {
@@ -8708,6 +8724,7 @@ export const editVideo: Operation<{
         billed_seconds: billedSeconds,
         cost_cents: totalCents,
         cost_credits: totalCents,
+        ...paidUnits(1),
         asset: result.asset,
         generationId: result.generationId,
       },
@@ -9888,9 +9905,9 @@ export const upscaleImage: Operation<{
       const said = error instanceof Error ? error.message : String(error)
       throw new Error(`${said.replace(/[.\s]+$/, '')}. The upscale may still be running. Retry with requestId=${requestId}: the same id never pays twice.`, { cause: error })
     })
-    if (!r.asset) return ok({ ...r, requestId }, `The upscale of ${name} under this requestId is still running; check slates_get_generation_status with ${r.generationId ?? requestId}. Do not start it again with a new requestId.`)
+    if (!r.asset) return ok({ ...r, requestId, ...paidUnits(0, 1), cost_credits: credits }, `The upscale of ${name} under this requestId is still running; check slates_get_generation_status with ${r.generationId ?? requestId}. Do not start it again with a new requestId.`)
     const spent = r.cost_credits ?? r.credits ?? credits
-    return ok({ ...r, cost_credits: spent, requestId }, `Upscaled ${name} ${size} into ${r.asset.code ?? r.asset.id} for ${fmtCredits(spent)}.`)
+    return ok({ ...r, ...paidUnits(1), cost_credits: spent, requestId }, `Upscaled ${name} ${size} into ${r.asset.code ?? r.asset.id} for ${fmtCredits(spent)}.`)
   },
 }
 

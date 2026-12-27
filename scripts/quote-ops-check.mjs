@@ -287,7 +287,7 @@ try {
     for (const late of [{ status: 'processing', generationIds: ['gen-late'] }, { recovering: true, generationId: 'gen-late' }]) {
       answer = { success: false, error: 'Could not download the finished video', ...late }
       const waits = await editVideo.run({ ...call, background: false, confirm: true, approvedCredits: 60 }, ctx)
-      assert.deepEqual(waits.data, { status: 'processing', generationIds: ['gen-late'] })
+      assert.deepEqual(waits.data, { status: 'processing', generationIds: ['gen-late'], paid_count: 1, pending_count: 1, refunded_count: 0, cost_credits: 40 })
       assert.match(waits.text, /paid for.*slates_get_generation_status.*gen-late.*Do not make it again/s)
     }
     answer = { success: false, error: 'The model refused it' }
@@ -739,6 +739,15 @@ try {
 
   // ── 4. (dedicated lip-sync and motion-transfer tools retired 2026-12-21) ──
 
+  {
+    const d = await desktop({
+      'POST /agent/generation/image': () => ({ success: false, generationIds: ['saved', 'late'], stillArriving: ['late'], assets: [{ id: id(20), code: 'IMG-C1' }] }),
+      'GET /agent/assets/image': () => ({ data: 'abc', mimeType: 'image/png' }),
+    })
+    const got = await generateImage.run({ projectId, model: 'nano-banana-3', prompt: 'A lighthouse at dusk.', aspectRatio: '16:9', count: 2, confirm: true, approvedCredits: 8 }, ctxFor(d, cloud({}, 4)))
+    assert.deepEqual([got.data.paid_count, got.data.pending_count, got.data.refunded_count, got.data.cost_credits], [2, 1, 0, 8])
+    assert.doesNotMatch(got.text, /not the 8 credits/)
+  }
   // ── 5. a partial batch cost what was saved ──
   {
     const d = await desktop({
