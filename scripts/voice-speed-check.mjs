@@ -279,6 +279,7 @@ await each({
   refused(await again({ assetId: ids.talk, durationSec: 12, speed: 0.5 }, undefined, 'video'), 'a silent slowed picture written with its sound on'); refused(await apply([slowed]), 'a new timeline with that voice')
 }
 refused(await apply([{ assetPath: 'c:/P/RECORDED', durationSec: 5, speed: 0.9 }]), 'a voice named by its file')
+refused(await apply([{ assetPath: 'C:/m/interview.mov', durationSec: 12, sourceOutSec: 10 }]), 'an unchecked import stretched by a timeline write')
 await each({ 'its own length': { durationSec: 6.6 }, 'a part of it': { sourceInSec: 1, sourceOutSec: 3, durationSec: 2 }, 'speed 1': { durationSec: 3, speed: 1 }, 'a rounded frame': { sourceInSec: 1, sourceOutSec: 3, durationFrames: 61 } },
   async (spec, what) => passes(await apply([{ assetId: ids.recorded, ...spec }]), `a voice at ${what}`))
 refused(await apply([{ assetId: ids.talk, durationSec: 8, speed: 0.75 }], 'video'), 'a talking video written slow')
