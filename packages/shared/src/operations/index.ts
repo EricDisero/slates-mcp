@@ -2509,7 +2509,7 @@ export const joinOnWhip: Operation<{
 export const extractVideoFrame: Operation<{ projectId: string; assetId: string; at?: 'first' | 'last' | number }> = {
   id: 'slates_extract_video_frame',
   description:
-    "Save one frame of a clip as a new picture in Media, as the clip card's camera does: at 'first', 'last' (default 'first') or a second. Free. The usual continuity move: extract a clip's last frame and use it as the next clip's first frame. To only look at a clip, use slates_look_at_assets; this one adds a picture to the project.",
+    "Save one frame of a clip as a new picture in Media, as the clip card's camera does: at 'first', 'last' (default 'first') or a second. Free. The usual continuity move: extract a clip's last frame and use it as the next clip's first frame. To only look at a clip, use slates_look_at_assets; this one adds a picture to the project, at the file's full size: look at it with fullRes to check a small plate.",
   input: z
     .object({
       projectId: z.string().uuid(),
@@ -9314,7 +9314,7 @@ export const stabilizeClip: Operation<{ projectId: string; clipId: string; stren
   id: 'slates_stabilize_clip',
   billable: false,
   description:
-    "Steady a shaky video clip, as the Inspector's Stabilize does: a steadied copy, made on this machine, plays in its place (the original file is untouched). It zooms in just enough that no edge shows: at most 105% on light, which keeps most of the move, 110% on standard, 116% on strong, the stillest; null turns it off. Masks, motion tracks, pins and Hide stay on what they were on. The whole source file is steadied, however short the clip: about 1 second per second of 1080p at 24 fps, 3 for 4K. A call that times out has not failed: the clip has stabilize in slates_get_timeline once it is done. Free. Requires stabilize; update Slates on capability refusal.",
+    "Steady a shaky video clip, as the Inspector's Stabilize does: a steadied copy, made on this machine, plays in its place (the original file is untouched). It zooms in just enough that no edge shows: at most 105% on light, which keeps most of the move, 110% on standard, 116% on strong, the stillest; null turns it off. Masks, motion tracks, pins and Hide stay on what they were on. The whole source file is steadied, however short the clip: about 1 second per second of 1080p at 24 fps, 3 for 4K. A call that times out has not failed: it is done once slates_get_timeline shows the strength asked for. Free. Requires stabilize; update Slates on capability refusal.",
   input: z.object({
     ...clipTargetInput,
     strength: z.enum(['light', 'standard', 'strong']).nullable().describe('How steady; null turns stabilize off.'),
@@ -9325,7 +9325,7 @@ export const stabilizeClip: Operation<{ projectId: string; clipId: string; stren
       return ok(await ctx.desktop().post('/agent/timeline/stabilize', input))
     } catch (error) {
       // A long file outlives the connection; the desktop goes on, and refuses a second call for the clip until it ends.
-      if (error instanceof DesktopTimeoutError) error.message = 'Slates is still steadying this clip, not stuck: it works through the whole source file. Do not call again. slates_get_timeline gives the clip stabilize once it is done.'
+      if (error instanceof DesktopTimeoutError) error.message = `Slates is still steadying this clip, not stuck: it works through the whole source file. Do not call again. It is done once slates_get_timeline shows its stabilize as ${input.strength}, not the one it had.`
       throw error
     }
   },
@@ -12443,7 +12443,7 @@ export const importTimeline: Operation<{ projectId: string; path: string; sequen
   id: 'slates_import_timeline',
   billable: false,
   description:
-    "Open an edit made in Premiere, DaVinci Resolve or Final Cut 7 as a new timeline in this project, from an XML (Final Cut 7 XML, the kind Premiere and Resolve export). Nothing that is already here changes. It uses the media where the file says it is; clips whose file is not there come in as missing, and slates_find_missing_files reconnects them. notCarried lists in words what did not come over: tell the person. It keeps its own frame rate; one Slates does not run at opens at the next one up, above 60 at 60, and notCarried says so. Free. Requires timeline-import; update Slates on capability refusal.",
+    "Open an edit made in Premiere, DaVinci Resolve or Final Cut 7 as a new timeline in this project, from an XML (Final Cut 7 XML, the kind Premiere and Resolve export). Nothing that is already here changes. It uses the media where the file says it is; clips whose file is not there come in as missing, and slates_find_missing_files reconnects them. notCarried lists in words what did not come over: tell the person. It keeps its own frame rate where Slates has it: use the frameRate returned; notCarried says when it differs. Free. Requires timeline-import; update Slates on capability refusal.",
   input: z.object({
     projectId: z.string().uuid(),
     path: localFile('path', ['xml']).describe('Absolute path of the .xml file.'),
@@ -12498,7 +12498,7 @@ export const exportTimelineXml: Operation<{
   async run(input, ctx) {
     const desktop = ctx.desktop()
     await desktop.requireCapability('export', 'timeline XML export')
-    const r = await desktop.post<{ success: boolean; outputPath?: string; looksPath?: string | null; looks?: Array<{ name: string; clipIds: string[]; leftOut?: string[] }> }>(
+    const r = await desktop.post<{ success: boolean; outputPath?: string; looksPath?: string | null; notCarried?: string[]; looks?: Array<{ name: string; clipIds: string[]; leftOut?: string[] }> }>(
       '/agent/timeline/export-xml',
       {
         ...await exportTimelineTarget(desktop, input),
@@ -12511,7 +12511,8 @@ export const exportTimelineXml: Operation<{
     const colour = looks.length
       ? ` The colour is in ${r.looksPath} as ${looks.length} LUT${looks.length === 1 ? '' : 's'}, each named in its clip's comment, to put on by hand.${left.length ? ` Not in a LUT: ${left.join('; ')}.` : ''}`
       : ''
-    return ok(r, `Exported timeline XML to ${r.outputPath ?? input.outputPath}. Import in DaVinci Resolve via File → Import → Timeline.${colour}`)
+    const lost = r.notCarried?.length ? ` Not in this XML, so tell the person: ${r.notCarried.join(', ')}.` : ''
+    return ok(r, `Exported timeline XML to ${r.outputPath ?? input.outputPath}. Import in DaVinci Resolve via File → Import → Timeline.${colour}${lost}`)
   },
 }
 
@@ -13118,7 +13119,7 @@ export const trackMotion: Operation<{
   id: 'slates_track_motion',
   billable: false,
   description:
-    "Track something through a video clip so another clip can be pinned to it (slates_pin_clip_to_track): a point (a thing's place, size and turn) or a plane (the four corners of a flat surface in perspective: a sign, a screen, a phone, a wall). Place it on referenceFrame, which must show it clear and sharp: look at that frame first (slates_extract_video_frame) and give the place exactly. Places are fractions of the source picture, 0,0 its top left and 1,1 its bottom right; frames are the source file's own (slates_get_timeline gives each clip's sourceInFrame and sourceFps). Returns the saved track: frames, meanConfidence (0 to 1) and occludedFrames, where something covered it and its place is carried across. notTracked and note say which stretches of the clip it never saw, between two parts too: a pinned clip stands still there, and a Hide that follows the track covers the whole picture. To fill one, call again with continues set to the track's id: what followed it stays on it, all in one step (checkpointId goes back, with slates_timeline_restore). The joined track has a new id in track.id and the old id is gone; notTracked then says what is still missing, so call again for that. A face that turns away or is covered is hidden better through a subject mask. Something with no detail, like a blank wall, is refused. Up to a few minutes for a long clip: if the call times out, slates_list_motion_tracks shows the track once it is saved. Free. Requires motion-tracking; update Slates on capability refusal.",
+    "Track something through a video clip so another clip can be pinned to it (slates_pin_clip_to_track): a point (a thing's place, size and turn) or a plane (the four corners of a flat surface in perspective: a sign, a screen, a phone, a wall). Place it on referenceFrame, which must show it clear and sharp: look at that frame first (slates_extract_video_frame) and give the place exactly. Places are fractions of the source picture, 0,0 its top left and 1,1 its bottom right; frames are the source file's own (slates_get_timeline gives each clip's sourceInFrame and sourceFps). Returns the saved track: frames, meanConfidence (0 to 1) and occludedFrames, where something covered it and its place is carried across. notTracked and note say which stretches of the clip it never saw, between two parts too: there a pinned clip glides between tracked places and holds past the ends, and a Hide covers the whole picture. To fill one, call again with continues set to the track's id: what followed it stays on it, all in one step (checkpointId goes back, with slates_timeline_restore). The joined track has a new id in track.id and the old id is gone; notTracked then says what is still missing, so call again for that. A face that turns away or is covered is hidden better through a subject mask. Something with no detail, like a blank wall, is refused. Up to a few minutes for a long clip: if the call times out, slates_list_motion_tracks shows the track once it is saved. Free. Requires motion-tracking; update Slates on capability refusal.",
   input: z.object({
     ...motionTimelineInput,
     clipId: z.string().min(1).describe('The video clip to track in.'),
@@ -13472,7 +13473,7 @@ export const fixSoundSides: Operation<{ projectId?: string; clipId?: string; tra
   id: 'slates_fix_sound_sides',
   billable: false,
   description:
-    "Find sound in one ear on a clip or track. Checks channel routing through clip, track and master. A swap alone still plays in one ear. Returns clips and skipped names with reasons. Only fix: true saves a checkpoint (checkpointId) and puts the recorded side on both, marking changed clips fixed. Edit the effect with slates_update_clip. Free. Requires audio-channels.",
+    "Find a recording with one empty side, so heard in one ear, on a clip or track; not one panned there. A swap alone still plays in one ear. Returns clips and skipped names with reasons. Only fix: true saves a checkpoint (checkpointId) and puts the recorded side on both, marking changed clips fixed. Edit the effect with slates_update_clip. Free. Requires audio-channels.",
   input: z.object({
     projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
     clipId: z.string().uuid().optional().describe('One clip with sound. This or trackId.'),

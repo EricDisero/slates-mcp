@@ -96,6 +96,15 @@ async function call(name, input, { without, answers = {} } = {}) {
   assert.match(opOf('apply_audio_preset').description, /notIsolated.*300-second.*1\.6\.27/)
   assert.match(opOf('auto_calibrate_effect').description, /2 LU below.*1\.6\.27.*-14 LUFS/)
   assert.match(opOf('export_timeline_xml').description, /Time Remap on picture and sound.*average speed/)
+  // A TV rate opens at a TV rate: the words name no number, the answer does.
+  assert.match(opOf('import_timeline').description, /the frameRate returned/); assert.doesNotMatch(opOf('import_timeline').description, /at 60/)
+  assert.match(opOf('fix_sound_sides').description, /recording with one empty side.*not .*panned/)
+  assert.match(opOf('track_motion').description, /glides between .*holds past the ends, and a Hide covers the whole picture/)
+  assert.match(opOf('extract_video_frame').description, /full size.*fullRes/)
+  // What the file could not hold is in the words, not only in the data: a voice disguised here is plain there.
+  const xml = (more) => call('export_timeline_xml', { timelineId, outputPath: 'C:\\cuts\\ad.xml' }, { answers: { '/agent/timeline': { timeline: { id: timelineId } }, '/agent/timeline/export-xml': { success: true, ...more } } })
+  assert.match((await xml({ notCarried: ['transitions', 'sound effects (a changed voice is heard as it was recorded)'] })).text, /Not in this XML, so tell the person: transitions, sound effects \(a changed voice is heard as it was recorded\)\./)
+  assert.doesNotMatch((await xml({})).text, /Not in this XML/)
   assert.match(opOf('fit_music').description, /half a percent.*Song:/)
 }
 
@@ -360,7 +369,9 @@ assert.match((await call('edit_voice', { action: 'rename', voice: 'x' })).error.
 {
   const input = { projectId, clipId, strength: 'standard' }, late = { requireCapability: async () => {}, hasCapability: async () => true, post: async () => { throw new DesktopTimeoutError('no answer in time') } }
   const told = await opOf('stabilize_clip').run(parse('stabilize_clip', input), { desktop: () => late }).then(() => null, (e) => e)
-  assert.match(told?.message ?? '', /still steadying.*Do not call again.*slates_get_timeline/s)
+  // The clip may have been steadied another way before: only the strength asked for says it is done.
+  assert.match(told?.message ?? '', /still steadying.*Do not call again.*slates_get_timeline.*stabilize as standard, not the one it had/s)
+  assert.match(opOf('stabilize_clip').description, /has not failed: .*the strength asked for/)
   assert.deepEqual((await call('stabilize_clip', input)).sent, [{ method: 'POST', path: '/agent/timeline/stabilize', body: input }])
 }
 // A cut that hides a face is refused by the app for another editor: its words reach the agent whole, through the real client.
