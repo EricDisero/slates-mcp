@@ -9337,7 +9337,7 @@ export const closeTimelineGaps: Operation<{ projectId?: string; timelineId?: str
   id: 'slates_close_timeline_gaps',
   billable: false,
   description:
-    "Close the empty spaces between clips on a track, so the edit plays with no black or silent holes. Every gap on the track, the one before its first clip included, or only the one at frame or sec. Later clips move left with their linked clips and what is attached to them; a sound that belongs to a picture stays under it, so close that gap on the picture's track. Returns the changed clips and closedFrames. Free. Requires close-gaps; update Slates on capability refusal.",
+    "Close one gap at frame or sec, or all gaps on the track including the first. Linked and attached clips follow. A collision names the clip and track and changes nothing. Returns changed clips, closedFrames (net empty frames removed) and heldGaps (ranges and clip IDs held by picture links). Close those on the picture track. Free. Requires close-gaps.",
   input: z.object({
     ...handTarget,
     trackId: z.string().min(1).describe('A track of that timeline (slates_get_timeline).'),
@@ -12418,7 +12418,7 @@ export const findMissingFiles: Operation<{ projectId?: string; timelineId?: stri
   id: 'slates_find_missing_files',
   billable: false,
   description:
-    "Reconnect clips whose file was moved, renamed or is on another drive. With no foundAt it lists the project's missing files. With foundAt, a folder to look in or one file's new place, it answers what it would connect (found, notFound) and changes nothing until apply: true, which reconnects every clip of the project that uses those files. Finding one file finds the others that moved with it. Applying clears Undo on the timelines it touches, so show the person what was found first. Free. Requires find-missing; update Slates on capability refusal.",
+    "List the project's missing files. Give foundAt (a folder or one file's new place) to preview found, notFound and otherProjects (how many other projects also reconnect). Finding one file finds others that moved with it. Show the preview first. Only apply: true reconnects clips across all those projects and clears Undo on affected timelines. Free. Requires find-missing.",
   input: z.object({
     projectId: z.string().uuid().optional().describe('This or timelineId.'),
     timelineId: z.string().uuid().optional().describe('Any timeline of the project.'),
@@ -13431,7 +13431,7 @@ export const fixSoundSides: Operation<{ projectId?: string; clipId?: string; tra
   id: 'slates_fix_sound_sides',
   billable: false,
   description:
-    "Find clips whose sound plays in one ear only, as a microphone on one side of a stereo recording does, and with fix: true play it in both. Name one clip or one track. Without fix it only reads: clips lists each clip and what was heard. With fix it puts a Left and right effect on the clips that need it and saves a checkpoint first (checkpointId); fixed marks them. The effect stays editable in slates_update_clip's effects. Free. Requires audio-channels; update Slates on capability refusal.",
+    "Find sound in one ear on a clip or track. Checks channel routing through clip, track and master. A swap alone still plays in one ear. Returns clips and skipped names with reasons. Only fix: true saves a checkpoint (checkpointId) and puts the recorded side on both, marking changed clips fixed. Edit the effect with slates_update_clip. Free. Requires audio-channels."
   input: z.object({
     projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
     clipId: z.string().uuid().optional().describe('One clip with sound. This or trackId.'),
