@@ -515,6 +515,7 @@
   "undo what you did": "timeline_restore list_timeline_checkpoints timeline_put_back",
   "there is a buzz in my recording": "auto_calibrate_effect isolate_voice",
   "hide her face": "mask_subject update_clip",
+  "blur out both of their faces": "mask_subject update_clip",
   "I don't want people to recognise the kid in this shot": "mask_subject update_clip",
   "cover up the phone number on the van": "track_motion update_clip",
   "her face shows again halfway through, fix it": "mask_subject get_subject_mask track_motion update_clip",

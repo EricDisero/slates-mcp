@@ -231,6 +231,7 @@ assert.deepEqual(missing.slice(0, 10), [], 'the listed schema is the tool’s ow
 // The same misspelt calls, made for real by the MCP server and the CLI: at the top, deep inside, and on a free read.
 const wrong = [
   ['slates_generate_image', { ...image, ingredientAssetIds: ['IMG-A1'] }, /no `ingredientAssetIds` field\. Did you mean `referenceAssetIds`/],
+  ['slates_update_clip', { projectId: PROJECT, clipId: PROJECT, panel: { hide: { also: [{ maskId: 'm', feathered: 0.5 }] } } }, /panel\.hide\.also\.0: .*`feathered`.*`feather`/s],
   ['slates_update_clip', { projectId: PROJECT, timelineId: PROJECT, clipId: PROJECT, panel: { hide: { pixelated: 0.5 } } }, /panel\.hide: there is no `pixelated` field\. Did you mean `pixelate`/],
   ['slates_generate_image', { ...image, prompt: '' }, /prompt: /],
   ['slates_update_clip', { projectId: PROJECT, clipId: PROJECT, grade: { wheels: { gian: [1, 1, 1] } } }, /grade\.wheels: there is no `gian` field\. Did you mean `gain`/],

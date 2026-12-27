@@ -215,7 +215,9 @@ for (const [name, input, method, path, token, body = input] of [
   const walk = (type, at) => { for (const [name, field] of Object.entries(unwrap(type).shape ?? {})) { fields++; assert.ok(field.isNullable() && field.isOptional(), `${at}.${name} can be left out or null`); assert.equal(unwrap(field)._def.unknownKeys ?? 'strict', 'strict'); if (name !== 'cover') walk(field, `${at}.${name}`) } }
   for (const group of ['look', 'grade', 'space', 'panel', 'blur']) walk(schema[group], group)
   assert.ok(fields > 60, `${fields} fields read`)
-  for (const change of [border, { panel: { hide: null, shadow: { color: null } } }, { grade: { wheels: { lift: null }, input: null, parts: null }, look: { lutPath: null, blend: null } }, { blur: { maskId: null } }, { space: { yaw: null } }, { panel: { hide: { cover: null } } }]) {
+  for (const change of [border, { panel: { hide: null, shadow: { color: null } } }, { grade: { wheels: { lift: null }, input: null, parts: null }, look: { lutPath: null, blend: null } }, { blur: { maskId: null } }, { space: { yaw: null } }, { panel: { hide: { cover: null } } },
+    // Two faces in one call; a second thing beside the one it hides; the list taken off.
+    { panel: { hide: { pixelate: 0.5, cover: { maskId: 'driver' }, also: [{ maskId: 'passenger' }] } } }, { panel: { hide: { also: [{ shape: { kind: 'ellipse', x: 0.8, y: 0.4, w: 0.1, h: 0.2 } }, { maskId: 'plate', mode: 'subject', feather: 0.1 }] } } }, { panel: { hide: { also: null } } }]) {
     const now = await call('update_clip', { projectId, clipId, ...change }, { answers })
     assert.ifError(now.error)
     assert.deepEqual(now.sent, [{ method: 'POST', path, body: { projectId, clipId, ...change } }], 'sent as it was asked, with nothing read first')
@@ -225,6 +227,8 @@ for (const [name, input, method, path, token, body = input] of [
     const refused = await old(change)
     assert.match(refused.error?.message ?? '', names); assert.match(refused.error.message, /^Nothing was changed.*Update Slates/); assert.deepEqual(posted(refused), [], 'nothing is sent')
   }
+  const several = { ...answers, '/agent/timeline': { timeline: { ...answers['/agent/timeline'].timeline, tracks: [{ id: trackId, type: 'video', clips: [{ id: clipId, startFrame: 0, endFrame: 48, panel: { hide: { pixelate: 0.5, cover: { maskId: 'driver' }, also: [{ maskId: 'passenger' }] } } }] }] } } }
+  assert.match((await call('update_clip', { projectId, clipId, panel: { hide: { pixelate: 0.7, cover: { maskId: 'driver' } } } }, { without: 'clip-merge', answers: several })).error?.message ?? '', /take off panel\.hide\.also\. /)
   for (const change of [{ panel: { ...has.panel, ...border.panel } }, { panel: { ...border.panel, hide: null, shadow: null } }, { panel: null }, { blur: { amount: 0.2 } }, { matte: null }]) {
     const sent = await old(change)
     assert.ifError(sent.error); assert.deepEqual(posted(sent), [{ projectId, clipId, ...change }], 'a call that loses nothing goes through')
@@ -269,6 +273,9 @@ for (const [name, input, why] of [
   ['update_clip', { projectId, clipId, panel: { tape: { amount: 0.7 } } }, /tape/],
   ['update_clip', { projectId, clipId, panel: { shadow: { shape: 'edge' } } }, /shape/],
   ['update_clip', { projectId, clipId, panel: { hide: { blur: 1, cover: { chroma: { color: '#00ff00', tolerance: 0.3, softness: 0.2 } } } } }, /cover/],
+  ['update_clip', { projectId, clipId, panel: { hide: { also: { shape: { kind: 'ellipse', x: 0.8, y: 0.4, w: 0.1, h: 0.2 } } } } }, /also/],
+  ['update_clip', { projectId, clipId, panel: { hide: { also: [{ chroma: { color: '#00ff00', tolerance: 0.3, softness: 0.2 } }] } } }, /also/],
+  ['update_clip', { projectId, clipId, panel: { hide: { also: Array(8).fill({ maskId: 'm' }) } } }, /also.*7/s],
   ['update_clip', { projectId, clipId, grade: { parts: [{ shape: { kind: 'rect', x: 0.5, y: 0.5, w: 0.4, h: 0.4, trackId: 'track-1' }, exposure: 1 }] } }, /trackId/],
   ['fix_sound_sides', { projectId, clipId, trackId }, /not both/],
   ['start_recording', { projectId, camera: false }, /at least one of screen/],
