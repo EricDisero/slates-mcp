@@ -11182,7 +11182,7 @@ const clipPanel = z.object({
   hide: z.object({
     pixelate: z.number().min(0).max(1).optional().describe("Use this one, at 0.5: at 0.25 eyes and mouth still show. Block size; 1 is 15% of the frame's height."),
     cover: hideCoverInput.optional().describe('Only this part; absent, the whole picture. A face: { maskId } of a slates_mask_subject mask made from a box on the face alone, brow to chin. A plate, a screen, a name: { shape } a little larger than it, with the trackId that follows it. Sent alone it keeps the amount. For a second thing leave this and send also: another thing here is refused, as the first would show.'),
-    also: outlined(z.array(hideCoverInput).max(7)).optional().describe('More things hidden with cover, each written as cover is: two faces in one call are cover and also. Sent whole, so with what is in it now. Keys move cover alone.'),
+    also: outlined(z.array(hideCoverInput).max(7)).optional().describe('Send the full list of extra areas, each like cover. Keys move only cover, so keep a keyed box first and add new boxes here.'),
     blur: z.number().min(0).max(1).optional().describe('Soft instead of blocks: a face still reads as the person.'),
   }).strict().optional().describe("Hides a face, a plate or the whole picture: pixelate 0.5 with cover, and also for more; 0 or absent hides nothing. Where its track or mask has lost the thing, the whole picture is hidden: slates_get_timeline says when (hideLost) and how to mend it."),
   sharpen: z.number().min(0).max(1).optional().describe('Crisper edges, for soft footage; 0 is off. The app has no button to add it: put it on when the person asks.'),
