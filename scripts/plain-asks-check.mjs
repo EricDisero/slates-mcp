@@ -23,7 +23,7 @@ assert.deepEqual(gone, [], 'plain-words.ts and plain-asks.json name only tools t
 // Each of these seems to answer a whole ask, so an agent goes straight to it, before the router; and its guide changes
 // how it is used. What the agent reads there names the guide. A tool that needs others first, or says it all itself, needs none.
 const guideFirst = {
-  slates_apply_audio_preset: 'slates-cuts', slates_start_recording: 'slates-project-organization', slates_clean_up_dialogue: 'slates-cuts',
+  slates_apply_audio_preset: 'slates-cuts', slates_clean_up_dialogue: 'slates-cuts',
   slates_join_on_whip: 'slates-whip-pans', slates_auto_duck: 'slates-cuts', slates_reframe_clip: 'slates-cuts',
   slates_add_transition: 'slates-transitions', slates_break_down_reference: 'slates-storyboard-from-script', slates_previs_create: 'slates-previs-blocking',
 }

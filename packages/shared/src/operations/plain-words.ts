@@ -104,7 +104,7 @@ export const PLAIN_WORDS: Readonly<Record<string, string>> = {
   slates_cut_to_beats: 'cuts hit match on beat music rhythm sync out of time off',
   slates_fit_music: 'song track second seconds long longer shorter shorten length trim end ends ending finish same time when with ad loop',
   slates_find_beats: 'beat music rhythm tempo bpm',
-  slates_sync_audio_waveform: 'recorded sound separately line up match microphone camera out of multicam',
+  slates_sync_audio_waveform: 'recorded sound recording separately line up match microphone lav camera out of multicam',
 
   // How a clip looks and plays
   slates_update_clip: 'speed up faster slower slow motion fast twice half brighter darker lighter colour black white green screen reverse backwards volume louder quieter loud fade in out blur blurry filter crop warm warmer cold colder cool cooler temperature orange yellow blue bluer red contrast pop punchy vivid tone down sky blown shadows highlights lut film grain harsh light golden hour saturation sharpen sharper crisp glitch colour split pitch higher lower hide face plate censor pixelate mosaic recognise recognize anonymous tape vhs retro glow outline sticker shadow leak overlay blend normal own voice shot effect',
