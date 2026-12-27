@@ -1160,6 +1160,30 @@ try {
     console.log('quote-ops: an order already placed is fetched with no second price form; another tool, or an older desktop, is asked as before')
   }
 
+  {
+    const asset = { id: id(52), code: 'IMG-D2' }, cells = ['1A', '2B']
+    const first = { cell: '1A', generationId: 'a', status: 'failed', reason: 'Rejected' }
+    const second = { cell: '2B', generationId: 'b', status: 'completed', asset }
+    let reply = { success: false, cells, generationIds: ['a', 'b'], assets: [asset], results: [first, second], refunded_count: 1 }
+    const d = await desktop({ ...assetRoutes,
+      'POST /agent/generation/extract-quote': () => ({ cells, credits: 40, creditsPerCell: 20, model: 'nano-banana-3', modelLabel: 'Nano Banana 3', resolution: '2k', aspectRatio: '1:1', notes: [], prompt: 'x' }),
+      'POST /agent/generation/extract-cells': () => reply,
+    }, { withCaps: ['image-models-v7'] })
+    const op = operations.extractGridCells
+    const run = () => op.run(op.input.parse({ projectId, assetId: 'IMG-A1', cells, confirm: true, approvedCredits: 40 }), ctxFor(d, cloud({}, 40)))
+    const got = await run()
+    assert.deepEqual(got.data.cells, ['2B'])
+    assert.deepEqual(got.data.results, [first, second])
+    reply = { ...reply, assets: [], status: 'processing', stillArriving: ['b'], results: [first, { cell: '2B', generationId: 'b', status: 'processing', reason: 'Downloading' }] }
+    const late = await run()
+    assert.deepEqual(late.data.results, reply.results)
+    assert.deepEqual([late.data.pending_count, late.data.refunded_count, late.data.cost_credits], [1, 1, 20])
+    assert.deepEqual(late.data.generationIds, ['b'])
+    reply = { ...reply, status: 'failed', stillArriving: [], refunded_count: 2, results: [first, { ...first, cell: '2B', generationId: 'b' }] }
+    const failed = await run()
+    assert.deepEqual(failed.data.results, reply.results)
+    assert.deepEqual([failed.data.paid_count, failed.data.refunded_count, failed.data.cost_credits], [0, 2, 0])
+  }
   // ── 10b. a grid that came back in part is said at what it cost: a failed cell is refunded ──
   {
     const d = await desktop({

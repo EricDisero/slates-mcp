@@ -6267,6 +6267,8 @@ export const extractGridCells: Operation<{
       assets?: Array<Record<string, unknown>>
       generationIds?: string[]
       stillArriving?: string[]
+      refunded_count?: number
+      results?: Array<{ cell: string; generationId: string; status: 'completed' | 'processing' | 'failed'; asset?: Record<string, unknown>; reason?: string }>
       cells: string[]
       error?: string
     }>('/agent/generation/extract-cells', { ...request, background: input.background })
@@ -6275,36 +6277,46 @@ export const extractGridCells: Operation<{
         projectId: input.projectId,
         gridAssetId: grid.id,
         cells: quote.cells,
+        results: result.results,
         model: quote.model,
         cost_credits: quote.credits,
         ...(notes ? { notes: quote.notes } : {}),
       })
     }
     const arriving = stillArriving('extraction', result, quote.creditsPerCell)
-    if (arriving) return arriving
-    const assets = result.assets ?? []
-    if (assets.length === 0) throw new Error(result.error ?? 'Extraction failed')
-    const codes = assets.map((a) => (a.code as string | undefined) ?? (a.id as string)).join(', ')
-    const late = result.stillArriving ?? []
-    // A cell that failed is refunded, so what came back and what is on its way is what it cost.
-    const spent = result.success === false ? quote.creditsPerCell * (assets.length + late.length) : quote.credits
-    const partial = result.success === false ? ` Only ${assets.length} of ${quote.cells.length} cells came back. ${late.length ? `Paid for and still being fetched, so do not make them again: ${late.join(', ')} (slates_get_generation_status). ` : ''}${assets.length + late.length < quote.cells.length ? 'The rest failed (slates_list_generations shows why).' : ''}`.trimEnd() : ''
+    const results = result.results
+    if (!results && arriving) return arriving
+    if (!results && !result.assets?.length) throw new Error(result.error ?? 'Extraction failed')
+    const saved = results?.filter(r => r.status === 'completed' && r.asset)
+    const assets = saved?.map(r => r.asset!) ?? result.assets ?? []
+    // Older desktops omit the pairing. Only a complete set is safe to label by position.
+    const cells = saved?.map(r => r.cell) ?? (assets.length === quote.cells.length ? quote.cells : [])
+    const late = results?.filter(r => r.status === 'processing').map(r => r.generationId) ?? result.stillArriving ?? []
+    const counts = paidUnits(assets.length, late.length, result.refunded_count)
+    const spent = quote.creditsPerCell * counts.paid_count
+    const codes = assets.map((a, i) => `${cells[i] ? cells[i] + ': ' : ''}${a.code ?? a.id}`).join(', ')
+    const failed = results?.filter(r => r.status === 'failed').map(r => `${r.cell}: ${r.reason}`).join('. ')
+    const pending = results?.filter(r => r.status === 'processing').map(r => `${r.cell}: ${r.generationId}`).join(', ') ?? late.join(', ')
     return {
       text:
-        `Extracted ${assets.length} cell${assets.length === 1 ? '' : 's'} (${quote.cells.join(', ')}) of ${gridName} as ${codes} via ${quote.modelLabel} at ${quote.resolution}, ${fmtCredits(spent)}.${partial} ` +
+        `Saved ${assets.length} of ${quote.cells.length} cells from ${gridName}${codes ? ' (' + codes + ')' : ''}. ${fmtCredits(spent)}. ` +
+        (failed ? `Failed: ${failed}. ` : '') +
+        (pending ? `Paid and still downloading: ${pending}. Check slates_get_generation_status. Do not make them again. ` : '') +
+        (counts.refunded_count ? `${counts.refunded_count} refunded. ` : '') +
         (notes ? `${notes} ` : '') +
-        BACKGROUND_REVIEW_POINTER +
-        LOOK_BEFORE_REPORT,
+        (assets.length ? BACKGROUND_REVIEW_POINTER + LOOK_BEFORE_REPORT : ''),
       data: {
         projectId: input.projectId,
         gridAssetId: grid.id,
-        cells: quote.cells,
+        cells, results, ...counts,
+        ...(result.success === false ? { partial: true } : {}),
+        ...(late.length ? { stillArriving: late, ...(!assets.length && { status: 'processing' }) } : {}),
         model: quote.model,
         resolution: quote.resolution,
         aspectRatio: quote.aspectRatio,
         cost_credits: spent,
         assets,
-        generationIds: result.generationIds,
+        generationIds: !assets.length && late.length ? late : result.generationIds,
       },
     }
   },
