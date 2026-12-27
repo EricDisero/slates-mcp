@@ -13029,15 +13029,17 @@ export const trackMotion: Operation<{
   point?: { x: number; y: number }
   corners?: Array<[number, number]>
   roiSize?: number
+  continues?: string
 }> = {
   id: 'slates_track_motion',
   billable: false,
   description:
-    "Track something through a video clip so another clip can be pinned to it (slates_pin_clip_to_track): a point (a thing's place, size and turn) or a plane (the four corners of a flat surface in perspective: a sign, a screen, a phone, a wall). Place it on referenceFrame, which must show it clear and sharp: look at that frame first (slates_extract_video_frame) and give the place exactly. Places are fractions of the source picture, 0,0 its top left and 1,1 its bottom right; frames are the source file's own (slates_get_timeline gives each clip's sourceInFrame and sourceFps). Returns the saved track: frames, meanConfidence (0 to 1) and occludedFrames, where something covered it and its place is carried across. When the clip plays on past what was tracked, notTracked and note say from which second: a pinned clip stands still there, and a Hide that follows the track covers the whole picture. Something with no detail, like a blank wall, is refused. Up to a few minutes for a long clip: if the call times out, slates_list_motion_tracks shows the track once it is saved. Free. Requires motion-tracking; update Slates on capability refusal.",
+    "Track something through a video clip so another clip can be pinned to it (slates_pin_clip_to_track): a point (a thing's place, size and turn) or a plane (the four corners of a flat surface in perspective: a sign, a screen, a phone, a wall). Place it on referenceFrame, which must show it clear and sharp: look at that frame first (slates_extract_video_frame) and give the place exactly. Places are fractions of the source picture, 0,0 its top left and 1,1 its bottom right; frames are the source file's own (slates_get_timeline gives each clip's sourceInFrame and sourceFps). Returns the saved track: frames, meanConfidence (0 to 1) and occludedFrames, where something covered it and its place is carried across. notTracked and note say which stretches of the clip it never saw, between two parts too: a pinned clip stands still there, and a Hide that follows the track covers the whole picture. To fill one, call again with continues set to the track's id: what followed it stays on it, all in one step (checkpointId goes back, with slates_timeline_restore). The joined track has a new id in track.id and the old id is gone; notTracked then says what is still missing, so call again for that. A face that turns away or is covered is hidden better through a subject mask. Something with no detail, like a blank wall, is refused. Up to a few minutes for a long clip: if the call times out, slates_list_motion_tracks shows the track once it is saved. Free. Requires motion-tracking; update Slates on capability refusal.",
   input: z.object({
     ...motionTimelineInput,
     clipId: z.string().min(1).describe('The video clip to track in.'),
     mode: z.enum(['point', 'planar']).describe('point: one thing. planar: a flat surface, for a clip laid on it in perspective.'),
+    continues: z.string().min(1).optional().describe("A motion track to carry on through what it never saw, instead of making a new one. Needs referenceFrame and point or corners: a frame in or near the missing stretch that shows the thing well, which need not be the frame where it was lost. Leave out name, startFrame and endFrame. On failure nothing changes."),
     name: z.string().min(1).max(80).optional().describe('Default "Point 1", "Plane 1" and so on.'),
     referenceFrame: sourceFrameInput.optional().describe("Source frame the target is placed on. Default startFrame, or the clip's first frame."),
     startFrame: sourceFrameInput.optional().describe('First source frame to track. Default the first the clip plays.'),
@@ -13049,7 +13051,14 @@ export const trackMotion: Operation<{
   async run(input, ctx) {
     if (input.mode === 'point' && input.corners) throw new Error('corners places a plane: use mode planar, or give point.')
     if (input.mode === 'planar' && (input.point || input.roiSize !== undefined)) throw new Error('point and roiSize place a point: use mode point, or give corners.')
+    if (input.continues !== undefined) {
+      const extra = (['name', 'startFrame', 'endFrame'] as const).filter((f) => input[f] !== undefined)
+      if (extra.length) throw new Error(`continues keeps the track's name and follows it through what it has not seen: leave out ${extra.join(', ')}.`)
+      if (input.referenceFrame === undefined || !(input.point ?? input.corners)) throw new Error(`continues needs referenceFrame, a source frame that shows it well, and ${input.mode === 'planar' ? 'corners' : 'point'}, where it is there.`)
+    }
     await ctx.desktop().requireCapability('motion-tracking', MOTION_TRACKING)
+    // An older app drops the field and makes a second track that nothing follows.
+    if (input.continues !== undefined) await ctx.desktop().requireCapability('track-continues', 'carrying a motion track on')
     return ok(await ctx.desktop().post('/agent/timeline/motion-track', input))
   },
 }
@@ -13058,7 +13067,7 @@ export const listMotionTracks: Operation<{ projectId?: string; timelineId?: stri
   id: 'slates_list_motion_tracks',
   billable: false,
   description:
-    "List a timeline's motion tracks: each one's mode, source clip, source frames, meanConfidence, occludedFrames, notTracked (where its clip plays on without it), its first and last place, and the clips pinned to it. Free. Requires motion-tracking; update Slates on capability refusal.",
+    "List a timeline's motion tracks: each one's mode, source clip, source frames, meanConfidence, occludedFrames, notTracked (every stretch its clip plays that it never saw; note says how to mend what follows it there), its first and last place, and the clips pinned to it. Free. Requires motion-tracking; update Slates on capability refusal.",
   input: z.object({
     projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
     timelineId: z.string().min(1).optional().describe("Defaults to the project's default timeline."),

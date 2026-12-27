@@ -414,6 +414,22 @@ assert.doesNotMatch(parseOperationInput(opOf('update_clip'), {}).message, /works
   assert.match(shown.text, / at 23\.976 fps/)
 }
 
+// ── 4b. A motion track carried on: sent as it is, refused before anything is sent by an app that would make a second track of it ──
+{
+  const on = { projectId, clipId, mode: 'point', continues: 'track-1', referenceFrame: 60, point: { x: 0.4, y: 0.5 } }
+  const went = await call('track_motion', on)
+  assert.ifError(went.error)
+  assert.deepEqual(went.sent, [{ method: 'POST', path: '/agent/timeline/motion-track', body: on }])
+  const older = await call('track_motion', on, { without: 'track-continues' })
+  assert.match(older.error?.message ?? '', /Update Slates/); assert.deepEqual(older.sent, [], 'no loose second track')
+  const { continues: _c, ...fresh } = on
+  assert.equal((await call('track_motion', fresh, { without: 'track-continues' })).sent.length, 1, 'a new track needs no new app')
+  for (const [wrong, says] of [[{ name: 'New' }, /leave out name/], [{ startFrame: 0, endFrame: 9 }, /leave out startFrame, endFrame/], [{ referenceFrame: undefined }, /referenceFrame/], [{ point: undefined }, /point/], [{ mode: 'planar', point: undefined }, /corners/]]) {
+    const refused = await call('track_motion', { ...on, ...wrong })
+    assert.match(refused.error?.message ?? '', says); assert.deepEqual(refused.sent, [])
+  }
+}
+
 // ── 5. Short answers, and the project's own id ──
 const listed = (n, clips) => ({ id: id(n), name: `Cut ${n}`, width: 1080, height: 1920, frameRate: 24, tracks: [{ id: trackId, clips }], delivery: null, taxonomy: null })
 const cuts = await call('list_timelines', { projectId }, { answers: {
