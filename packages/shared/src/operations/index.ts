@@ -9314,14 +9314,20 @@ export const stabilizeClip: Operation<{ projectId: string; clipId: string; stren
   id: 'slates_stabilize_clip',
   billable: false,
   description:
-    "Steady a shaky video clip, as the Inspector's Stabilize does: the file's motion is analysed on this machine and a steadied copy plays in its place (the original file is untouched). strength light keeps most of the move and crops least, strong holds the frame stillest and crops most; null turns it off. Takes about as long as the clip runs. Free. Requires stabilize; update Slates on capability refusal.",
+    "Steady a shaky video clip, as the Inspector's Stabilize does: a steadied copy, made on this machine, plays in its place (the original file is untouched). It zooms in just enough that no edge shows: at most 105% on light, which keeps most of the move, 110% on standard, 116% on strong, the stillest; null turns it off. Masks, motion tracks, pins and Hide stay on what they were on. The whole source file is steadied, however short the clip: about 1 second per second of 1080p at 24 fps, 3 for 4K. A call that times out has not failed: the clip has stabilize in slates_get_timeline once it is done. Free. Requires stabilize; update Slates on capability refusal.",
   input: z.object({
     ...clipTargetInput,
     strength: z.enum(['light', 'standard', 'strong']).nullable().describe('How steady; null turns stabilize off.'),
   }).strict(),
   async run(input, ctx) {
     await ctx.desktop().requireCapability('stabilize', 'stabilize')
-    return ok(await ctx.desktop().post('/agent/timeline/stabilize', input))
+    try {
+      return ok(await ctx.desktop().post('/agent/timeline/stabilize', input))
+    } catch (error) {
+      // A long file outlives the connection; the desktop goes on, and refuses a second call for the clip until it ends.
+      if (error instanceof DesktopTimeoutError) error.message = 'Slates is still steadying this clip, not stuck: it works through the whole source file. Do not call again. slates_get_timeline gives the clip stabilize once it is done.'
+      throw error
+    }
   },
 }
 

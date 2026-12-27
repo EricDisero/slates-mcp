@@ -9,6 +9,7 @@
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { ALL_OPERATIONS, SlatesDesktopClient } from '../packages/shared/dist/index.js'
+import { DesktopTimeoutError } from '../packages/shared/dist/clients/desktop.js'
 import { parseOperationInput } from '../packages/shared/dist/operations/parse-input.js'
 
 const id = (n) => `aaaaaaaa-aaaa-4aaa-8aaa-${String(n).padStart(12, '0')}`
@@ -354,6 +355,13 @@ assert.match((await call('edit_voice', { action: 'rename', voice: 'x' })).error.
     const older = await call(name, input, { without: 'recorder' })
     assert.match(older.error.message, /Update Slates/); assert.deepEqual(older.sent, [])
   }
+}
+// Steadying works through a whole source file, so a long one outlives the connection: that is told as still going, never as failed or to be asked again.
+{
+  const input = { projectId, clipId, strength: 'standard' }, late = { requireCapability: async () => {}, hasCapability: async () => true, post: async () => { throw new DesktopTimeoutError('no answer in time') } }
+  const told = await opOf('stabilize_clip').run(parse('stabilize_clip', input), { desktop: () => late }).then(() => null, (e) => e)
+  assert.match(told?.message ?? '', /still steadying.*Do not call again.*slates_get_timeline/s)
+  assert.deepEqual((await call('stabilize_clip', input)).sent, [{ method: 'POST', path: '/agent/timeline/stabilize', body: input }])
 }
 // A cut that hides a face is refused by the app for another editor: its words reach the agent whole, through the real client.
 {
