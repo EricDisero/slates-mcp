@@ -11133,6 +11133,11 @@ const shapeMatteInput = z.object({
     trackId: z.string().min(1).max(200).optional().describe("A motion track of the clip (slates_track_motion) the shape moves, grows and turns with. x and y then say how far its middle sits from the target: 0.5 and 0.5 is right on it."),
   }).strict(),
 }).strict()
+const hideCoverInput = z.union([subjectMatteInput, z.object({
+  shape: shapeMatteInput.shape.shape.extend({
+    pictureKey: z.string().optional().describe('Keep when editing a box. Omit for a new one.'),
+  }),
+}).strict()])
 const clipMatteInput = z.union([
   subjectMatteInput,
   shapeMatteInput,
@@ -11176,8 +11181,8 @@ const clipPanel = z.object({
   }).strict().optional().describe("Light round the edge of a cut-out, a logo or a title. On a picture that fills the frame it shows nothing without inside. Present is on."),
   hide: z.object({
     pixelate: z.number().min(0).max(1).optional().describe("Use this one, at 0.5: at 0.25 eyes and mouth still show. Block size; 1 is 15% of the frame's height."),
-    cover: z.union([subjectMatteInput, shapeMatteInput]).optional().describe('Only this part; absent, the whole picture. A face: { maskId } of a slates_mask_subject mask made from a box on the face alone, brow to chin. A plate, a screen, a name: { shape } a little larger than it, with the trackId that follows it. Sent alone it keeps the amount. For a second thing leave this and send also: another thing here is refused, as the first would show.'),
-    also: outlined(z.array(z.union([subjectMatteInput, shapeMatteInput])).max(7)).optional().describe('More things hidden with cover, each written as cover is: two faces in one call are cover and also. Sent whole, so with what is in it now. Keys move cover alone.'),
+    cover: hideCoverInput.optional().describe('Only this part; absent, the whole picture. A face: { maskId } of a slates_mask_subject mask made from a box on the face alone, brow to chin. A plate, a screen, a name: { shape } a little larger than it, with the trackId that follows it. Sent alone it keeps the amount. For a second thing leave this and send also: another thing here is refused, as the first would show.'),
+    also: outlined(z.array(hideCoverInput).max(7)).optional().describe('More things hidden with cover, each written as cover is: two faces in one call are cover and also. Sent whole, so with what is in it now. Keys move cover alone.'),
     blur: z.number().min(0).max(1).optional().describe('Soft instead of blocks: a face still reads as the person.'),
   }).strict().optional().describe("Hides a face, a plate or the whole picture: pixelate 0.5 with cover, and also for more; 0 or absent hides nothing. Where its track or mask has lost the thing, the whole picture is hidden: slates_get_timeline says when (hideLost) and how to mend it."),
   sharpen: z.number().min(0).max(1).optional().describe('Crisper edges, for soft footage; 0 is off. The app has no button to add it: put it on when the person asks.'),

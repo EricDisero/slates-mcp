@@ -227,6 +227,8 @@ for (const [name, input, method, path, token, body = input] of [
   assert.ok(fields > 60, `${fields} fields read`)
   for (const change of [border, { panel: { hide: null, shadow: { color: null } } }, { grade: { wheels: { lift: null }, input: null, parts: null }, look: { lutPath: null, blend: null } }, { blur: { maskId: null } }, { space: { yaw: null } }, { panel: { hide: { cover: null } } },
     // Two faces in one call; a second thing beside the one it hides; the list taken off.
+    { panel: { hide: { cover: { shape: { kind: 'rect', x: 0.25, y: 0.5, w: 0.08, h: 0.12, pictureKey: 'original', feather: 0.01 } },
+      also: [{ shape: { kind: 'rect', x: 0.25, y: 0.5, w: 0.08, h: 0.12, pictureKey: 'v2-abcdef1234-light.mp4' } }] } } },
     { panel: { hide: { pixelate: 0.5, cover: { maskId: 'driver' }, also: [{ maskId: 'passenger' }] } } }, { panel: { hide: { also: [{ shape: { kind: 'ellipse', x: 0.8, y: 0.4, w: 0.1, h: 0.2 } }, { maskId: 'plate', mode: 'subject', feather: 0.1 }] } } }, { panel: { hide: { also: null } } }]) {
     const now = await call('update_clip', { projectId, clipId, ...change }, { answers })
     assert.ifError(now.error)
