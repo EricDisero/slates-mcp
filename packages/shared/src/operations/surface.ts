@@ -455,6 +455,45 @@ function leaveOutWhatTheParseHolds(node: unknown): void {
   Object.values(n).forEach(leaveOutWhatTheParseHolds)
 }
 
+type Rendered = Record<string, unknown> & { type?: string | string[]; anyOf?: Rendered[]; enum?: unknown[]; properties?: Record<string, Rendered>; items?: Rendered }
+
+/**
+ * One field by its type, its choices and what a list holds. Never narrower than the field: a host may check a call
+ * against it. A list says what it holds, because an API refuses a tool whose list does not.
+ */
+function bare(field: Rendered): Rendered {
+  const shapes = field.anyOf ?? [field], types = [...new Set(shapes.flatMap((shape) => shape.type ?? []))]
+  const choices = shapes.every((shape) => shape.enum || shape.type === 'null') ? shapes.flatMap((shape) => shape.enum ?? [null]) : null
+  const list = shapes.find((shape) => shape.items)
+  return {
+    ...(shapes.every((shape) => shape.type !== undefined) ? { type: types.length === 1 ? types[0] : types } : {}),
+    ...(choices ? { enum: choices } : {}), ...(list ? { items: { type: list.items?.type ?? 'object' } } : {}),
+  }
+}
+
+/** What `outlined` (copy-schema.ts) leaves of a field: its description, and the names and types of its own fields. */
+function outline(schema: Rendered): Rendered {
+  const { description, type, required, items, properties } = schema
+  return {
+    type, ...(description ? { description } : {}),
+    ...(items ? { items: outline(items) } : {}),
+    ...(properties ? { properties: Object.fromEntries(Object.entries(properties).map(([name, field]) => [name, bare(field)])) } : {}),
+    ...(required ? { required } : {}),
+  }
+}
+
+/** A schema as an agent reads it. `whole` writes out the insides of an `outlined` field too: how slates_get_timeline's `lists` sends one. */
+export function agentSchema(input: unknown, whole = false): Record<string, unknown> {
+  const schema = zodToJsonSchema(input as never, {
+    $refStrategy: 'none',
+    ...(whole ? {} : { postProcess: (json, def) => (json && (def as { outlined?: true }).outlined ? outline(json as Rendered) : json) as typeof json }),
+  }) as Record<string, unknown>
+  delete schema.$schema
+  draft2020Tuples(schema)
+  leaveOutWhatTheParseHolds(schema)
+  return schema
+}
+
 /**
  * Render one op's tool definition.
  *
@@ -464,13 +503,7 @@ function leaveOutWhatTheParseHolds(node: unknown): void {
  * merely asserted about the id set.
  */
 export function toolDefinition(op: SurfaceOp): ToolDefinition {
-  const schema = zodToJsonSchema(op.input as never, { $refStrategy: 'none' }) as Record<
-    string,
-    unknown
-  >
-  delete schema.$schema
-  draft2020Tuples(schema)
-  leaveOutWhatTheParseHolds(schema)
+  const schema = agentSchema(op.input)
   // zod-to-json-schema 3 renders a zod 4 schema as `{}`, without an error, and
   // a bare `zod` import is a zod 4 schema now. Every op imports `zod/v3`, the old
   // API inside the zod 4 package, so one consumer's zod serves both. Until then

@@ -24,3 +24,9 @@ export function copySchema<S extends z.ZodTypeAny>(schema: S, change: (def: Reco
 
 /** The same schema without its descriptions, for a field whose twin beside it already gives them. */
 export const withoutWords = <S extends z.ZodTypeAny>(schema: S): S => copySchema(schema, (def) => { delete def.description })
+
+/**
+ * A field whose words live in one read (slates_get_timeline's `lists`), not in every tool that takes it: checked as
+ * ever, and listed as its own fields by name and type, with nothing said of them and nothing inside them (`toolDefinition`).
+ */
+export const outlined = <S extends z.ZodTypeAny>(schema: S): S => new (schema.constructor as new (def: unknown) => S)({ ...schema._def, outlined: true })

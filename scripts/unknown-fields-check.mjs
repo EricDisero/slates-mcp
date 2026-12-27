@@ -9,7 +9,8 @@
 //
 // The list an agent loads leaves out two lines the parse holds without them, `additionalProperties: false` and
 // `minLength: 1` (`toolDefinition`). So this reads both from the schema itself, sends an empty text to every place that
-// wants one, proves the list lacks those lines and nothing else, and makes the misspelt call for real through the MCP
+// wants one, proves the list lacks those lines and nothing else (two long fields are listed by their own fields' names,
+// and slates_get_timeline's `lists` sends each whole), and makes the misspelt call for real through the MCP
 // server and the CLI. Slate's agent-loop-guards-check makes it through the Director's own loop.
 //
 // `--self-test` proves it: the same walk over the ops parsed the old way must fail.
@@ -184,10 +185,31 @@ const two = refused('slates_generate_video', { projectId: PROJECT, prompt: 'x', 
 assert.ok(/`images`/.test(two) && /`seed`/.test(two) && !/duration:/.test(two), two)
 
 // What an agent is sent: each schema whole but for the two lines the parse holds alone. `true` stays: it says a row may have any field.
+// `effects` and `grade` have one home, which must send every word and every range of them; a tool lists their fields by name and type.
+const HOMED = { 'slates_update_clip.properties.grade': 'grade', 'slates_update_clip.properties.effects': 'effects', 'slates_update_timeline_track.properties.effects': 'effects',
+  'slates_update_timeline_settings.properties.effects': 'effects', 'slates_update_timeline_settings.properties.returns.anyOf.0.items.properties.effects': 'effects' }
+const homes = await opOf('slates_get_timeline').run({ projectId: PROJECT, lists: ['effects', 'grade'] }, { desktop: () => assert.fail('how to write a field needs no app') }).then(({ data }) => data)
+const homed = new Set()
+/** A nullable field as it is without the null: the home sends the field, not that it may be cleared. */
+const present = (field) => { const { description: _, ...shape } = field.anyOf?.length === 2 && field.anyOf[1].type === 'null' ? field.anyOf[0] : field; return shape.type?.includes?.('null') ? { ...shape, type: shape.type[0] } : shape }
 const UNSENT = [['additionalProperties', false], ['minLength', 1]]
 const missing = []
 /** Notes every line of `whole` that `listed` lacks, or has otherwise. */
 function compare(whole, listed, id, place = '') {
+  const home = HOMED[id + place]
+  if (home) {
+    homed.add(id + place)
+    compare(present(whole), present(homes[home]), `the ${home} list`)
+    const [all, some] = [present(whole), present(listed)].map((field) => field.items ?? field)
+    assert.deepEqual([Object.keys(some.properties), some.required], [Object.keys(all.properties), all.required], `${id}${place} lists every field by name`)
+    assert.match(listed.description, place.includes('returns') ? /same list as effects above/ : new RegExp(`lists: \\['${home}'\\]`), `${id}${place} says where to read it`)
+    for (const [name, field] of Object.entries(some.properties)) {
+      const own = present(all.properties[name])
+      if (own.enum) assert.deepEqual(field.enum?.filter((choice) => choice !== null), own.enum.filter((choice) => choice !== null), `${id}${place}.${name} lists every choice`)
+      if (own.type === 'array') assert.ok(field.items?.type, `${id}${place}.${name} says what it holds: an API refuses a list that does not`)
+    }
+    return
+  }
   if (!whole || typeof whole !== 'object') return void (whole !== listed && missing.push(`${id}${place}`))
   for (const key of new Set([...Object.keys(whole), ...Object.keys(listed ?? {})])) {
     if (!UNSENT.some(([name, value]) => name === key && whole[key] === value)) compare(whole[key], listed?.[key], id, `${place}.${key}`)
@@ -203,6 +225,7 @@ for (const op of ALL_OPERATIONS) {
     return { ...rest, prefixItems: items, ...(additionalItems === undefined ? {} : { items: additionalItems }) }
   }), toolDefinition(op).inputSchema, op.id)
 }
+assert.deepEqual([...homed].sort(), Object.keys(HOMED).sort(), 'every field with a home was found')
 assert.deepEqual(missing.slice(0, 10), [], 'the listed schema is the tool’s own, less the two lines')
 
 // The same misspelt calls, made for real by the MCP server and the CLI: at the top, deep inside, and on a free read.
@@ -210,6 +233,8 @@ const wrong = [
   ['slates_generate_image', { ...image, ingredientAssetIds: ['IMG-A1'] }, /no `ingredientAssetIds` field\. Did you mean `referenceAssetIds`/],
   ['slates_update_clip', { projectId: PROJECT, timelineId: PROJECT, clipId: PROJECT, panel: { hide: { pixelated: 0.5 } } }, /panel\.hide: there is no `pixelated` field\. Did you mean `pixelate`/],
   ['slates_generate_image', { ...image, prompt: '' }, /prompt: /],
+  ['slates_update_clip', { projectId: PROJECT, clipId: PROJECT, grade: { wheels: { gian: [1, 1, 1] } } }, /grade\.wheels: there is no `gian` field\. Did you mean `gain`/],
+  ['slates_update_clip', { projectId: PROJECT, clipId: PROJECT, effects: [{ type: 'echo' }] }, /effects\.0\.type: "echo" is not allowed\. Legal values: volume, eq, /],
   ['slates_get_prompting_guide', { topic: 'slates-start-here', subject: 'x' }, /no `subject` field/],
 ]
 const fixture = await mcpFixture()

@@ -374,6 +374,14 @@ const full = await timelineOf({ lists: true })
 assert.deepEqual(Object.keys(lists).filter((list) => !(list in full.data)), [], 'lists: true sends every list')
 assert.equal(full.data.listsLeftOut, undefined)
 assert.deepEqual(full.sent[0].body, short.sent[0].body, 'the desktop is asked the same thing either way')
+// Named, they come alone: how to write a field from the tool itself, an app's list from the app.
+const named = await timelineOf({ lists: ['effects', 'eq', 'transitionKinds'] })
+assert.deepEqual(Object.keys(named.data).sort(), ['effects', 'eq', 'transitionKinds'])
+assert.deepEqual([named.data.eq, named.data.transitionKinds], [lists.eq, lists.transitionKinds])
+assert.match(named.data.effects.items.properties.type.description, /reverb: puts the sound in a space/)
+assert.match(JSON.stringify((await timelineOf({ lists: ['grade'] })).data), /lift \(the darks\)/)
+assert.match(parseOperationInput(opOf('get_timeline'), { projectId, lists: ['efects'] }).message, /lists: true, or a list of any of these: effects, grade, transitionKinds/)
+assert.match(parseOperationInput(opOf('get_timeline'), { projectId, lists: ['effects'], objectWipes: true }).message, /named lists come alone/)
 
 // ── 3. The selection, read from its text ──
 const at = (n, code, trackType, frame, timecode) => ({ id: id(n), code, label: null, trackType, start: { frame, timecode } })
