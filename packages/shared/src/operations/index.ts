@@ -12360,10 +12360,11 @@ const describeRecorder = (r: RecorderAnswer, asked: string[] = []): string => {
     : 'Not recording.'
   const { saved } = r, n = saved?.clipIds.length ?? 0, files = saved?.clips.flatMap((c) => c.assetId ?? []).join(', ')
   // Saved comes first: an app from before also calls a take it saved failed when a device dropped out of it.
-  const last = r.phase !== 'off' ? '' : saved ? ` The last one is saved${n ? `, ${n} ${n === 1 ? 'clip' : 'clips'} on the timeline: ${saved.clipIds.join(', ')}` : ` in Media, not on the timeline${files ? `: ${files}` : ''}`}.${saved.note ? ` ${saved.note}` : ''}`
+  const last = r.phase !== 'off' ? (r.error ? ` ${r.error.replace(/\.?$/, '.')}` : '') : saved ? ` The last one is saved${n ? `, ${n} ${n === 1 ? 'clip' : 'clips'} on the timeline: ${saved.clipIds.join(', ')}` : ` in Media, not on the timeline${files ? `: ${files}` : ''}`}.${saved.note ? ` ${saved.note}` : ''}`
     : r.error ? ` ${r.error.replace(/\.?$/, '.')}` : ''
   const frame = r.startFrame === undefined ? 'the playhead' : `frame ${r.startFrame}`
-  const plays = r.phase === 'off' || r.playsTimeline === undefined ? '' : r.playsTimeline ? ` The timeline plays from ${frame}.` : ` The timeline has nothing after ${frame}, so nothing plays.`
+  const plays = r.phase === 'off' || r.playsTimeline === undefined ? '' : r.playsTimeline ? ` The timeline plays from ${frame}.`
+    : r.phase === 'recording' || r.phase === 'paused' ? ' The timeline is not playing.' : ` The timeline has nothing after ${frame}, so nothing plays.`
   return `${now}${plays}${last}${r.next ? ` ${r.next}` : ''}`
 }
 

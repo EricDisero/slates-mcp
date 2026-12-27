@@ -227,6 +227,8 @@ for (const [name, input, method, path, token, body = input] of [
   assert.ok(fields > 60, `${fields} fields read`)
   for (const change of [border, { panel: { hide: null, shadow: { color: null } } }, { grade: { wheels: { lift: null }, input: null, parts: null }, look: { lutPath: null, blend: null } }, { blur: { maskId: null } }, { space: { yaw: null } }, { panel: { hide: { cover: null } } },
     // Two faces in one call; a second thing beside the one it hides; the list taken off.
+    { panel: { hide: { cover: { shape: { kind: 'rect', x: 0.25, y: 0.5, w: 0.08, h: 0.12, pictureKey: 'original', feather: 0.01 } },
+      also: [{ shape: { kind: 'rect', x: 0.25, y: 0.5, w: 0.08, h: 0.12, pictureKey: 'v2-abcdef1234-light.mp4' } }] } } },
     { panel: { hide: { pixelate: 0.5, cover: { maskId: 'driver' }, also: [{ maskId: 'passenger' }] } } }, { panel: { hide: { also: [{ shape: { kind: 'ellipse', x: 0.8, y: 0.4, w: 0.1, h: 0.2 } }, { maskId: 'plate', mode: 'subject', feather: 0.1 }] } } }, { panel: { hide: { also: null } } }]) {
     const now = await call('update_clip', { projectId, clipId, ...change }, { answers })
     assert.ifError(now.error)
@@ -354,6 +356,9 @@ assert.match((await call('edit_voice', { action: 'rename', voice: 'x' })).error.
   assert.match(await speaks({ startFrame: 240, playsTimeline: true }), /The timeline plays from frame 240\./)
   assert.match(await speaks({ startFrame: 2999, playsTimeline: false }), /nothing after frame 2999, so nothing plays/)
   assert.doesNotMatch(await speaks({}), /plays/)
+  // Paused with another timeline open it does not play, and what to do is in the words the in-app agent reads.
+  const away = await call('get_recorder', {}, { answers: { [status]: { phase: 'paused', seconds: 4, recording: ['mic'], startFrame: 60, playsTimeline: false, error: 'Open the timeline this recording was started on, then go on recording.' } } })
+  assert.equal(away.text, 'Paused at 4 s (microphone). The timeline is not playing. Open the timeline this recording was started on, then go on recording.')
   const screened = opOf('start_recording').input.safeParse({ projectId, screen: 'screen:1:0', microphone: true, playTimeline: true })
   assert.ok(!screened.success && /Leave screen out to speak over the cut, or playTimeline out to record the screen/.test(screened.error.message))
   const gone = await call('delete_recording', {}, { answers: { '/agent/recorder/stop': off } })
