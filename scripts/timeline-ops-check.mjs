@@ -321,11 +321,26 @@ assert.match((await call('edit_voice', { action: 'rename', voice: 'x' })).error.
     const { text } = await call('get_recorder', {}, { answers: { [status]: { ...waiting, ...answer } } })
     assert.match(text, says); assert.doesNotMatch(text, /nothing chosen/)
   }
-  const read = await call('get_recorder', {}, { answers: { [status]: { ...off, saved: { clips: [{}, {}], clipIds: [] } } } })
-  assert.match(read.text, /^Not recording\. The last one is saved as 2 clips/); assert.deepEqual(read.sent.map((s) => s.path), [status])
-  const listed = await call('get_recorder', { sources: true }, { answers: { [status]: off, '/agent/recorder/sources': { screens: [], cameras: [{ id: 'c1', name: 'Webcam' }], microphones: [], computerSound: 'yes' } } })
+  const read = await call('get_recorder', {}, { answers: { [status]: { ...off, saved: { clips: [{ assetId: 'a1' }, { assetId: 'a2' }], clipIds: ['c1', 'c2'] } } } })
+  assert.match(read.text, /^Not recording\. The last one is saved, 2 clips on the timeline: c1, c2\./); assert.deepEqual(read.sent.map((s) => s.path), [status])
+  const listed = await call('get_recorder', { sources: true }, { answers: { [status]: off, '/agent/recorder/sources': { screens: [{ id: 'screen:1:0', name: 'Screen 1' }, { id: 'window:7:0', name: 'Notes' }], cameras: [{ id: 'c1', name: 'Webcam' }], microphones: [], computerSound: 'no', blocked: 'Windows is keeping the microphone from Slates.' } } })
   assert.equal(listed.data.sources.cameras[0].id, 'c1')
+  // The in-app agent reads only the text: the ids a start needs, and what is blocked, are in it.
+  assert.match(listed.text, /Screens and windows: Screen 1 \(screen:1:0\), Notes \(window:7:0\)\. Cameras: Webcam \(c1\)\. Microphones: none\. Computer sound: no\. Windows is keeping the microphone from Slates\.$/)
+  // A take that was saved is said as saved, whatever went wrong with it; an app from before said both.
+  const note = 'A device or the drive stopped. What was recorded up to then is kept.', media = await call('get_recorder', {}, { answers: { [status]: { ...off, saved: { clips: [{ assetId: 'a1' }], clipIds: [], note }, error: note } } })
+  assert.match(media.text, /^Not recording\. The last one is saved in Media, not on the timeline: a1\. A device or the drive stopped\. What was recorded up to then is kept\.$/)
+  const count = await call('control_recording', { action: 'stop' }, { answers: { '/agent/recorder/stop': { ...off, error: 'Nothing was recorded: it was stopped before the recording began.' } } })
+  assert.equal(count.text, 'Not recording. Nothing was recorded: it was stopped before the recording began.')
+  // A voiceover says where the timeline plays from; one with a screen is refused before the app is asked.
+  const speaks = async (answer) => (await call('start_recording', { projectId, microphone: true, playTimeline: true }, { answers: { '/agent/recorder/start': { phase: 'counting', seconds: 0, recording: ['mic'], ...answer } } })).text
+  assert.match(await speaks({ startFrame: 240, playsTimeline: true }), /The timeline plays from frame 240\./)
+  assert.match(await speaks({ startFrame: 2999, playsTimeline: false }), /nothing after frame 2999, so nothing plays/)
+  assert.doesNotMatch(await speaks({}), /plays/)
+  const screened = opOf('start_recording').input.safeParse({ projectId, screen: 'screen:1:0', microphone: true, playTimeline: true })
+  assert.ok(!screened.success && /Leave screen out to speak over the cut, or playTimeline out to record the screen/.test(screened.error.message))
   const gone = await call('delete_recording', {}, { answers: { '/agent/recorder/stop': off } })
+  assert.match(gone.text, /^Thrown away/)
   assert.deepEqual(gone.sent, [{ method: 'POST', path: '/agent/recorder/stop', body: { discard: true } }])
   assert.equal(opOf('delete_recording').annotations.destructiveHint, true, 'throwing a recording away asks first')
   for (const [name, input] of [['get_recorder', {}], ['delete_recording', {}]]) {

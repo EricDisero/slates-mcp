@@ -12321,9 +12321,18 @@ interface RecorderAnswer {
   recording: string[]
   /** While it waits for the person: what it is filled in with. */
   ready?: string[]
-  saved?: { clips: unknown[]; clipIds: string[]; note?: string }
+  saved?: { clips: { assetId?: string }[]; clipIds: string[]; note?: string }
   error?: string
   next?: string
+  startFrame?: number
+  playsTimeline?: boolean
+}
+interface RecordFrom { id: string; name: string }
+interface RecorderSources { screens?: RecordFrom[]; cameras?: RecordFrom[]; microphones?: RecordFrom[]; computerSound?: string; blocked?: string }
+/** Director reads only the text, so the ids a start needs are in it. */
+const describeSources = (s: RecorderSources): string => {
+  const list = (what: string, from: RecordFrom[] = []): string => `${what}: ${from.map((d) => `${d.name} (${d.id})`).join(', ') || 'none'}.`
+  return [list('Screens and windows', s.screens), list('Cameras', s.cameras), list('Microphones', s.microphones), s.computerSound && `Computer sound: ${s.computerSound}.`, s.blocked].filter(Boolean).join(' ')
 }
 const RECORDED_WORDS: Record<string, string> = { mic: 'microphone', computer: 'computer sound' }
 /** `asked`: what this start asked for. An older app does not say what its waiting recorder is filled in with. */
@@ -12335,8 +12344,13 @@ const describeRecorder = (r: RecorderAnswer, asked: string[] = []): string => {
     : r.phase === 'paused' ? `Paused at ${at} (${what}).`
     : r.phase === 'saving' ? 'Saving the recording: read slates_get_recorder again until it is off.'
     : 'Not recording.'
-  const last = r.phase !== 'off' ? '' : r.error ? ` The last one failed: ${r.error}.` : r.saved ? ` The last one is saved as ${r.saved.clips.length} ${r.saved.clips.length === 1 ? 'clip' : 'clips'}.${r.saved.note ? ` ${r.saved.note}` : ''}` : ''
-  return `${now}${last}${r.next ? ` ${r.next}` : ''}`
+  const { saved } = r, n = saved?.clipIds.length ?? 0, files = saved?.clips.flatMap((c) => c.assetId ?? []).join(', ')
+  // Saved comes first: an app from before also calls a take it saved failed when a device dropped out of it.
+  const last = r.phase !== 'off' ? '' : saved ? ` The last one is saved${n ? `, ${n} ${n === 1 ? 'clip' : 'clips'} on the timeline: ${saved.clipIds.join(', ')}` : ` in Media, not on the timeline${files ? `: ${files}` : ''}`}.${saved.note ? ` ${saved.note}` : ''}`
+    : r.error ? ` ${r.error.replace(/\.?$/, '.')}` : ''
+  const frame = r.startFrame === undefined ? 'the playhead' : `frame ${r.startFrame}`
+  const plays = r.phase === 'off' || r.playsTimeline === undefined ? '' : r.playsTimeline ? ` The timeline plays from ${frame}.` : ` The timeline has nothing after ${frame}, so nothing plays.`
+  return `${now}${plays}${last}${r.next ? ` ${r.next}` : ''}`
 }
 
 export const getRecorder: Operation<{ sources?: boolean }> = {
@@ -12349,8 +12363,8 @@ export const getRecorder: Operation<{ sources?: boolean }> = {
     const desktop = ctx.desktop()
     await desktop.requireCapability('recorder', RECORDER)
     const status = await desktop.get<RecorderAnswer>('/agent/recorder/status')
-    const sources = input.sources ? await desktop.get<Record<string, unknown>>('/agent/recorder/sources') : undefined
-    return ok({ ...status, ...(sources ? { sources } : {}) }, describeRecorder(status))
+    const sources = input.sources ? await desktop.get<RecorderSources>('/agent/recorder/sources') : undefined
+    return ok({ ...status, ...(sources ? { sources } : {}) }, `${describeRecorder(status)}${sources ? ` ${describeSources(sources)}` : ''}`)
   },
 }
 
@@ -12361,17 +12375,18 @@ export const startRecording: Operation<{
   id: 'slates_start_recording',
   billable: false,
   description:
-    "Record the person's screen, a window, their camera, microphone and computer sound together; each lands on the timeline as its own clip, in sync. Only when the person asked to record, and only the kinds they asked for: it captures them and what is on their screen. Name at least one. The first time in a session each kind is asked for, Slates opens the recorder filled in and answers phase waiting: nothing records until the person presses Start recording, so tell them to. After that it counts down 3 seconds and starts, at the timeline's frame rate. If the recorder already waits for the person, records or saves, it says so and starts nothing. For a voiceover, microphone with playTimeline plays the timeline as they speak; they should wear headphones. Stop it with slates_control_recording. Free and local. Requires recorder; update Slates on capability refusal.",
+    "Record the person's screen, a window, their camera, microphone and computer sound together; each lands on the timeline as its own clip, linked and in sync. Only when the person asked to record, and only the kinds they asked for: it captures them and what is on their screen. Name at least one. The first time in a session each kind is asked for, Slates opens the recorder filled in and answers phase waiting: nothing records until the person presses Start recording, so tell them to. After that it counts down 3 seconds and starts, at the timeline's frame rate. If the recorder already waits for the person, records or saves, it says so and starts nothing. For a voiceover, microphone with playTimeline and no screen plays the timeline as they speak; they should wear headphones. Stop it with slates_control_recording. Free and local. Requires recorder; update Slates on capability refusal.",
   input: z.object({
     projectId: z.string().uuid().describe('Slates shows this project, and the clips go on its timeline.'),
     screen: z.string().regex(/^(screen|window):/).optional().describe('A screen or window id from slates_get_recorder with sources: true.'),
     camera: z.union([z.boolean(), z.string().min(1)]).optional().describe("true for the computer's own default, or a camera's id."),
     microphone: z.union([z.boolean(), z.string().min(1)]).optional().describe("true for the computer's own default, or a microphone's id."),
     computerSound: z.boolean().optional().describe('What the computer plays.'),
-    playTimeline: z.boolean().optional().describe('Plays the timeline from the playhead while it records, for a voiceover.'),
+    playTimeline: z.boolean().optional().describe('Plays the timeline from startFrame while it records, for a voiceover. Never with screen.'),
     hideSlates: z.boolean().optional().describe("Slates' own window is left out of a recorded screen by default. false shows it, for a film of Slates itself; the first time, that waits for the person's Start."),
-    startFrame: z.number().int().min(0).optional().describe('The timeline frame the clips start at.'),
-  }).strict().refine((d) => !!(d.screen || d.camera || d.microphone || d.computerSound), { message: 'Choose at least one of screen, camera, microphone and computerSound' }),
+    startFrame: z.number().int().min(0).optional().describe('The timeline frame the clips start at; the playhead when left out.'),
+  }).strict().refine((d) => !!(d.screen || d.camera || d.microphone || d.computerSound), { message: 'Choose at least one of screen, camera, microphone and computerSound' })
+    .refine((d) => !(d.screen && d.playTimeline), { message: 'The timeline cannot play while a screen is recorded. Leave screen out to speak over the cut, or playTimeline out to record the screen' }),
   async run(input, ctx) {
     const desktop = ctx.desktop()
     await desktop.requireCapability('recorder', RECORDER)
@@ -12385,7 +12400,7 @@ export const controlRecording: Operation<{ action: 'pause' | 'resume' | 'stop' }
   id: 'slates_control_recording',
   billable: false,
   description:
-    "Pause, resume or stop the recording under way. A pause is cut out of the clips. stop saves it to Media and the timeline; a long one is still saving when this answers, so read slates_get_recorder until it is off, then saved names the clips. To throw the recording away, use slates_delete_recording. Requires recorder; update Slates on capability refusal.",
+    "Pause, resume or stop the recording under way. A pause is cut out of the clips. stop saves it to Media and the timeline; a long one is still saving when this answers, so read slates_get_recorder until it is off, then saved names the clips; stopped during the countdown, nothing was recorded. To throw the recording away, use slates_delete_recording. Requires recorder; update Slates on capability refusal.",
   input: z.object({ action: z.enum(['pause', 'resume', 'stop']) }).strict(),
   async run(input, ctx) {
     const desktop = ctx.desktop()
@@ -12400,13 +12415,13 @@ export const deleteRecording: Operation<Record<string, never>> = {
   id: 'slates_delete_recording',
   billable: false,
   description:
-    "Stop the recording under way and throw it away: nothing is saved, and it cannot be brought back. Only when the person says to discard it. To keep it, use slates_control_recording with stop. Requires recorder; update Slates on capability refusal.",
+    "Stop the recording under way and throw it away: nothing is saved, and it cannot be brought back. When this answers it is gone, so another can start. Only when the person says to discard it. To keep it, use slates_control_recording with stop. Requires recorder; update Slates on capability refusal.",
   input: z.object({}).strict(),
   async run(_input, ctx) {
     const desktop = ctx.desktop()
     await desktop.requireCapability('recorder', RECORDER)
     const r = await desktop.post<RecorderAnswer>('/agent/recorder/stop', { discard: true })
-    return ok(r, describeRecorder(r))
+    return ok(r, r.phase === 'off' ? 'Thrown away: nothing was saved. Not recording.' : describeRecorder(r))
   },
 }
 
@@ -13423,7 +13438,7 @@ export const applyAudioPreset: Operation<{
     "Make a voice or a whole mix sound finished in one call: it listens to the sound and sets every effect to suit it. Use this first for a voiceover, talking head, VSL, ad or podcast, and pick by the recording, not by the effect. standardize-dialogue (Make voice clear) for any raw talking video: voice isolation on a clip or across a track, EQ, the dialogue level, a compressor, a de-esser, and a limiter on the master at the chosen loudness. echoey-room (Phone in an echoey room) for a phone or webcam in a hard, bare room: voice isolation on a clip or across a track, the room turned down between words, and a limiter on the master. podcast-dialogue (Podcast or interview) for a long talk: warmer and firmer, no isolation, no limiter. voice-over for a dry read close to a good microphone, no isolation, no limiter. master-broadcast (Finish the mix, with master: true) last, once every track sounds right. deeper-voice to phone-voice change who a voice sounds like, and own-voice undoes that: only when asked, for the app has no button for them, and never as a fix for a person talking. presetId also takes a saved voice's id or name; one made on this person's own microphone beats any preset (slates_list_saved_voices). Name a track's trackId for a voice cut from many takes: the chain goes on the track, and each clip is leveled. It replaces the EQ, Voice tone, de-esser and compressor there and keeps other effects, each still editable with slates_update_clip, slates_update_timeline_track or slates_update_timeline_settings. Returns the effects written, calibrations, leveled, and notIsolated (clipId, name and reason for each clip it could not isolate). A long track may pass the 300-second wait: call again and it continues. Slates 1.6.27 and older use -14 LUFS on the master. Returns checkpointId, which slates_timeline_restore goes back to. Free. Requires audio-presets; update Slates on capability refusal.",
   input: z.object({
     ...audioTargetInput,
-    presetId: z.string().trim().min(1).describe(`${AUDIO_PRESET_IDS.join(', ')}, or a saved voice's id or name. radio comes out about 9 dB louder, so level it after. disguised is harder to recognise: never promise it keeps them anonymous.`),
+    presetId: z.string().trim().min(1).describe(`${AUDIO_PRESET_IDS.join(', ')}, or a saved voice's id or name. disguised is harder to recognise: never promise it keeps them anonymous.`),
     clipIds: z.array(z.string().uuid()).min(1).optional().describe('A saved voice only, in place of clipId: several clips of one timeline.'),
     includeVoiceIsolation: z.boolean().optional().describe('Dialogue presets. Defaults on for standardize-dialogue and echoey-room on a clip or track, except where the person turned isolation off. Set true to isolate those clips too. Slates 1.6.27 and older isolate one clip.'),
     includeMasterLimiter: z.boolean().optional().describe('Dialogue presets, never a saved voice: also a limiter on the master. Default: standardize-dialogue and echoey-room.'),
