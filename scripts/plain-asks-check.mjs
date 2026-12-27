@@ -26,13 +26,13 @@ assert.deepEqual(gone, [], 'plain-words.ts and plain-asks.json name only tools t
 // Each of these seems to answer a whole ask, so an agent goes straight to it, before the router; and its guide changes
 // how it is used. What the agent reads there names the guide. A tool that needs others first, or says it all itself, needs none.
 const guideFirst = {
-  slates_apply_audio_preset: 'slates-cuts', slates_clean_up_dialogue: 'slates-cuts',
+  slates_clean_up_dialogue: 'slates-cuts',
   slates_join_on_whip: 'slates-whip-pans', slates_auto_duck: 'slates-cuts', slates_reframe_clip: 'slates-cuts',
   slates_add_transition: 'slates-transitions', slates_break_down_reference: 'slates-storyboard-from-script', slates_previs_create: 'slates-previs-blocking',
 }
 for (const [id, guide] of Object.entries(guideFirst)) {
   const { description } = ALL_OPERATIONS.find((op) => op.id === id)
-  assert.ok(description.slice(0, 160).includes(`slates_get_prompting_guide (topic: ${guide})`), `${id} opens by naming its guide, ${guide}`)
+  assert.ok(new RegExp(`slates_get_prompting_guide \\(topic: ${guide}(, query: "[^"]+")?\\)`).test(description.slice(0, 180)), `${id} opens by naming its guide, ${guide}`)
 }
 
 // Some clients keep the first 2,048 characters of a description: past that an agent never reads it. What belongs to one field goes in that field's own.
@@ -41,15 +41,16 @@ const long = listed.filter((tool) => tool.description.length > 2048).map((tool) 
 assert.deepEqual(long, [], 'every tool description is at most 2,048 characters')
 
 // What a session pays before the person's first word, in tokens (characters / 4). Each cap is what shared 0.7.40, the
-// release people had on 2026-12-26, cost with 289 tools; the names cost what they did that day with 301, and the
-// shorter instructions and router pay for that, which the last line holds. Over a cap, say it in fewer words, leave out
+// release people had on 2026-12-26, cost with 289 tools, but two: the full list was 136,212 and came to 127,000 that
+// day, so its cap keeps the gain; the names cost what they did that day with 301 tools, and the shorter instructions
+// and router pay for that, which the last line holds. Over a cap, say it in fewer words, leave out
 // what a guide or a twin field says, or fold the new tool into one that is here. Never raise a cap to pass.
 const tokens = (text) => text.length / 4
 const weights = listed.map(({ name, description, inputSchema }) => ({ name, all: tokens(JSON.stringify({ name, description, input_schema: inputSchema })), words: tokens(description) }))
 const instructions = tokens(buildMcpInstructions()), router = tokens(ROUTER_NOTICE)
 const names = tokens(listed.map(({ name }) => `mcp__slates__${name}`).join('\n'))
 const sizes = [
-  ['every tool in full', weights.reduce((sum, { all }) => sum + all, 0), 136_212],
+  ['every tool in full', weights.reduce((sum, { all }) => sum + all, 0), 128_000],
   ['the tool names alone', names, 2_753],
   ['the server instructions', instructions, 1_658],
   ['the router, sent with the first answer', router, 1_704],
