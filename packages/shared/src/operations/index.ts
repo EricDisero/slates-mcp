@@ -12449,7 +12449,7 @@ export const importTimeline: Operation<{ projectId: string; path: string; sequen
   id: 'slates_import_timeline',
   billable: false,
   description:
-    "Open an edit made in Premiere, DaVinci Resolve or Final Cut 7 as a new timeline in this project, from an XML (Final Cut 7 XML, the kind Premiere and Resolve export). Nothing that is already here changes. It uses the media where the file says it is; clips whose file is not there come in as missing, and slates_find_missing_files reconnects them. notCarried lists in words what did not come over: tell the person. It keeps its own frame rate where Slates has it: use the frameRate returned; notCarried says when it differs. Free. Requires timeline-import; update Slates on capability refusal.",
+    "Open an edit made in Premiere, DaVinci Resolve or Final Cut 7 as a new timeline in this project, from an XML (Final Cut 7 XML, the kind Premiere and Resolve export). Nothing that is already here changes. It uses the media where the file says it is; clips whose file is not there come in as missing, and slates_find_missing_files reconnects them. shows lists what was hidden there and is in the open here: tell the person first. toCheck lists what is on the timeline but not as it was, and notCarried what was left out: tell the person both. It keeps its own frame rate where Slates has it: use the frameRate returned; toCheck says when it differs. Free. Requires timeline-import; update Slates on capability refusal.",
   input: z.object({
     projectId: z.string().uuid(),
     path: localFile('path', ['xml']).describe('Absolute path of the .xml file.'),
