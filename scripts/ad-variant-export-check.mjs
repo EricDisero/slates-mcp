@@ -215,6 +215,18 @@ async function fastCheck() {
         assert.match(answer.text, /^The export is finished: \/fixture\/long\.mp4\. Its checks[\s\S]*ask once more/); assert.equal(answer.data.checksLeft, true)
         assert(reads.every(path => path === '/agent/timeline/export-cuts/status'), 'the checks begin with the wait nearly used up')
         assert.match((await ask('slates_get_export_batch', { projectId, exportId }, late)).text, /^Exported 396s MP4/); assert(reads.at(-1) !== '/agent/timeline/export-cuts/status', 'the next call does not check')
+        for (const ext of ['wav', 'mp3']) {
+          now = 0
+          done.result.outputPath = '/fixture/long.' + ext
+          for (const waitSeconds of [45, 0]) {
+            const sound = await ask('slates_get_export_batch', { projectId, exportId, waitSeconds }, late)
+            assert.equal(sound.data.checksLeft, false)
+            assert.equal(sound.data.speechChecked, false)
+            assert.equal(sound.data.fileSizeBytes, 1)
+            assert.match(sound.text, /slates_get_timeline/)
+            assert.doesNotMatch(sound.text, /pictures|ask once more/)
+          }
+        }
       } finally { Date.now = clock; globalThis.setTimeout = wait }
     }
     // An app from before it answers when the file is done, as it always has.

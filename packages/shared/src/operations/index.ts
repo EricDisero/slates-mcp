@@ -9035,11 +9035,18 @@ interface ExportRun {
   note?: string
 }
 
+const soundFormat = (path: string): string | undefined => /\.(wav|mp3)$/i.exec(path)?.[1].toUpperCase()
+
 /** A finished export in words, with the stills its check took and pictures of the sound at its speech joins. */
 async function exportedAnswer(desktop: SlatesDesktopClient, where: { projectId?: string; timelineId?: string }, r: VideoExportAnswer, askedPath: string, verify: boolean): Promise<OperationResult> {
-  if (r.canceled) return ok(r, 'The video export was stopped. It left no output file.')
-  const sound = /\.(wav|mp3)$/i.exec(r.outputPath ?? askedPath)?.[1].toUpperCase()
-  if (sound) return ok(r, `Exported ${r.durationSec ?? '?'}s of sound (${sound}) to ${r.outputPath ?? askedPath}.${r.outputKept ? ` ${r.outputKept} was left as it was.` : ''}`)
+  if (r.canceled) return ok(r, 'The export was stopped. It left no output file.')
+  const sound = soundFormat(r.outputPath ?? askedPath)
+  if (sound) {
+    const length = r.durationSec != null ? `${r.durationSec}s of ` : ''
+    const size = r.fileSizeBytes != null ? ` ${r.fileSizeBytes} bytes.` : ''
+    return ok({ ...r, checksLeft: false, speechChecked: false },
+      `Exported ${length}sound (${sound}) to ${r.outputPath ?? askedPath}.${size}${r.outputKept ? ` ${r.outputKept} was left as it was.` : ''} Speech was not checked. Use slates_get_timeline${where.timelineId ? ` with timelineId ${where.timelineId}` : ''} to check speech on the timeline.`)
+  }
   const check = await speechOf(desktop, where), speech = describeSpeech(check)
   const joins = await joinPictures(desktop, check, 1, JOINS_SENT_ALONG)
   const mb = r.fileSizeBytes != null ? (r.fileSizeBytes / (1024 * 1024)).toFixed(1) : '?'
@@ -9084,7 +9091,7 @@ export const getExportBatch: Operation<{ projectId: string; batchId?: string; ex
         const run = await desktop.get<ExportRun>('/agent/timeline/export-cuts/status', { projectId: input.projectId, exportId: input.exportId })
         if (run.status === 'completed' && run.result) {
           // The checks listen to the whole cut and draw its joins: with the wait nearly used up, they would outlast the call.
-          if (Date.now() - asked > CHECKS_FIT_MS) {
+          if (!run.result.canceled && !soundFormat(run.result.outputPath ?? run.outputPath) && Date.now() - asked > CHECKS_FIT_MS) {
             return ok({ exportId: run.exportId, status: run.status, outputPath: run.result.outputPath ?? run.outputPath, checksLeft: true },
               `The export is finished: ${run.result.outputPath ?? run.outputPath}. Its checks and the pictures of its speech joins are still to come: ask once more with the same exportId, without waitSeconds, before you call it good.`)
           }
