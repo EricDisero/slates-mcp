@@ -715,7 +715,7 @@ function stillArriving(what: string, r: { success?: boolean; status?: string; re
   const generationIds = r.stillArriving ?? r.generationIds ?? (r.generationId ? [r.generationId] : [])
   const counts = paidUnits(0, generationIds.length || 1, r.refunded_count)
   return ok({ status: 'processing', generationIds, ...counts, cost_credits: unitCredits * counts.paid_count },
-    `This ${what} is paid for, and Slates is still fetching the finished file. Call slates_get_generation_status with waitSeconds 45${generationIds.length ? ` and ${generationIds.join(', ')}` : ''}. Do not make it again: that would be charged again.`)
+    `${what}: ${counts.paid_count} paid for and still downloading. ${counts.refunded_count ? `${counts.refunded_count} refunded. ` : ''}Call slates_get_generation_status with waitSeconds 45${generationIds.length ? ` and ${generationIds.join(', ')}` : ''}. Do not make ${counts.paid_count === 1 ? 'it' : 'them'} again.`)
 }
 
 // ── Workspace + identity ────────────────────────────────────────

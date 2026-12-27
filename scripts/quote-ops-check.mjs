@@ -747,6 +747,10 @@ try {
     const got = await generateImage.run({ projectId, model: 'nano-banana-3', prompt: 'A lighthouse at dusk.', aspectRatio: '16:9', count: 2, confirm: true, approvedCredits: 8 }, ctxFor(d, cloud({}, 4)))
     assert.deepEqual([got.data.paid_count, got.data.pending_count, got.data.refunded_count, got.data.cost_credits], [2, 1, 0, 8])
     assert.doesNotMatch(got.text, /not the 8 credits/)
+    d.routes['POST /agent/generation/image'] = () => ({ success: false, status: 'processing', generationIds: ['late'], stillArriving: ['late'], refunded_count: 1, assets: [] })
+    const waiting = await generateImage.run({ projectId, model: 'nano-banana-3', prompt: 'A lighthouse at dusk.', aspectRatio: '16:9', count: 2, confirm: true, approvedCredits: 8 }, ctxFor(d, cloud({}, 4)))
+    assert.deepEqual([waiting.data.paid_count, waiting.data.pending_count, waiting.data.refunded_count, waiting.data.cost_credits], [1, 1, 1, 4])
+    assert.match(waiting.text, /1 refunded/)
   }
   // ── 5. a partial batch cost what was saved ──
   {
