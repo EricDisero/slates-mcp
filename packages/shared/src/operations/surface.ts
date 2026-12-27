@@ -441,6 +441,21 @@ function draft2020Tuples(node: unknown): void {
 }
 
 /**
+ * Two lines every agent paid for in every session, 5,300 tokens of the full list: no field but these, on 553 objects,
+ * and not empty, on 382 texts. The parse refuses both without them and names the field (`known-fields.ts`), and no host
+ * needs them: an API asks for the first only on a tool sent as `strict`, and none of ours is. Removed 2026-12-26.
+ * `true` stays: it says a row may have any field. `scripts/unknown-fields-check.mjs` holds all of this.
+ */
+function leaveOutWhatTheParseHolds(node: unknown): void {
+  if (Array.isArray(node)) return node.forEach(leaveOutWhatTheParseHolds)
+  if (!node || typeof node !== 'object') return
+  const n = node as Record<string, unknown>
+  if (n.additionalProperties === false) delete n.additionalProperties
+  if (n.minLength === 1) delete n.minLength
+  Object.values(n).forEach(leaveOutWhatTheParseHolds)
+}
+
+/**
  * Render one op's tool definition.
  *
  * `$refStrategy: 'none'` is the shape both surfaces now emit: inlined, so no
@@ -455,6 +470,7 @@ export function toolDefinition(op: SurfaceOp): ToolDefinition {
   >
   delete schema.$schema
   draft2020Tuples(schema)
+  leaveOutWhatTheParseHolds(schema)
   // zod-to-json-schema 3 renders a zod 4 schema as `{}`, without an error, and
   // a bare `zod` import is a zod 4 schema now. Every op imports `zod/v3`, the old
   // API inside the zod 4 package, so one consumer's zod serves both. Until then

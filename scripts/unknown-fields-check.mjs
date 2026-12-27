@@ -2,13 +2,24 @@
 // deletes refuses the call. A free read (`readOnlyHint`, the marking every tool already carries) runs without the field
 // and names it in its answer, so an older app or a saved agent call keeps working.
 //
-// It walks the published JSON Schema of the whole registry, so a tool added tomorrow is covered: for each object the
-// schema calls closed, it builds the call that reaches it, adds a field nobody has, and asks for an answer that names
-// it. A tool whose schema is closed on paper and open at the parse (the bug of 2026-12-24) goes red here. Then every
-// tool is sent a call that is right but for one extra field: a read must take it, and no other tool may.
+// It walks every op's own schema, so a tool added tomorrow is covered: for each object it calls closed, it builds the
+// call that reaches it, adds a field nobody has, and asks for an answer that names it. A tool closed on paper and open
+// at the parse (the bug of 2026-12-24) goes red here. Then every tool is sent a call that is right but for one extra
+// field: a read must take it, and no other tool may.
+//
+// The list an agent loads leaves out two lines the parse holds without them, `additionalProperties: false` and
+// `minLength: 1` (`toolDefinition`). So this reads both from the schema itself, sends an empty text to every place that
+// wants one, proves the list lacks those lines and nothing else, and makes the misspelt call for real through the MCP
+// server and the CLI. Slate's agent-loop-guards-check makes it through the Director's own loop.
 //
 // `--self-test` proves it: the same walk over the ops parsed the old way must fail.
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
+import { zodToJsonSchema } from 'zod-to-json-schema'
+import { mcpFixture } from './ad-variant-export-check.mjs'
 
 const shared = await import(new URL('../packages/shared/dist/index.js', import.meta.url))
 const { ALL_OPERATIONS, parseOperationInput, runOperation, toolDefinition } = shared
@@ -16,42 +27,51 @@ const { ALL_OPERATIONS, parseOperationInput, runOperation, toolDefinition } = sh
 const STRANGER = 'fieldNobodyHas'
 const freeRead = (op) => op.annotations.readOnlyHint && !op.billable
 
+/** An op's own schema written out whole, before `toolDefinition` leaves anything out. */
+const wholeSchema = (op) => zodToJsonSchema(op.input, { $refStrategy: 'none' })
+
 /** The fields of an object schema that can hold one value only: what tells a union's shapes apart. */
 const fixedFields = (schema) => Object.fromEntries(Object.entries(schema.properties ?? {}).flatMap(([key, field]) => (field.const !== undefined ? [[key, field.const]] : [])))
 
-/** Every object the schema calls closed, as its place and the smallest input that puts the stranger inside it. */
-function* strangerCalls(schema, place = [], wrap = (inner) => inner) {
+/** Every object the schema calls closed and every text that may not be empty, as its place and the smallest input that is wrong there. */
+function* wrongCalls(schema, place = [], wrap = (inner) => inner) {
   if (!schema || typeof schema !== 'object') return
   if (schema.type === 'object') {
     const fixed = fixedFields(schema)
     if (schema.additionalProperties === false) yield { place: place.join('.'), input: wrap({ ...fixed, [STRANGER]: 1 }) }
-    for (const [key, child] of Object.entries(schema.properties ?? {})) yield* strangerCalls(child, [...place, key], (inner) => wrap({ ...fixed, [key]: inner }))
+    for (const [key, child] of Object.entries(schema.properties ?? {})) yield* wrongCalls(child, [...place, key], (inner) => wrap({ ...fixed, [key]: inner }))
     if (schema.additionalProperties && typeof schema.additionalProperties === 'object') {
       // A record's own key may be checked, so a legal one is used where the schema names them.
       const key = schema.propertyNames?.enum?.[0] ?? 'k'
-      yield* strangerCalls(schema.additionalProperties, [...place, key], (inner) => wrap({ [key]: inner }))
+      yield* wrongCalls(schema.additionalProperties, [...place, key], (inner) => wrap({ [key]: inner }))
     }
   }
-  if (schema.items) yield* strangerCalls(schema.items, [...place, 0], (inner) => wrap([inner]))
-  for (const [i, child] of (schema.prefixItems ?? []).entries()) yield* strangerCalls(child, [...place, i], (inner) => wrap([...Array(i).fill(null), inner]))
-  for (const shape of [...(schema.anyOf ?? []), ...(schema.oneOf ?? []), ...(schema.allOf ?? [])]) yield* strangerCalls(shape, place, wrap)
+  if (schema.type === 'string' && schema.minLength === 1) yield { place: place.join('.'), input: wrap(''), empty: true }
+  if (schema.items && !Array.isArray(schema.items)) yield* wrongCalls(schema.items, [...place, 0], (inner) => wrap([inner]))
+  for (const [i, child] of (Array.isArray(schema.items) ? schema.items : []).entries()) yield* wrongCalls(child, [...place, i], (inner) => wrap([...Array(i).fill(null), inner]))
+  for (const shape of [...(schema.anyOf ?? []), ...(schema.oneOf ?? []), ...(schema.allOf ?? [])]) yield* wrongCalls(shape, place, wrap)
 }
 
 /** Tools and places that take the stranger without a word. */
 function takenSilently(parse) {
   const open = []
-  let places = 0
+  let places = 0, texts = 0
   for (const op of ALL_OPERATIONS) {
-    const calls = [...strangerCalls(toolDefinition(op).inputSchema)]
-    assert.ok(calls.some(({ place }) => place === ''), `${op.id}: its published schema takes any field at the top. Make it a plain z.object.`)
-    for (const { place, input } of calls) {
-      places++
+    const calls = [...wrongCalls(wholeSchema(op))]
+    assert.ok(calls.some(({ place, empty }) => place === '' && !empty), `${op.id}: its schema takes any field at the top. Make it a plain z.object.`)
+    for (const { place, input, empty } of calls) {
       const answer = parse(op, input)
+      if (empty) {
+        texts++
+        if (answer.ok || !answer.message.split('\n').some((line) => line.startsWith(`${place}: `))) open.push(`${op.id} at ${place}, an empty text: ${answer.message ?? 'taken'}`)
+        continue
+      }
+      places++
       const named = answer.ok ? (freeRead(op) ? answer.ignored : undefined) : answer.message
       if (!named?.includes(STRANGER)) open.push(`${op.id}${place && ` at ${place}`}`)
     }
   }
-  return { open, places }
+  return { open, places, texts }
 }
 
 if (process.argv.includes('--self-test')) {
@@ -62,10 +82,10 @@ if (process.argv.includes('--self-test')) {
   assert.ok(before.open.length > 100, `self-test: the plain parse must be caught dropping fields, found ${before.open.length}`)
 }
 
-const { open, places } = takenSilently(parseOperationInput)
-assert.deepEqual(open, [], `These drop an unknown field without a word:\n  ${open.join('\n  ')}`)
+const { open, places, texts } = takenSilently(parseOperationInput)
+assert.deepEqual(open, [], `These take an unknown field or an empty text without a word:\n  ${open.join('\n  ')}`)
 
-/** The smallest value a published schema takes. */
+/** The smallest value a schema takes. */
 function sample(schema) {
   if (schema.const !== undefined) return schema.const
   if (schema.enum) return schema.enum[0]
@@ -95,7 +115,7 @@ const RULED = {
 }
 const reads = [], rest = [], unproven = []
 for (const op of ALL_OPERATIONS) {
-  const right = { ...sample(toolDefinition(op).inputSchema), ...RULED[op.id] }
+  const right = { ...sample(wholeSchema(op)), ...RULED[op.id] }
   const plain = parseOperationInput(op, right)
   if (!plain.ok) { unproven.push(op.id); continue }
   assert.equal(plain.ignored, undefined, `${op.id} says it ignored a field nobody sent`)
@@ -163,8 +183,59 @@ assert.ok(parseOperationInput(opOf('slates_generate_image'), { ...image, referen
 const two = refused('slates_generate_video', { projectId: PROJECT, prompt: 'x', duration: '5', images: [], seed: 1 })
 assert.ok(/`images`/.test(two) && /`seed`/.test(two) && !/duration:/.test(two), two)
 
+// What an agent is sent: each schema whole but for the two lines the parse holds alone. `true` stays: it says a row may have any field.
+const UNSENT = [['additionalProperties', false], ['minLength', 1]]
+const missing = []
+/** Notes every line of `whole` that `listed` lacks, or has otherwise. */
+function compare(whole, listed, id, place = '') {
+  if (!whole || typeof whole !== 'object') return void (whole !== listed && missing.push(`${id}${place}`))
+  for (const key of new Set([...Object.keys(whole), ...Object.keys(listed ?? {})])) {
+    if (!UNSENT.some(([name, value]) => name === key && whole[key] === value)) compare(whole[key], listed?.[key], id, `${place}.${key}`)
+    else if (listed && key in listed) missing.push(`${id}${place}.${key} is sent, and the parse holds it alone`)
+  }
+}
+for (const op of ALL_OPERATIONS) {
+  const { $schema: _, ...whole } = wholeSchema(op)
+  // A tuple is written `items: [...]` here and `prefixItems` in the list, which hosts need.
+  compare(JSON.parse(JSON.stringify(whole), (key, value) => {
+    if (!Array.isArray(value?.items)) return value
+    const { items, additionalItems, ...rest } = value
+    return { ...rest, prefixItems: items, ...(additionalItems === undefined ? {} : { items: additionalItems }) }
+  }), toolDefinition(op).inputSchema, op.id)
+}
+assert.deepEqual(missing.slice(0, 10), [], 'the listed schema is the tool’s own, less the two lines')
+
+// The same misspelt calls, made for real by the MCP server and the CLI: at the top, deep inside, and on a free read.
+const wrong = [
+  ['slates_generate_image', { ...image, ingredientAssetIds: ['IMG-A1'] }, /no `ingredientAssetIds` field\. Did you mean `referenceAssetIds`/],
+  ['slates_update_clip', { projectId: PROJECT, timelineId: PROJECT, clipId: PROJECT, panel: { hide: { pixelated: 0.5 } } }, /panel\.hide: there is no `pixelated` field\. Did you mean `pixelate`/],
+  ['slates_generate_image', { ...image, prompt: '' }, /prompt: /],
+  ['slates_get_prompting_guide', { topic: 'slates-start-here', subject: 'x' }, /no `subject` field/],
+]
+const fixture = await mcpFixture()
+try {
+  const client = new Client({ name: 'unknown-fields-check', version: '1.0.0' })
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: fixture.args, env: fixture.env, stderr: 'ignore' }))
+  for (const [name, args, says] of wrong) {
+    const answer = await client.callTool({ name, arguments: args })
+    const read = name === 'slates_get_prompting_guide'
+    assert.equal(!!answer.isError, !read, `MCP: ${name} ${read ? 'runs' : 'is refused'}`)
+    assert.match(answer.content.map((part) => part.text ?? '').join('\n'), says, `MCP: ${name} names the field`)
+  }
+  await client.close()
+  const cli = fileURLToPath(new URL('../packages/cli/dist/index.js', import.meta.url))
+  for (const [name, args, says] of wrong) {
+    const ran = spawnSync(process.execPath, [...fixture.args.slice(0, -1), cli, 'run', name, '--input', JSON.stringify(args)], { env: fixture.env, encoding: 'utf8' })
+    const read = name === 'slates_get_prompting_guide'
+    assert.equal(ran.status === 0, read, `CLI: ${name} ${read ? 'runs' : 'is refused'}: ${ran.stderr}`)
+    assert.match(ran.stdout + ran.stderr, says, `CLI: ${name} names the field`)
+  }
+} finally {
+  await fixture.close()
+}
+
 console.log(
-  `unknown-fields: ${ALL_OPERATIONS.length} tools name a field they do not have, at all ${places} objects they take. ` +
+  `unknown-fields: ${ALL_OPERATIONS.length} tools name a field they do not have, at all ${places} objects they take, and refuse an empty text at all ${texts} that need one. ` +
     `On a call that is otherwise right, all ${reads.length} free reads run and say so, and ${rest.length} tools that spend or change something refuse` +
     (unproven.length ? ` (${unproven.length} more need a real file or a pair of fields, and are covered by the walk alone)` : '')
 )

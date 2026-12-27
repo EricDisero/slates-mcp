@@ -1,5 +1,6 @@
 import type { z } from 'zod/v3'
 import { truncateText } from '../truncate-text.js'
+import { copySchema } from './copy-schema.js'
 import { lettersApart } from './surface.js'
 
 /**
@@ -8,7 +9,8 @@ import { lettersApart } from './surface.js'
  * Zod drops a field a plain `z.object` does not name, without a word. On 2026-12-24 an image call sent its pictures
  * as `ingredientAssetIds`, the video tool's name for them: the field was dropped, six pictures were made with no
  * references, all six were charged, and the price question that references raise was never asked. Half the tools were
- * written that way, while every published tool schema already said `additionalProperties: false`.
+ * written that way, while every published tool schema said `additionalProperties: false`: a line in the list stopped nothing,
+ * so `toolDefinition` no longer sends it.
  *
  * So the one parse reads each op's own schema through `refusingUnknown`, which makes every object in it strict, at any
  * depth. `.passthrough()` stays open: it is how a schema says it takes rows of a shape it does not own. A free read
@@ -18,34 +20,17 @@ import { lettersApart } from './surface.js'
 
 const strictCopies = new WeakMap<z.ZodTypeAny, z.ZodTypeAny>()
 
-/** By shape, not `instanceof`: a host may load its own copy of zod. */
-const isSchema = (value: unknown): value is z.ZodTypeAny =>
-  typeof value === 'object' && value !== null && '_def' in value && typeof (value as z.ZodTypeAny).safeParse === 'function'
-
 export function refusingUnknown<T>(schema: z.ZodType<T>): z.ZodType<T> {
-  const made = strictCopies.get(schema)
-  if (made) return made
-  const copy = (value: unknown): unknown => (isSchema(value) ? refusingUnknown(value) : Array.isArray(value) ? value.map(copy) : value)
-  const def: Record<string, unknown> = Object.fromEntries(Object.entries(schema._def).map(([key, value]) => [key, copy(value)]))
-  if (def.typeName === 'ZodObject') {
-    const fields = Object.fromEntries(
-      Object.entries((schema as unknown as z.AnyZodObject).shape as Record<string, z.ZodTypeAny>).map(([name, field]) => [name, refusingUnknown(field)])
-    )
-    def.shape = () => fields
-    if (def.unknownKeys !== 'passthrough') {
-      const own = def.errorMap as z.ZodErrorMap | undefined
-      const errorMap: z.ZodErrorMap = (issue, ctx) =>
-        issue.code === 'unrecognized_keys'
-          ? { message: noSuchFields(issue.keys, fields, Object.keys(ctx.data ?? {})) }
-          : own?.(issue, ctx) ?? { message: ctx.defaultError }
-      Object.assign(def, { unknownKeys: 'strict', errorMap })
-    }
-  }
-  // A discriminated union finds its option through a map of the same schemas.
-  if (def.optionsMap instanceof Map) def.optionsMap = new Map([...def.optionsMap].map(([value, option]) => [value, copy(option)]))
-  const strict = new (schema.constructor as new (def: unknown) => z.ZodType<T>)(def)
-  strictCopies.set(schema, strict)
-  return strict
+  return copySchema(schema, (def) => {
+    if (def.typeName !== 'ZodObject' || def.unknownKeys === 'passthrough') return
+    const fields = (def.shape as () => Record<string, z.ZodTypeAny>)()
+    const own = def.errorMap as z.ZodErrorMap | undefined
+    const errorMap: z.ZodErrorMap = (issue, ctx) =>
+      issue.code === 'unrecognized_keys'
+        ? { message: noSuchFields(issue.keys, fields, Object.keys(ctx.data ?? {})) }
+        : own?.(issue, ctx) ?? { message: ctx.defaultError }
+    Object.assign(def, { unknownKeys: 'strict', errorMap })
+  }, strictCopies)
 }
 
 /** Two words for one thing: by letters alone "start" is nearer "last" than "first", and that clip ends on the picture it should open on. */
