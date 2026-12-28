@@ -12777,13 +12777,13 @@ export const fitBox: Operation<{
     timelineId: z.string().min(1).optional(),
     clipId: z.string().uuid().optional(),
     box: boxInput.optional().describe(boxWords),
-    boxKeys: z.array(boxKeyInput).min(1).optional().describe(boxKeysWords),
-    items: z.array(z.object({ clipId: z.string().uuid(), box: boxInput.optional(), boxKeys: z.array(boxKeyInput).min(1).optional() }).strict()).min(1).optional().describe('Several clips at once, each with its own box or boxKeys.'),
+    boxKeys: z.array(boxKeyInput).optional().describe(boxKeysWords),
+    items: z.array(z.object({ clipId: z.string().uuid(), box: boxInput.optional(), boxKeys: z.array(boxKeyInput).optional() }).strict()).min(1).optional().describe('Several clips at once, each with its own box or boxKeys.'),
   }).strict(),
   async run(input, ctx) {
     await ctx.desktop().requireCapability('layered-editing', LAYERED_EDITING)
     if (!input.items && !input.clipId) throw new Error('Name the clip: clipId with box or boxKeys, or items.')
-    if ((input.items ?? [input]).some((item) => !item.box && !item.boxKeys)) throw new Error('Each clip needs a box { x, y, width, height } or boxKeys.')
+    if ((input.items ?? [input]).some((item) => !item.box && !item.boxKeys?.length)) throw new Error('Each clip needs a box { x, y, width, height } or boxKeys.')
     return ok(await ctx.desktop().post('/agent/timeline/fit-box', input))
   },
 }

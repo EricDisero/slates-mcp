@@ -128,7 +128,8 @@ async function call(name, input, { without, answers = {} } = {}) {
   assert.equal(laid.sent.at(-1).body.tracks[0].clips[0].assetId, assetId)
   const box = { x: 0, y: 0, width: 1, height: 0.5 }
   assert.deepEqual((await call('fit_box', { projectId, clipId, box })).sent.at(-1).body.box, box)
-  assert.match((await call('fit_box', { projectId, clipId })).error.message, /needs a box/)
+  assert.deepEqual((await call('fit_box', { projectId, clipId, box, boxKeys: [] })).sent.at(-1).body.box, box)
+  assert.match((await call('fit_box', { projectId, clipId, boxKeys: [] })).error.message, /needs a box/)
   assert.equal(parseOperationInput(opOf('fit_box'), { projectId, clipId, box: { left: 0, top: 0, width: 1, height: 1 } }).ok, false)
 }
 
