@@ -1,17 +1,17 @@
 {
   "about": "The approved brain's slates-mcp commit, slates-api commit and brain hash. brain-review.mjs --approve moves both repos' pins once the free checks pass, --back returns them to `previous`.",
-  "approvedCommit": "3c883cd",
-  "approvedBrainHash": "d7a1320280d7a078",
-  "approvedApiCommit": "e0f23f6d8989d885e1e20f545116a0a7f3fa7687",
+  "approvedCommit": "1372e1b",
+  "approvedBrainHash": "5a15eda6a734f407",
+  "approvedApiCommit": "1fd3d579aa421560616e36af0a55cc532296796b",
   "approvedOn": "2026-12-28",
   "lastApproval": {
-    "from": "7c84034",
-    "why": "1.6.30: agents' wrong calls now work or say what to send (asset codes, box and clip fields, short tool names, spare project ids), and the 1.6.30 manual"
+    "from": "3c883cd",
+    "why": "HappyWan is the default video model in every guide, previs clips included; drafts name Seedance 2.5 and Kling 4.5, and the previs example names what its call needs"
   },
   "previous": {
-    "approvedCommit": "7c84034",
-    "approvedBrainHash": "8f6d06fdecd8f261",
-    "approvedApiCommit": "721344019f9b00ce30a4da5c9f9b593e9dea285c",
+    "approvedCommit": "3c883cd",
+    "approvedBrainHash": "d7a1320280d7a078",
+    "approvedApiCommit": "e0f23f6d8989d885e1e20f545116a0a7f3fa7687",
     "approvedOn": "2026-12-28"
   }
 }
