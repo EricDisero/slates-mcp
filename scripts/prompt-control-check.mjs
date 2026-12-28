@@ -191,7 +191,7 @@ assert.ok(JSON.stringify(initial).length < 16000)
 const loaded = await call('load_tools', { names: ['slates_generate_image'] })
 assert.deepEqual(loaded.data.tools, toolDefinitions([op('generate_image')], { surface: 'mcp' }))
 assert.equal(loaded.data.tools[0].annotations.readOnlyHint, false)
-await assert.rejects(() => call('load_tools', { names: ['missing'] }), /Unknown operation/)
+assert.match((await call('load_tools', { names: ['missing'] })).text, /No tool is named missing/)
 assert.match((await call('load_tools', { query: 'generate image' })).text, /slates_generate_image/)
 console.log(`prompt-control: inline bindings, ${catalogue.length} selective techniques, defaults, scoped warnings, actual mock payload and discovery passed`)
 

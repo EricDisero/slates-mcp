@@ -116,6 +116,21 @@ function withOwnId(opId: string, schema: z.ZodTypeAny, raw: unknown): unknown {
   return { ...rest, id }
 }
 
+/**
+ * Most tools take `projectId`, so agents send it to the few that find their thing by its own id (`slates_update_frame`
+ * with a frameId). That id already says which project, so the spare one is left out. A tool that names a project by any
+ * other field, or a call that names no id of its own, keeps it and is refused by name. So does one that deletes: with a
+ * stale id, the project beside it is the only sign that the thing is not the one meant.
+ */
+function withoutSpareProject(op: Operation<unknown>, raw: unknown): unknown {
+  if (typeof raw !== 'object' || raw === null || !('projectId' in raw) || op.annotations?.destructiveHint) return raw
+  const fields = fieldsOf(op.input)
+  if (Object.keys(fields).some((field) => /project/i.test(field))) return raw
+  if (!Object.keys(raw).some((key) => key in fields && /Ids?$/.test(key))) return raw
+  const { projectId: _spare, ...rest } = raw as Record<string, unknown>
+  return rest
+}
+
 /** The value without the fields a strict parse did not know. */
 function withoutStrangers(value: unknown, err: z.ZodError): unknown {
   const copy = structuredClone(value)
@@ -137,7 +152,7 @@ function withoutStrangers(value: unknown, err: z.ZodError): unknown {
  * annotations) runs without it and names it: an older app or a saved agent call may carry one that never did harm.
  */
 export function parseOperationInput<I>(op: Operation<I>, raw: unknown): ParsedInput<I> {
-  const asked = withOwnId(op.id, op.input, raw ?? {})
+  const asked = withoutSpareProject(op as Operation<unknown>, withOwnId(op.id, op.input, raw ?? {}))
   const schema = refusingUnknown(op.input)
   const first = schema.safeParse(asked)
   if (first.success) return { ok: true, input: first.data }

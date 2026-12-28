@@ -51,7 +51,7 @@ for (const { id: old, to } of OLD_NAMES) {
 }
 assert.equal(operationNamed('slates_missing'), undefined)
 // A host asks before a delete by this flag, so a merge must not lose it.
-for (const [tool, readOnly, destructive] of [['slates_look_at_assets', true, false], ['slates_delete_shot', false, true], ['slates_delete_library_item', false, true], ['slates_blender_docs', true, false]]) {
+for (const [tool, readOnly, destructive] of [['slates_look_at_assets', true, false], ['slates_delete_shot', false, true], ['slates_delete_library_item', false, true], ['slates_cancel_export_batch', false, true], ['slates_blender_docs', true, false]]) {
   const { annotations } = shared.toolDefinition(operationNamed(tool).op)
   assert.deepEqual([!!annotations.readOnlyHint, !!annotations.destructiveHint], [readOnly, destructive], tool)
 }
@@ -185,7 +185,8 @@ await sends('slates_get_asset_image', { assetId: picture.id, fullRes: true }, [[
 const batch = await sends('slates_get_assets_batch', { ids: [picture.id, second.id] }, [['POST /agent/assets/batch-images', { ids: [picture.id, second.id] }]])
 const stills = await sends('slates_get_asset_video_frames', { id: clip.id }, [['GET /agent/assets/video-frames', { id: clip.id, count: 3 }]])
 await sends('slates_get_asset_video_frames', { id: clip.id, count: 8 }, [['GET /agent/assets/video-frames', { id: clip.id, count: 8 }]])
-await refuses('slates_get_assets_batch', { ids: Array.from({ length: 9 }, (_, i) => id(20 + i)) }, /at most 8/)
+const nine = await call('slates_get_assets_batch', { ids: [picture.id, ...Array.from({ length: 8 }, (_, i) => id(20 + i))] })
+assert.match(nine.text, new RegExp(`^Picture 1: IMG-A1.*${id(27)} \\(one call shows 8`), 'nine at once shows what it can and names the one it left')
 await sends('slates_delete_frame', { frameId }, [['POST /agent/frames/delete', { id: frameId }]])
 await refuses('slates_delete_frame', {}, /shotId or frameId/)
 await sends('slates_get_ad_winners', { projectId }, [['GET /agent/meta/winners', { projectId }]])
@@ -314,8 +315,10 @@ assert.deepEqual(looked.images.map((one) => one.data), ['VID-V1-0', 'VID-V1-1', 
 assert.match(looked.text, /^Pictures 1 to 3: VID-V1 \(Walk\), a 8s clip.*Picture 4: IMG-A1 \(Bench\)\..*Not shown: .*a sound has nothing to look at/)
 assert.deepEqual(looked.data.assets.map((a) => [a.code, a.pictures.length]), [['VID-V1', 3], ['IMG-A1', 1]])
 assert.ok(!JSON.stringify(looked.data).includes('"data"'), 'the pixels are sent once, as pictures')
-await refuses('slates_look_at_assets', { assets: ['VID-V1', 'IMG-A1'], projectId, frames: 8 }, /9 pictures/)
-await refuses('slates_look_at_assets', { assets: ['IMG-A1', 'IMG-A2'], projectId, fullRes: true }, /one picture alone/)
+// More than one call holds is no refusal: the clip gets the room there is, and full size is for one picture.
+await sends('slates_look_at_assets', { assets: ['VID-V1', 'IMG-A1'], projectId, frames: 20 }, [image, ['GET /agent/assets/video-frames', { id: clip.id, count: 7 }]])
+assert.match((await sends('slates_look_at_assets', { assets: ['IMG-A1', 'IMG-A2'], projectId, fullRes: true },
+  [['POST /agent/assets/batch-images', { ids: [picture.id, second.id] }]])).text, /Full size is for one picture/)
 await refuses('slates_look_at_assets', { assets: [id(99)] }, /Asset not found/)
 await refuses('slates_look_at_assets', { assets: ['AUD-S1'], projectId }, /nothing to look at/)
 

@@ -119,6 +119,19 @@ async function call(name, input, { without, answers = {} } = {}) {
   assert.doesNotMatch(opOf('reorder_clips').description, /sound goes with its picture/, 'the description is read on every app')
 }
 
+{
+  // A card's code places as its id does, alone or inside a whole timeline.
+  const placed = await call('add_clip_to_timeline', { projectId, assetId: 'IMG-A8' }, { answers: { '/agent/timeline/add-clip': { success: true, clip: { startFrame: 0, durationFrames: 72 } } } })
+  assert.equal(placed.sent.at(-1).body.assetId, assetId)
+  assert.match(placed.text, /^Added IMG-A8 /)
+  const laid = await call('apply_timeline', { projectId, tracks: [{ type: 'overlay', name: 'Photos', clips: [{ kind: 'image', assetId: 'img-a8', durationSec: 2 }] }] })
+  assert.equal(laid.sent.at(-1).body.tracks[0].clips[0].assetId, assetId)
+  const box = { x: 0, y: 0, width: 1, height: 0.5 }
+  assert.deepEqual((await call('fit_box', { projectId, clipId, box })).sent.at(-1).body.box, box)
+  assert.match((await call('fit_box', { projectId, clipId })).error.message, /needs a box/)
+  assert.equal(parseOperationInput(opOf('fit_box'), { projectId, clipId, box: { left: 0, top: 0, width: 1, height: 1 } }).ok, false)
+}
+
 // ── 1. What each tool sends, and what it needs ──
 const grade = {
   input: 'slog3', tone: 'soft', strength: 0.8, wheels: { gain: [1.02, 1, 0.98] }, logWheels: { shadow: [0, 0, 0.02], low: 0.3 },

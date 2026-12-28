@@ -112,6 +112,8 @@ const DESTRUCTIVE_IDS = new Set([
   'slates_manage_look',
   // Its delete is the same, and only the object it answers brings the voice back.
   'slates_edit_voice',
+  // It throws away an export part way through, and only making the file again brings it back.
+  'slates_cancel_export_batch',
 ])
 
 /** Same input, same end state — `update`/`set`/`reorder`/`rename` all overwrite

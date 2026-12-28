@@ -105,8 +105,13 @@ assert.equal(big.data.shots.length, 150, 'data keeps every row')
 console.log(`agent-facts: the shot list text carries one row per Shot (place, code, name, model, price, id); a 150-Shot board stays at ${big.text.length} characters and says what it left out`)
 
 // ── 3. A guessed tool name points at the real ones (batch-over-budget) ──
-await assert.rejects(call('load_tools', { names: ['slates_generate_shot'] }), /Unknown operation\(s\): slates_generate_shot\. Closest real tools: .*slates_generate_from_shots/)
-await assert.rejects(call('load_tools', { names: ['slates_get_shots'] }), /Closest real tools: .*slates_(get_shot|list_shots)/)
+assert.match((await call('load_tools', { names: ['slates_generate_shot'] })).text, /No tool is named slates_generate_shot\. Closest real tools: .*slates_generate_from_shots/)
+const guessed = await call('load_tools', { names: ['slates_get_shots', 'list_scenes_x', 'generate_image'], query: 'shots' })
+assert.match(guessed.text, /Closest real tools: .*slates_(get_shot|list_shots)/)
+assert.deepEqual(guessed.data.tools.map((tool) => tool.name), ['slates_generate_image'], 'the real name beside two guesses still loads, its prefix left off')
+const six = ['slates_get_shot', 'slates_list_shots', 'slates_create_shot', 'slates_update_shot', 'slates_generate_image', 'slates_generate_video']
+assert.equal((await call('load_tools', { names: six })).data.tools.length, 6, 'more than five load together')
+await assert.rejects(call('load_tools', {}), /Pass query/)
 console.log('agent-facts: an unknown tool name answers with the closest real tools')
 
 // ── 4. The image review names the framing check (fix-after-review.2 and .6) ──

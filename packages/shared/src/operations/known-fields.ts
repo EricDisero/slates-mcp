@@ -44,9 +44,12 @@ const wordsOf = (name: string): string[] =>
 const PICTURES = /^(?:reference|image|picture|subject)s?(?:images?|pictures?)?(?:assets?)?(?:ids?)?$/i
 const PICTURE_FIELDS = [['ingredientAssetIds'], ['referenceAssetIds'], ['characterAssetIds', 'styleAssetIds']]
 
-/** The fields of a tool's `params`, where most of a Shot's settings sit. */
-function paramsOf(fields: Record<string, z.ZodTypeAny>): Record<string, z.ZodTypeAny> {
-  let field: z.ZodTypeAny | undefined = fields.params
+/** The fields that hold others: a Shot's settings sit in `params`, an edit's changes in `patch`. */
+const HOLDERS = ['params', 'patch']
+
+/** The fields inside one of those, none when the tool has no such field. */
+function fieldsIn(holder: string, fields: Record<string, z.ZodTypeAny>): Record<string, z.ZodTypeAny> {
+  let field: z.ZodTypeAny | undefined = fields[holder]
   while (field?._def.innerType) field = field._def.innerType as z.ZodTypeAny
   return field?._def.typeName === 'ZodObject' ? (field as z.AnyZodObject).shape as Record<string, z.ZodTypeAny> : {}
 }
@@ -66,9 +69,9 @@ function noSuchFields(unknown: string[], fields: Record<string, z.ZodTypeAny>, g
   const names = Object.keys(fields)
   const open = names.filter((field) => !given.includes(field))
   let unlike = false
-  const inParams = paramsOf(fields)
   const each = unknown.map((name) => {
-    if (name in inParams) return `there is no \`${name}\` field here: it goes inside \`params\`, as \`params.${name}\`.`
+    const holder = HOLDERS.find((h) => Object.hasOwn(fieldsIn(h, fields), name))
+    if (holder) return `there is no \`${name}\` field here: it goes inside \`${holder}\`, as \`${holder}.${name}\`.`
     const pictures = PICTURES.test(name) ? PICTURE_FIELDS.find((names) => names.some((field) => open.includes(field)))?.filter((field) => open.includes(field)) : undefined
     const best = Math.max(0, ...open.map((field) => alike(name, field)))
     if (!pictures && best < 0.5) {

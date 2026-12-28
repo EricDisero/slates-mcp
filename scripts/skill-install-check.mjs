@@ -108,7 +108,7 @@ const loaded = (await sourceRegistry.loadTools.run({ names: ['slates_generate_vi
 assert.equal(loaded.length, 1)
 assert.equal(loaded[0].name, 'slates_generate_video')
 assert.deepEqual(loaded[0].annotations, sourceRegistry.ALL_OPERATIONS.find(op => op.id === loaded[0].name).annotations)
-await assert.rejects(sourceRegistry.loadTools.run({ names: ['slates_missing_fixture'] }, noTransport), /Unknown operation/)
+assert.match((await sourceRegistry.loadTools.run({ names: ['slates_missing_fixture'] }, noTransport)).text, /No tool is named slates_missing_fixture/)
 console.log('tool-discovery: mocked registry queries and exact-schema loads preserve billable/permission annotations and never reach transports')
 
 const { inspectCodexMcpConfig, CODEX_MCP_SETUP } = loadTypeScriptModule(new URL('../packages/cli/src/commands/mcp-config.ts', import.meta.url))

@@ -67,7 +67,7 @@ for (const flags of [[], ['--tools=compact'], ['--tools=flat']]) {
     assert.equal(image.annotations.readOnlyHint, false)
     assert.equal(initial.find(tool => tool.name === 'slates_delete_project').annotations.destructiveHint, true)
     const invalid = await client.callTool({ name: 'slates_load_tools', arguments: { names: ['slates_missing'] } })
-    assert.equal(invalid.isError, true)
+    assert.match(invalid.content[0].text, /No tool is named slates_missing/)
     assert.deepEqual((await client.listTools()).tools, initial, 'an invalid load preserves the list')
     // A fresh connection refuses generation but delivers the guide. No separate lookup is needed.
     const generation = { name: 'slates_generate_image', arguments: { prompt: 'photorealistic cinematic room', model: 'gpt-image-2-6-sunburst' } }

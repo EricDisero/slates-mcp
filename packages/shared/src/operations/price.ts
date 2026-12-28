@@ -38,6 +38,6 @@ export async function priceOf(ctx: OperationContext, costKey: string, { inProjec
   if (app && quoted !== undefined && (await app.appIsTooOld())) return { credits: quoted, list: quoted }
   const registry = await (app ?? ctx.cloud()).get<ModelRegistryResponse>(path)
   const row = registry.models.find((m) => m.model === costKey)
-  if (!row || creditCost(row) <= 0) throw new Error(`Model not in registry: ${costKey}`)
+  if (!row || creditCost(row) <= 0) throw Object.assign(new Error(`Model not in registry: ${costKey}`), { reason: 'internal' }) // our price list lacks a key we built
   return { credits: creditCost(row), list: listCredits(row) }
 }

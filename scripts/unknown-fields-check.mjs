@@ -176,9 +176,14 @@ for (const [id, input, wrong, right] of [
   assert.ok(said.includes(`Did you mean \`${right[0]}\``) && hinted.length === right.length, `${id}: \`${wrong}\` points at ${right.join(' or ')}: ${said}`)
 }
 assert.match(refused('slates_create_shot', { projectId: PROJECT, duration: 5 }), /`duration` field here: it goes inside `params`, as `params\.duration`/)
+assert.match(refused('slates_previs_patch', { previsId: 'PRV-1', name: 'x', upsertShots: [] }), /`upsertShots` field here: it goes inside `patch`, as `patch\.upsertShots`/)
 const readOne = parseOperationInput(opOf('slates_get_project_directory'), { id: PROJECT, projectId: PROJECT })
 assert.ok(readOne.ok && /no `projectId` field/.test(readOne.ignored) && !/Did you mean `id`/.test(readOne.ignored), 'a field already given is never the hint')
 assert.match(parseOperationInput(opOf('slates_estimate_generation_cost'), { model: 'seedance-2.5', duration: 5, projectId: PROJECT }).ignored, /no `projectId` field/)
+assert.deepEqual(parseOperationInput(opOf('slates_update_frame'), { frameId: PROJECT, notes: 'x', projectId: PROJECT }), { ok: true, input: { frameId: PROJECT, notes: 'x' } }, 'a project beside the id of the thing itself is spare')
+for (const id of ['slates_delete_storyboard', 'slates_delete_scene']) assert.match(refused(id, { [id === 'slates_delete_scene' ? 'sceneId' : 'storyboardId']: PROJECT, projectId: PROJECT }), /no `projectId` field/, 'but never where the thing is deleted')
+assert.match(refused('slates_create_project', { name: 'x', projectId: PROJECT }), /no `projectId` field/, 'alone, it is a call that meant something else')
+assert.match(refused('slates_move_assets_to_project', { assetIds: ['IMG-A1'], targetProjectId: PROJECT, projectId: PROJECT }), /no `projectId` field/, 'and beside another project it is a question')
 assert.ok(parseOperationInput(opOf('slates_generate_image'), { ...image, referenceAssetIds: ['IMG-A1'] }).ok, 'the right name still goes through')
 // A refused call says so for every wrong field at once, and a stringified number beside one is not a second complaint.
 const two = refused('slates_generate_video', { projectId: PROJECT, prompt: 'x', duration: '5', images: [], seed: 1 })

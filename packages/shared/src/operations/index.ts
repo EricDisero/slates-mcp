@@ -193,6 +193,11 @@ export class OperationCancelledError extends Error {
   }
 }
 
+/** A job that was sent and came back without its result. A plain Error is a refusal, the call's to fix, and the desktop's failure report tells them apart by this type (slate `toolFailure`). */
+class GenerationFailedError extends Error {
+  override name = 'GenerationFailedError'
+}
+
 /**
  * A generation refused because this session has not read its model's guide.
  * Eric, 2026-10-23, after a Seedance test was prompted before its guide was
@@ -1860,8 +1865,17 @@ export const transcribeAsset: Operation<{ projectId: string; assetId: string; fo
   async run(input, ctx) {
     await ctx.desktop().requireCapability('transcripts', 'transcripts')
     const id = (await resolveAssetRefs(ctx, input.projectId, [input.assetId])).id(input.assetId)
-    const r = await ctx.desktop().post<TranscribeResult>('/agent/assets/transcribe', { assetId: id, ...(input.force ? { force: true } : {}) })
-    const what = r.noSpeech ? 'No speech in this asset.' : r.reused ? 'Reused the stored transcript.' : 'Transcribed.'
+    // A long recording, or a first run downloading the models, outlasts one request (300 s) while the desktop keeps at it.
+    // Asking again without force joins that same run, or reads what it stored.
+    let r: TranscribeResult | undefined
+    let waits = 0
+    for (; !r && waits < 6; waits++) {
+      throwIfCancelled(ctx)
+      r = await ctx.desktop().post<TranscribeResult>('/agent/assets/transcribe', { assetId: id, ...(input.force && !waits ? { force: true } : {}) })
+        .catch((error: unknown) => { if (error instanceof DesktopTimeoutError) return undefined; throw error })
+    }
+    if (!r) return ok({ assetId: id, status: 'processing' }, 'Still transcribing: the desktop is working on it. Read slates_get_asset_transcript in a few minutes; do not start it again.')
+    const what = r.noSpeech ? 'No speech in this asset.' : r.reused && waits === 1 ? 'Reused the stored transcript.' : 'Transcribed.'
     const models = r.downloadedModelsMB ? ` Downloaded ${r.downloadedModelsMB} MB of speech models first.` : ''
     return okWith(r, `${what}${models}`)
   },
@@ -3751,14 +3765,16 @@ export const lookAtAssets: Operation<{ assets: string[]; projectId?: string; fra
     `Look at pictures and clips from Media: the pixels come back, up to ${LOOK_MAX} in one call. A clip comes back as stills spread through it (frames; ${LOOK_FRAMES} each, fewer when assets share the ${LOOK_MAX}). ` +
     'Stills do not show motion, timing, lip sync or sound.',
   input: z.object({
-    assets: z.array(z.string().min(1)).min(1).max(LOOK_MAX).describe('Badge codes (IMG-A12, VID-V3) or asset ids.'),
+    assets: z.array(z.string().min(1)).min(1).describe('Badge codes (IMG-A12, VID-V3) or asset ids.'),
     projectId: z.string().uuid().optional().describe('Default: the open one.'),
-    frames: z.number().int().min(1).max(LOOK_MAX).optional(),
+    frames: z.number().int().min(1).optional(),
     fullRes: z.boolean().optional().describe('One picture, at full size.'),
   }),
   async run(input, ctx) {
     const desktop = ctx.desktop()
-    const refs = [...new Set(input.assets.map((ref) => ref.trim()))]
+    // Asked for more than one call holds, it shows what fits and names the rest.
+    const asked = [...new Set(input.assets.map((ref) => ref.trim()))]
+    const refs = asked.slice(0, LOOK_MAX)
     // With a project named, everything asked for is in it. With none, an id may be from any project and only a code needs the list.
     const resolved = await resolveAssetRefs(ctx, input.projectId, input.projectId ? refs : refs.filter((ref) => !UUID_RE.test(ref)))
     const errors: Array<{ asset_id: string; error: string }> = []
@@ -3775,10 +3791,7 @@ export const lookAtAssets: Operation<{ assets: string[]; projectId?: string; fra
     const clips = ids.filter((id) => kinds.get(id) === 'video')
     const pictures = ids.filter((id) => kinds.get(id) !== undefined && !sounds.includes(id) && !clips.includes(id))
     for (const id of sounds) errors.push({ asset_id: id, error: 'a sound has nothing to look at: slates_get_asset_transcript reads its words, slates_get_audio_analysis measures it' })
-    if (input.fullRes && (pictures.length !== 1 || clips.length)) throw new Error('fullRes gives one picture alone: name that one, or leave fullRes out.')
-    const frames = input.frames ?? Math.max(1, Math.min(LOOK_FRAMES, Math.floor((LOOK_MAX - pictures.length) / Math.max(1, clips.length))))
-    const total = pictures.length + clips.length * frames
-    if (total > LOOK_MAX) throw new Error(`That is ${total} pictures, and one call returns at most ${LOOK_MAX}. Ask for fewer frames, or look at fewer assets at once.`)
+    const frames = Math.max(1, Math.min(input.frames ?? LOOK_FRAMES, Math.floor((LOOK_MAX - pictures.length) / Math.max(1, clips.length))))
 
     const seen = new Map<string, { row: LookedAt & { duration_seconds?: number }; shown: Array<LookPicture & { timestamp_seconds?: number }> }>()
     const addPicture = ({ data, mimeType, bytes, ...row }: LookedAt & LookPicture): void => { seen.set(row.asset_id, { row, shown: [{ data, mimeType, bytes }] }) }
@@ -3811,7 +3824,9 @@ export const lookAtAssets: Operation<{ assets: string[]; projectId?: string; fra
         : `Pictures ${first} to ${images.length}: ${name}, a ${row.duration_seconds}s clip, at ${shown.map((s) => `${s.timestamp_seconds}s`).join(', ')}.`)
       return [{ ...row, pictures: shown.map(({ data: _pixels, ...picture }) => picture) }]
     })
-    const skipped = errors.length ? ` Not shown: ${errors.map((e) => `${e.asset_id} (${e.error})`).join('; ')}.` : ''
+    for (const id of asked.slice(LOOK_MAX)) errors.push({ asset_id: id, error: `one call shows ${LOOK_MAX}: look at it in another` })
+    const skipped = (errors.length ? ` Not shown: ${errors.map((e) => `${e.asset_id} (${e.error})`).join('; ')}.` : '') +
+      (input.fullRes && images.length > 1 ? ' Full size is for one picture asked for alone.' : '')
     const view = oldViewOf(input)
     const thumbnails = () => assets.map(({ pictures, ...row }) => ({ ...row, ...pictures[0] }))
     const data = view === 'batch' ? { images: thumbnails(), errors }
@@ -4052,12 +4067,13 @@ export const updateAsset: Operation<{ projectId: string; assetId: string; label?
     const id = (await resolveAssetRefs(ctx, input.projectId, [input.assetId])).id(input.assetId)
     const result: Record<string, unknown> = {}
     if (naming) {
-      const { asset } = await desktop.post<{ asset: Record<string, unknown> }>('/agent/assets/update', {
+      const { asset, noteLeftOut } = await desktop.post<{ asset: Record<string, unknown>; noteLeftOut?: string }>('/agent/assets/update', {
         assetId: id,
         ...(input.label !== undefined ? { label: input.label } : {}),
         ...(input.note !== undefined ? { note: input.note } : {}),
       })
       result.asset = { ...compactAsset(asset), note: asset.prompt }
+      if (noteLeftOut) result.noteLeftOut = noteLeftOut
     }
     if (proxying) {
       const { proxy } = await desktop.post<{ proxy: unknown }>('/agent/assets/proxy', {
@@ -5632,7 +5648,7 @@ export const generateImage: Operation<{
       if (arriving) return arriving
       const late = result.stillArriving?.length ?? 0
       if (!result.success && !partialFailure && !result.refunded_count) {
-        throw new Error(result.error ?? 'Generation failed')
+        throw new GenerationFailedError(result.error ?? 'Generation failed')
       }
       const substitution = [seat.note, desktopSeat.note].filter(Boolean).join(' ')
       if (result.background) {
@@ -5799,7 +5815,7 @@ export const generateImage: Operation<{
       proxyResult = held
     }
     if (!proxyResult.success) {
-      throw new Error(proxyResult.error ?? 'Generation failed')
+      throw new GenerationFailedError(proxyResult.error ?? 'Generation failed')
     }
 
     let imagesPayload: Array<{ url?: string }> | undefined =
@@ -5813,7 +5829,7 @@ export const generateImage: Operation<{
       .map((i) => i.url)
       .filter((u): u is string => !!u)
     if (urls.length === 0) {
-      throw new Error('Generation completed but returned no image URLs.')
+      throw new GenerationFailedError('Generation completed but returned no image URLs.')
     }
     // The credits are spent by now, so a URL that will not download is
     // reported with its link rather than thrown away or inlined as an error page.
@@ -5929,17 +5945,17 @@ export async function pollProxyJob(
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
       const code = (err as { status?: unknown }).status
-      if (typeof code === 'number' && PROXY_POLL_FINAL_STATUSES.has(code)) throw new Error(held(`Polling stopped: ${message}.`))
-      if (++failures >= PROXY_POLL_MAX_FAILURES) throw new Error(held(`Polling failed ${failures} times in a row: ${message}.`))
+      if (typeof code === 'number' && PROXY_POLL_FINAL_STATUSES.has(code)) throw new GenerationFailedError(held(`Polling stopped: ${message}.`))
+      if (++failures >= PROXY_POLL_MAX_FAILURES) throw new GenerationFailedError(held(`Polling failed ${failures} times in a row: ${message}.`))
       continue
     }
     if (status.status === 'completed') return status.data ?? {}
     if (status.status === 'failed') {
-      throw new Error(status.error ?? 'Generation failed')
+      throw new GenerationFailedError(status.error ?? 'Generation failed')
     }
   }
   const seconds = Math.round(timeoutMs / 1000)
-  throw new Error(held(ahead === undefined ? `Still running after ${seconds}s.` : `Still waiting in line after ${seconds}s, ${ahead} ahead: it has not started yet.`))
+  throw new GenerationFailedError(held(ahead === undefined ? `Still running after ${seconds}s.` : `Still waiting in line after ${seconds}s, ${ahead} ahead: it has not started yet.`))
 }
 
 // ── Edit image ──────────────────────────────────────────────────
@@ -6091,7 +6107,7 @@ export const editImage: Operation<{
     })
     const arriving = stillArriving('image edit', result, totalCents)
     if (arriving) return arriving
-    if (!result.success) throw new Error(result.error ?? 'Image edit failed')
+    if (!result.success) throw new GenerationFailedError(result.error ?? 'Image edit failed')
     const substitution = [seat.note, desktopSeat.note].filter(Boolean).join(' ')
     if (result.background) {
       const ids = result.generationIds ?? (result.generationId ? [result.generationId] : [])
@@ -6286,7 +6302,7 @@ export const extractGridCells: Operation<{
     const arriving = stillArriving('extraction', result, quote.creditsPerCell)
     const results = result.results
     if (!results && arriving) return arriving
-    if (!results && !result.assets?.length) throw new Error(result.error ?? 'Extraction failed')
+    if (!results && !result.assets?.length) throw new GenerationFailedError(result.error ?? 'Extraction failed')
     const saved = results?.filter(r => r.status === 'completed' && r.asset)
     const assets = saved?.map(r => r.asset!) ?? result.assets ?? []
     // Older desktops omit the pairing. Only a complete set is safe to label by position.
@@ -7926,7 +7942,7 @@ export const generateVideo: Operation<{
     const arriving = stillArriving('video', result, totalCents)
     if (arriving) return arriving
     if (!result.success) {
-      throw new Error(result.error ?? 'Generation failed')
+      throw new GenerationFailedError(result.error ?? 'Generation failed')
     }
     const warnings = result.warnings ?? []
     const warningFields = warnings.length ? { warnings } : {}
@@ -8389,7 +8405,7 @@ export const generateAudio: Operation<{
 
     const arriving = stillArriving('audio', result, totalCents)
     if (arriving) return arriving
-    if (!result.success) throw new Error(result.error ?? 'Audio generation failed')
+    if (!result.success) throw new GenerationFailedError(result.error ?? 'Audio generation failed')
 
     if (result.background) {
       return backgroundSubmitted(
@@ -8704,7 +8720,7 @@ export const editVideo: Operation<{
     if (result.quoteExceeded) return toolPriceChanged(`${model} edit`, quotedCredits, result.quoteExceeded)
     const arriving = stillArriving('video edit', result, totalCents)
     if (arriving) return arriving
-    if (!result.success) throw new Error(result.error ?? 'Video edit failed')
+    if (!result.success) throw new GenerationFailedError(result.error ?? 'Video edit failed')
     if (result.background) {
       const ids = result.generationId ? [result.generationId] : []
       return backgroundSubmitted(`${billedSeconds}s video ${isContinue ? 'continuation' : 'edit'} (${model})`, ids, {
@@ -8950,7 +8966,7 @@ interface TimelineView {
   durationSec?: number
 }
 
-const legacyExportCutsInput = z.object({ projectId: z.string().uuid(), directory: absolutePath('directory'), manifestId: z.string().min(1),
+const legacyExportCutsInput = z.object({ projectId: z.string().uuid(), directory: absolutePath('directory'), manifestId: z.string().min(1).optional().describe('Names a legacy export, so the same id reattaches to it. Left out on a start, one is made and returned; status and cancel need it.'),
   action: z.enum(['start','status','cancel']).optional().describe('start (default) begins, or re-attaches to a running export; status reads it; cancel stops after the output being rendered.'),
   items: z.array(z.object({ timelineId: z.string().uuid(), format: z.enum(['mp4','xml']) }).strict()).min(1).optional().describe('Required to start.') }).strict()
 // A pick from a cut's variant grid (desktop engine plan E3b; slate shared/variantSlots.ts normalizeVariantGridPick).
@@ -8978,6 +8994,7 @@ const exportCutsInput = z.object({
 }).strict().superRefine((input, ctx) => {
   const parsed = (input.version === 2 ? batchExportCutsInput : legacyExportCutsInput).safeParse(input)
   if (!parsed.success) for (const issue of parsed.error.issues) ctx.addIssue(issue)
+  if (input.version !== 2 && !input.manifestId && (input.action === 'status' || input.action === 'cancel')) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['manifestId'], message: `${input.action} needs the manifestId the start answered` })
   if (input.items?.length === 0 && !(input.version === 2 && input.variants)) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['items'], message: 'items needs at least one cut, unless version 2 names variants' })
 })
 export const exportCuts: Operation<z.infer<typeof exportCutsInput>> = {
@@ -8989,7 +9006,9 @@ export const exportCuts: Operation<z.infer<typeof exportCutsInput>> = {
     await desktop.requireCapability('named-cuts', 'named cuts')
     if (input.version === 2) await desktop.requireCapability('ad-variant-export', 'ad variant batch export and retry')
     if (input.variants !== undefined) await desktop.requireCapability('variant-grid', 'exporting a variant grid pick')
-    return ok(await desktop.post('/agent/timeline/export-cuts', input))
+    if (input.version === 2) return ok(await desktop.post('/agent/timeline/export-cuts', input))
+    const manifestId = input.manifestId ?? randomUUID()
+    return ok({ manifestId, ...await desktop.post<Record<string, unknown>>('/agent/timeline/export-cuts', { ...input, manifestId }) })
   },
 }
 
@@ -10636,9 +10655,9 @@ export const addClipToTimeline: Operation<{
     "Put a video, a sound or a photo from the project on its timeline, at the end or at an explicit startFrame. A photo fills the frame and lasts 3 seconds (in and out points are for video and sound); an older Slates takes one only through slates_add_image_overlay. Defaults match the desktop UI: video clips go to the end of the first video track; audio clips (music, voiceover, AI audio) go after the last clip on the first AUDIO track and are mixed under the video on export. An empty timeline auto-adopts the first video clip's resolution and frame rate; later higher-resolution clips raise the canvas. Overlapping video clips resolve top-track-wins. Optionally trim with sourceInFrame/sourceOutFrame (frames at the SOURCE fps). An audio asset may instead take startSec, sourceInSec and sourceOutSec (or sourceInSample/sourceOutSample) to the sample, for a music edit between frames; with no startSec it starts where the track's last sound ends, so clips appended in turn butt exactly. A sound effect lands on a cut or beat by its hit: align attack (or peak) with targetSec puts that moment of the sound at targetSec, trimming its in-point if the lead-in would start before 0; the answer gives timelineStartSec, alignedTargetSec, attackSec and trimmed. align needs no frame fields; targetSec alone aligns by start. Use slates_get_timeline first to see current clips and pick positions. To lay a board's chosen clips in board order, use slates_edit_cut (build) instead.",
   input: z.object({
     projectId: z.string().uuid(), timelineId: z.string().uuid().optional(),
-    assetId: z.string().uuid().describe('Video, audio or image asset already in the project.'),
-    trackId: z.string().uuid().optional().describe('Target track (type must match the asset: video asset → video track, audio asset → audio track). Default: the first track of the matching type.'),
-    startFrame: z.number().int().min(0).optional().describe('Timeline frame to place the clip at. Default: append after the last clip.'),
+    assetId: z.string().min(1).describe('A video, sound or picture from Media: its code (VID-V3) or id.'),
+    trackId: z.string().uuid().optional().describe('Target track: a video track for a video, an audio track for a sound. Leave it out for a photo. Default: the first track that fits.'),
+    startFrame: z.number().int().min(0).optional().describe('Timeline frame to place the clip at. Default: append after the last clip. A frame another clip on that track covers is refused.'),
     sourceInFrame: z.number().int().min(0).optional(),
     sourceOutFrame: z.number().int().min(1).optional(),
     ...soundEdgesInput,
@@ -10657,6 +10676,7 @@ export const addClipToTimeline: Operation<{
       throw new Error("Send the clip's edges in frames or in seconds and samples, not both.")
     }
     if (precise) await requireSoundPrecision(desktop)
+    const asset = (await resolveAssetRefs(ctx, input.projectId, [input.assetId], { anyProject: true })).row(input.assetId)
     const r = await desktop.post<
       TimelineView & {
         success: boolean
@@ -10672,7 +10692,7 @@ export const addClipToTimeline: Operation<{
       }
     >('/agent/timeline/add-clip', {
       projectId: input.projectId, timelineId: input.timelineId,
-      assetId: input.assetId,
+      assetId: asset.id,
       trackId: input.trackId,
       startFrame: input.startFrame,
       sourceInFrame: input.sourceInFrame,
@@ -10686,8 +10706,8 @@ export const addClipToTimeline: Operation<{
     const idx = (r.clipIndex ?? []).find(
       (c) => (clip.id && c.clipId === clip.id) || (!clip.id && clip.assetId && c.assetId === clip.assetId)
     )
-    const code = clip.code ?? idx?.code ?? null
-    const label = clip.label ?? idx?.label ?? null
+    const code = clip.code ?? idx?.code ?? asset.code
+    const label = clip.label ?? idx?.label ?? asset.label
     const ref = code ? (label ? `${code} — ${label}` : code) : input.assetId
     const frames =
       clip.durationFrames ??
@@ -10776,7 +10796,7 @@ export const saveMySfx: Operation<{ projectId: string; assetId: string; name?: s
 export const reorderClips: Operation<{ trackId: string; clipIds: string[] }> = {
   id: 'slates_reorder_clips',
   description:
-    "Reorder the clips on one timeline track. Pass the COMPLETE list of the track's clip ids in the desired playback order; clips are repacked back-to-back from frame 0 (existing gaps are removed). The answer says whether linked sound moved too, or still has to be put in the same order. Get current clip ids from slates_get_timeline.",
+    "Reorder the clips on one timeline track. Pass every clip id on that track, once each, in the order they should play: one left out, one from another track (a linked sound's) or one sent twice is refused. Clips are repacked back-to-back from frame 0 (existing gaps are removed). For video and audio tracks; move a title, logo or graphic with slates_edit_timeline_clips (move). The answer says whether linked sound moved too, or still has to be put in the same order. Get current clip ids from slates_get_timeline.",
   input: z.object({
     trackId: z.string().uuid(),
     clipIds: z.array(z.string().uuid()).min(1),
@@ -11558,7 +11578,7 @@ export const addImageOverlay: Operation<{
 
 export const updateOverlayClip: Operation<{
   projectId: string
-  items: ({ clipId: string; text?: string; words?: z.infer<typeof overlayWordsInput>; style?: (typeof TEXT_STYLE_IDS)[number] | null; x?: number | null; y?: number | null; size?: number | null; color?: string | null; width?: number | null; opacity?: number | null } & TextSetPatch)[]
+  items: ({ clipId: string; text?: string; words?: z.infer<typeof overlayWordsInput>; style?: (typeof TEXT_STYLE_IDS)[number] | null; x?: number | null; y?: number | null; size?: number | null; color?: string | null; width?: number | null; fill?: boolean | null; opacity?: number | null } & TextSetPatch)[]
 }> = {
   id: 'slates_update_overlay_clip',
   description:
@@ -11578,6 +11598,7 @@ export const updateOverlayClip: Operation<{
             size: textSizeInput.nullable().optional().describe(`Text clips: ${textSizeInput.description}`),
             color: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional().describe('Text clips: #rrggbb.'),
             width: imageWidthInput.nullable().optional().describe(`Image clips: ${imageWidthInput.description}`),
+            fill: z.boolean().nullable().optional().describe('Image clips: true covers the whole frame (x and y choose which part shows); false goes back to its width.'),
             opacity: z.number().min(0).max(1).nullable().optional().describe('Image clips.'),
             font: textSetInput.font.nullable().optional(),
             fontSize: textSetInput.fontSize.nullable().optional(),
@@ -12645,6 +12666,23 @@ const META_AD_AREA = "The safe area here is Meta's rule for ads, whose text and 
 const BLUEPRINTS = 'whole edits made from raw footage'
 const LAYERED_EDITING = 'atomic layered timeline apply, exact output-space box placement, and geometry probing'
 
+const boxSides = { x: z.number(), y: z.number(), width: z.number().positive(), height: z.number().positive(), unit: z.enum(['px', 'frac']).optional() }
+const boxInput = z.object({
+  ...boxSides,
+  fit: z.enum(['cover', 'contain']).optional(),
+  focusX: z.number().min(0).max(1).optional(),
+  focusY: z.number().min(0).max(1).optional(),
+  zoom: z.number().positive().optional(),
+  clipBox: z.object(boxSides).strict().optional(),
+}).strict()
+const boxKeyInput = boxInput.extend({ frame: z.number().min(0), timelineFrame: z.boolean().optional(), easing: keyframeEasing.optional() }).strict()
+const boxWords = 'Where the picture goes in the finished frame: x and y are its left and top, unit px, or frac for 0 to 1 of the frame (told from the numbers when left out). fit cover (default) fills the box and crops, contain shows the whole picture; focusX and focusY, 0 to 1, choose what a crop keeps; clipBox cuts the picture to a second box.'
+const boxKeysWords = "The box moving: the same fields with frame, counted from the clip's start (timelineFrame: true counts on the timeline), and easing to the next key."
+
+const APPLY_CLIP_WORDS = 'What it shows: assetId (a code or id) for a video or sound; on an overlay track a picture is { kind: "image", assetId }, a graphic { html, variables }, a title { kind: "text", overlay: { text, style, x, y, size, color } } (an older Slates takes titles only through slates_add_text_clip). ' +
+  'When: startFrame or startSec (default 0), then durationSec, durationFrames, or endFrame, which is a place on the timeline after the start. Which part of the file: sourceInSec, sourceOutSec, or sourceInFrame, sourceOutFrame in its own frames. ' +
+  'Also speed, reversed, volume, muted, opacity, scale, positionX, positionY, fadeInFrames, fadeOutFrames, audioFadeInFrames, audioFadeOutFrames, box and boxKeys as slates_fit_box has them, keyframes { property: [{ frame, value, easing }] }, look, reframes, ref, attachTo. Any other field is refused.'
+
 export const applyTimeline: Operation<{
   projectId?: string
   timelineId?: string
@@ -12685,7 +12723,7 @@ export const applyTimeline: Operation<{
       muted: z.boolean().optional(),
       locked: z.boolean().optional(),
       volume: z.number().min(0).max(2).optional(),
-      clips: z.array(z.record(z.unknown())).optional(),
+      clips: z.array(z.record(z.unknown())).optional().describe(APPLY_CLIP_WORDS),
     })).min(1).optional().describe('Ordered tracks (index 0 = topmost on screen), each with {type, name, clips:[...]}. This or blueprint.'),
     blueprint: z.object({
       id: z.string().min(1),
@@ -12699,6 +12737,12 @@ export const applyTimeline: Operation<{
     await requireFrameRates(ctx.desktop(), input.settings?.frameRate)
     if (!input.tracks === !input.blueprint) throw new Error('Send tracks, or a blueprint from slates_list_blueprints: one of them.')
     if (input.blueprint || input.tracks?.some((t) => t.clips?.some((c) => c.attachTo !== undefined))) await ctx.desktop().requireCapability('blueprints', BLUEPRINTS)
+    const codes = (input.tracks ?? []).flatMap((t) => (t.clips ?? []).flatMap((c) => (typeof c.assetId === 'string' && c.assetId && !UUID_RE.test(c.assetId) ? [c.assetId] : [])))
+    if (codes.length) {
+      const refs = await resolveAssetRefs(ctx, input.projectId, codes)
+      const tracks = input.tracks!.map((t) => ({ ...t, clips: t.clips?.map((c) => (codes.includes(c.assetId as string) ? { ...c, assetId: refs.id(c.assetId as string) } : c)) }))
+      input = { ...input, tracks }
+    }
     await refuseAppliedVoiceSpeed(ctx.desktop(), input)
     return ok(await ctx.desktop().post('/agent/timeline/apply', input))
   },
@@ -12720,9 +12764,9 @@ export const fitBox: Operation<{
   projectId?: string
   timelineId?: string
   clipId?: string
-  box?: Record<string, unknown>
-  boxKeys?: Array<Record<string, unknown>>
-  items?: Array<{ clipId: string; box?: Record<string, unknown>; boxKeys?: Array<Record<string, unknown>> }>
+  box?: z.infer<typeof boxInput>
+  boxKeys?: z.infer<typeof boxKeyInput>[]
+  items?: Array<{ clipId: string; box?: z.infer<typeof boxInput>; boxKeys?: z.infer<typeof boxKeyInput>[] }>
 }> = {
   id: 'slates_fit_box',
   billable: false,
@@ -12732,12 +12776,14 @@ export const fitBox: Operation<{
     projectId: z.string().uuid().optional(),
     timelineId: z.string().min(1).optional(),
     clipId: z.string().uuid().optional(),
-    box: z.record(z.unknown()).optional(),
-    boxKeys: z.array(z.record(z.unknown())).optional(),
-    items: z.array(z.object({ clipId: z.string().uuid(), box: z.record(z.unknown()).optional(), boxKeys: z.array(z.record(z.unknown())).optional() })).optional(),
+    box: boxInput.optional().describe(boxWords),
+    boxKeys: z.array(boxKeyInput).min(1).optional().describe(boxKeysWords),
+    items: z.array(z.object({ clipId: z.string().uuid(), box: boxInput.optional(), boxKeys: z.array(boxKeyInput).min(1).optional() }).strict()).min(1).optional().describe('Several clips at once, each with its own box or boxKeys.'),
   }).strict(),
   async run(input, ctx) {
     await ctx.desktop().requireCapability('layered-editing', LAYERED_EDITING)
+    if (!input.items && !input.clipId) throw new Error('Name the clip: clipId with box or boxKeys, or items.')
+    if ((input.items ?? [input]).some((item) => !item.box && !item.boxKeys)) throw new Error('Each clip needs a box { x, y, width, height } or boxKeys.')
     return ok(await ctx.desktop().post('/agent/timeline/fit-box', input))
   },
 }
@@ -13719,30 +13765,30 @@ const previsVec3 = z.tuple([z.number(), z.number(), z.number()])
 const previsPose = z.object({
   pos: previsVec3.describe('Camera position, metres (y up).'),
   lookAt: previsVec3.optional().describe('Aim point; default [0, 0.9, 0].'),
-  followActorId: previsId.optional().describe('Aim at this actor instead of lookAt.'),
+  followActorId: z.string().min(1).optional().describe('Aim at this actor instead of lookAt: its id, or the name of an object the program adds.'),
 })
 const previsKeyframe = z.object({
   t: z.number().min(0).describe('Seconds.'),
   pos: previsVec3.describe('Ground position, metres.'),
-  rotY: z.number().describe('Facing, radians; 0 faces +z.'),
+  rotY: z.number().optional().describe('Facing, radians; 0, the default, faces +z.'),
   scale: z.number().positive().optional(),
 })
 const previsActor = z.object({
   id: previsId,
-  name: z.string().min(1),
-  color: z.string().min(1).describe('red, blue, green, orange, purple or lime (or a hex). One colour per subject.'),
-  silhouette: z.enum(PREVIS_SILHOUETTES),
+  name: z.string().min(1).optional().describe('Default: the id.'),
+  color: z.string().min(1).optional().describe('A plain colour word or a hex, one per subject; default the next free of red, blue, green, orange, purple, lime.'),
+  silhouette: z.enum(PREVIS_SILHOUETTES).optional().describe('Default humanoid.'),
   facingMarker: z.boolean().optional().describe('A light bar on the front; default true.'),
   mention: z.string().optional().describe('The cast @mention this proxy stands for, e.g. "@Hero"; the legend reads RED = @Hero.'),
-  keyframes: z.array(previsKeyframe).min(1),
+  keyframes: z.array(previsKeyframe).min(1).optional().describe('Where it stands and when; default, still at the centre.'),
 })
 const previsBlock = z.object({
-  id: previsId, name: z.string().min(1),
-  size: previsVec3.describe('Width, height, depth in metres.'), pos: previsVec3.describe('Centre.'), rotY: z.number(),
+  id: previsId, name: z.string().min(1).optional().describe('Default: the id.'),
+  size: previsVec3.describe('Width, height, depth in metres.'), pos: previsVec3.describe('Centre.'), rotY: z.number().optional().describe('Radians; default 0.'),
 })
 const previsShot = z.object({
   id: previsId,
-  name: z.string().min(1),
+  name: z.string().min(1).optional().describe('Default: the id.'),
   startSec: z.number().min(0),
   endSec: z.number().positive().describe('Shots never overlap; the next shot starting is a hard cut.'),
   lensMm: previsBounded('lensMm').optional().describe('Default 35.'),
@@ -13750,28 +13796,30 @@ const previsShot = z.object({
   handheld: previsBounded('handheld').optional().describe('Deterministic handheld sway, 0 to 1.'),
   boardShotId: z.string().optional().describe('The board Shot this setup previews.'),
   cameraStart: previsPose,
-  cameraEnd: previsPose,
+  cameraEnd: previsPose.optional().describe('Left out, the camera holds still.'),
+})
+const previsFormat = z.object({
+  fps: previsBounded('fps').optional().describe('Default 24.'),
+  aspect: z.enum(PREVIS_ASPECTS).optional().describe('Default 16:9.'),
+  durationSec: previsBounded('durationSec').optional().describe('Default: to the end of the last shot or key.'),
+})
+const previsSet = z.object({
+  ground: z.enum(PREVIS_GROUNDS).optional().describe('checker, the default, reads speed and distance; grey is a plain floor.'),
+  tileMeters: previsBounded('tileMeters').optional().describe('One checker square, metres; default 1.'),
+  blocks: z.array(previsBlock).optional().describe('Grey boxes for walls, doors, counters, cover.'),
 })
 const previsScene = z.object({
-  version: z.literal(1),
-  format: z.object({
-    fps: previsBounded('fps').optional().describe('Default 24.'),
-    aspect: z.enum(PREVIS_ASPECTS),
-    durationSec: previsBounded('durationSec'),
-  }),
-  set: z.object({
-    ground: z.enum(PREVIS_GROUNDS).describe('checker reads speed and distance; grey is a plain floor.'),
-    tileMeters: previsBounded('tileMeters').optional().describe('One checker square, metres; default 1.'),
-    blocks: z.array(previsBlock).describe('Grey boxes for walls, doors, counters, cover.'),
-  }),
-  actors: z.array(previsActor),
-  shots: z.array(previsShot),
+  version: z.literal(1).optional(),
+  format: previsFormat.optional(),
+  set: previsSet.optional(),
+  actors: z.array(previsActor).optional(),
+  shots: z.array(previsShot).optional(),
 })
 const previsSource = z.string().min(1).max(64000).refine((s) => !!s.trim(), 'Provide JavaScript source.').describe(
-  'Synchronous JavaScript body. Use THREE, scene, camera, useCamera(), frame((t,i)=>{}), params, format and ground(false). ' +
-  'Add named top-level meshes or groups to scene, one editable actor per root. Build fixed geometry with one solid material per mesh. ' +
+  'Synchronous JavaScript body, three.js style. THREE, scene, camera, useCamera(), frame((t,i)=>{}), params, format and ground(false) are there already. ' +
+  'Add named top-level meshes or groups to scene, one editable actor per root. Build all geometry before frame, in solid colours. ' +
   'Animate transforms and visibility in frame (seconds, frame index). Call useCamera() for a custom path and lens. ' +
-  'No imports, network, DOM, shaders or extra lights. Example in slates-previs-blocking.'
+  'Lights are ignored; lines and points are left out, and program.leftOut says so. No imports, network, DOM, shaders or textures. Example in slates-previs-blocking.'
 )
 const previsParams = z.record(z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,47}$/), z.number().finite())
   .refine((p) => Object.keys(p).length <= 48, 'Use up to 48 numeric controls.')
@@ -13779,8 +13827,8 @@ const previsParams = z.record(z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,47}$/), 
 const previsProgram = z.object({
   source: previsSource,
   params: previsParams.optional(),
-  format: previsScene.shape.format.partial().strict().optional()
-    .describe('Only without scene. Defaults to 6 seconds at 24 fps, 16:9.'),
+  format: previsFormat.strict().optional()
+    .describe('Or give it in scene.format, never both. Defaults to 6 seconds at 24 fps, 16:9.'),
 }).strict()
 const previsProgramChange = previsProgram.omit({ format: true }).partial().refine(
   (p) => p.source !== undefined || Object.keys(p.params ?? {}).length > 0,
@@ -13788,26 +13836,26 @@ const previsProgramChange = previsProgram.omit({ format: true }).partial().refin
 )
 const previsTarget = {
   projectId: z.string().uuid().optional().describe('Defaults to the open project.'),
-  previsId: z.string().min(1).optional().describe('The scene id, its PRV- code or its gallery asset id.'),
+  previsId: z.string().min(1).optional().describe('The scene id, its PRV- code, its gallery asset id or its baked video.'),
   code: z.string().min(1).optional().describe('Alias of previsId for a PRV- code.'),
 }
 const previsPatchInput = z.object({
-  format: previsScene.shape.format.partial().optional(),
-  set: previsScene.shape.set.omit({ blocks: true }).partial().optional(),
-  upsertBlocks: z.array(previsBlock.partial().extend({ id: previsId })).optional(),
+  format: previsFormat.optional().describe('A shorter durationSec trims the shot it cuts through. Left out, the scene grows to a later shot or key.'),
+  set: previsSet.omit({ blocks: true }).optional(),
+  upsertBlocks: z.array(previsBlock.partial().extend({ id: previsId })).optional().describe('Adds a block, or changes only the fields named.'),
   removeBlockIds: z.array(previsId).optional(),
   upsertActors: z.array(previsActor.omit({ keyframes: true, mention: true }).partial().extend({
     id: previsId, keyframes: z.array(previsKeyframe).optional(), mention: z.string().nullable().optional(),
   })).optional(),
   removeActorIds: z.array(previsId).optional(),
   upsertActorKeyframes: z.array(previsKeyframe.partial().extend({ actorId: previsId, t: z.number().min(0) })).optional()
-    .describe('Adds or changes one key by its time.'),
+    .describe('Adds or changes one key by its time. A new key without pos or rotY keeps where the actor was then.'),
   removeActorKeyframes: z.array(z.object({ actorId: previsId, t: z.number().min(0) })).optional(),
   upsertShots: z.array(previsShot.omit({ cameraStart: true, cameraEnd: true, boardShotId: true }).partial().extend({
     id: previsId,
     boardShotId: z.string().nullable().optional(),
-    cameraStart: previsPose.partial().extend({ lookAt: previsVec3.nullable().optional(), followActorId: previsId.nullable().optional() }).optional(),
-    cameraEnd: previsPose.partial().extend({ lookAt: previsVec3.nullable().optional(), followActorId: previsId.nullable().optional() }).optional(),
+    cameraStart: previsPose.partial().extend({ lookAt: previsVec3.nullable().optional(), followActorId: z.string().min(1).nullable().optional() }).optional(),
+    cameraEnd: previsPose.partial().extend({ lookAt: previsVec3.nullable().optional(), followActorId: z.string().min(1).nullable().optional() }).optional(),
   })).optional().describe('Changes only the fields named; null clears an optional field.'),
   removeShotIds: z.array(previsId).optional(),
   shotOrder: z.array(previsId).optional().describe('Every shot id in a new order; the time slots stay put.'),
@@ -13833,7 +13881,7 @@ export const previsCreate: Operation<{ projectId?: string; name?: string; scene?
     name: z.string().min(1).optional().describe('Default "Untitled Previs".'),
     scene: previsScene.strict('Pass program alongside scene. Use only the documented scene fields.').optional(),
     program: previsProgram.optional(),
-  }).strict().refine((d) => !(d.scene && d.program?.format), { message: 'When passing scene, set the format in scene.format only.' }),
+  }).strict().refine((d) => !(d.scene?.format && d.program?.format), { message: 'Give the format once: scene.format or program.format, not both.' }),
   async run(input, ctx) {
     await ctx.desktop().requireCapability('previs-3d', PREVIS_3D)
     if (input.program) await ctx.desktop().requireCapability('previs-program', 'programmable 3D previs')
@@ -16156,8 +16204,9 @@ export const changeScriptSuggestions: Operation<z.infer<typeof suggestionInput>>
 
 const documentBlocks = z.array(z.object({
   id: z.string().min(1), kind: z.enum(['paragraph', 'heading', 'direction']),
-  start: z.number().int().min(0), end: z.number().int().min(0), label: z.string().optional(), level: z.union([z.literal(2), z.literal(3)]).optional(),
-  marks: z.array(z.object({ start: z.number().int().min(0), end: z.number().int().min(0), type: z.enum(['strong', 'em']) })),
+  start: z.number().int().min(0).optional().describe('Leave start and end out: Slates places each block.'), end: z.number().int().min(0).optional(),
+  label: z.string().optional(), level: z.union([z.literal(2), z.literal(3)]).optional().describe('For a heading; default 2.'),
+  marks: z.array(z.object({ start: z.number().int().min(0), end: z.number().int().min(0), type: z.enum(['strong', 'em']) })).optional(),
 }))
 
 type ScriptScope = { sceneId: string } | { storyboardId: string }
@@ -16197,9 +16246,10 @@ export const getScriptDocument: Operation<{ storyboardId?: string; sceneId?: str
   id: 'slates_get_script_document',
   description: 'Read a script and its revision before editing. Give storyboardId for every scene, Shot and block anchor, and non-spoken heading or direction. Give sceneId for that scene’s text, its rev and the [start, end) offsets and codes of Shots with words. Offsets count UTF-16 characters into the text returned. A Shot with no range has no words on the page yet.',
   input: z.object({ storyboardId: z.string().uuid().optional(), sceneId: z.string().uuid().optional() })
-    .refine(({ storyboardId, sceneId }) => !!storyboardId !== !!sceneId, 'Give storyboardId for the whole board, or sceneId for one scene.'),
+    .refine(({ storyboardId, sceneId }) => storyboardId || sceneId, 'Give storyboardId for the whole board, or sceneId for one scene. slates_list_storyboards gives the board ids.'),
   async run(input, ctx) {
     const desktop = ctx.desktop()
+    // A scene beside its board is that scene.
     if (input.sceneId !== undefined) {
       await desktop.requireCapability('script', 'the Script page')
       const r = await desktop.get<{ script: string; shots: unknown[] }>('/agent/script', { sceneId: input.sceneId })
@@ -16233,7 +16283,7 @@ const writeScriptDocumentInput = z.object({
 'Give sceneId, at, removed and text for one replacement, or storyboardId, expectedRevision and edits for a board edit.')
 export const writeScriptDocument: Operation<z.infer<typeof writeScriptDocumentInput>> = {
   id: 'slates_update_script_document',
-  description: 'Edit the script and move its Shot ranges with the words. For one replacement, give sceneId, at, removed and text. Pass rev or expectedRevision from the script read to catch a stale edit. For a board, give storyboardId, expectedRevision and edits. Stale writes are refused. The whole board edit follows these rules:\n- edits, structures and makeShots go together, applied in that order. move, sceneAction and restoreRevision each go alone, with edits empty. ensureScene creates an empty scene only if needed and ignores the rest of the call.\n- Offsets are UTF-16 and stay inside the scene’s text. Each edit counts from the text the edit before it left.\n- structures replaces a scene’s whole block list, one entry a scene, and fits its text after the edits. It needs at least one block, and block ids are unique across the document.\n- Paragraphs, in order, cover the scene’s whole text: the first starts at 0, each next one starts right after the one line break that follows the paragraph before it, and the last ends where the text ends. A paragraph has no label.\n- Headings and directions hold no script text: their words go in label, and start and end both equal the end of the paragraph before them, 0 at the top. A heading has level 2 or 3.\n- marks are strong or em, with offsets counted inside their own paragraph or label.\n- A move swaps a block with the one beside it and carries its Shots. It is refused at either end, when a Shot runs across those paragraphs, or when it would separate a saved section.\n- restoreRevision puts back an earlier revision’s text and structure, and is refused when a scene added since holds media or Shots.',
+  description: 'Edit the script and move its Shot ranges with the words. For one replacement, give sceneId, at, removed and text. Pass rev or expectedRevision from the script read to catch a stale edit. For a board, give storyboardId, expectedRevision and edits. Stale writes are refused. The whole board edit follows these rules:\n- edits, structures and makeShots go together, applied in that order. move, sceneAction and restoreRevision each go alone, with edits empty. ensureScene creates an empty scene only if needed and ignores the rest of the call.\n- Offsets are UTF-16 and stay inside the scene’s text. Each edit counts from the text the edit before it left.\n- structures replaces a scene’s whole block list, one entry a scene, and fits its text after the edits. It needs at least one block, and block ids are unique across the document.\n- Give one paragraph for each line of the scene’s text, empty lines too, in order. A paragraph has no label, and Slates works out its start and end.\n- Headings and directions hold no script text: their words go in label, and they stand after the paragraph before them in the list. A heading has level 2 or 3.\n- marks are strong or em, with offsets counted inside their own paragraph or label.\n- A move swaps a block with the one beside it and carries its Shots. It is refused at either end, when a Shot runs across those paragraphs, or when it would separate a saved section.\n- restoreRevision puts back an earlier revision’s text and structure, and is refused when a scene added since holds media or Shots.',
   input: writeScriptDocumentInput,
   async run(input, ctx) {
     const desktop = ctx.desktop()
@@ -16838,7 +16888,7 @@ export const finishDrafts: Operation<z.infer<typeof finishDraftsInput>> = {
       '/agent/assets/finish-draft', { projectId, assetId: refs.id(assetId), resolution, confirm, maxCredits: Math.min(maxCredits, atMost), background: true },
     )
     if (!ctx.waitForCutFinish || receipt.status === 'completed') return ok(receipt)
-    if (!receipt.generationId) throw new Error('The finish did not return a generation ID.')
+    if (!receipt.generationId) throw new GenerationFailedError('The finish did not return a generation ID.')
     const until = Date.now() + FINISH_WAIT_MS
     for (;;) {
       if (ctx.signal?.aborted) throw new OperationCancelledError('check the submitted finish in Generations')
@@ -16850,7 +16900,7 @@ export const finishDrafts: Operation<z.infer<typeof finishDraftsInput>> = {
         return ok({ ...receipt, status: 'completed', cost_credits: cost, assetId: status.asset?.id ?? status.generation.assetId })
       }
       if (status.generation.status !== 'processing' && status.generation.status !== 'pending') {
-        throw new Error(status.generation.error || 'The draft finish failed.')
+        throw new GenerationFailedError(status.generation.error || 'The draft finish failed.')
       }
       if (Date.now() > until) return ok({ ...receipt, message: finishStillGoing('slates_get_generation_status') })
       await new Promise(resolve => setTimeout(resolve, 2000))
@@ -17388,35 +17438,40 @@ export const loadTools: Operation<{ group?: OperationGroup; query?: string; name
   description: 'Find Slates tools in everyday words. Use query for a task or group for a short list. Then call slates_load_tools with names (up to five) for their exact schemas. Groups: ' + Object.entries(GROUP_SUMMARY).map(([g, s]) => `${g}: ${s}`).join('; '),
   input: z.object({
     group: z.enum(Object.keys(GROUP_SUMMARY) as [OperationGroup, ...OperationGroup[]]).optional(),
-    query: z.string().min(1).max(160).optional().describe('Search for a task such as generate image, create shot, or edit video.'),
-    names: z.array(z.string()).min(1).max(5).optional().describe('Exact operation names to load after discovery. Their permission annotations remain separate.'),
-  }).refine((v) => [v.group, v.query, v.names].filter(Boolean).length === 1, 'Pass exactly one of query, names, or group.'),
+    query: z.string().max(1000).optional().describe('Search for a task such as generate image, create shot, or edit video.'),
+    names: z.array(z.string()).optional().describe('Exact operation names to load after discovery. Their permission annotations remain separate.'),
+  }),
   async run(input, ctx) {
-    if (input.query || (input.group && ctx?.loadedToolNames)) {
-      const listed = input.query
-        ? searchTools(ALL_OPERATIONS, input.query).map(({ op }) => op)
-        : ALL_OPERATIONS.filter(op => OPERATION_GROUPS[input.group!].includes(op.id))
+    // Agents send a guessed name, a name beside a query, or a long list (issues #51 and #127), so each runs as far as
+    // it can: the real names load, a guess answers with the tools it was reaching for.
+    const real = (id: string) => ALL_OPERATIONS.find((op) => op.id === id)
+    const asked = [...new Set((input.names ?? []).map((name) => currentName(real(`slates_${name}`) ? `slates_${name}` : name)))]
+    const query = input.query?.trim()
+    if (!asked.length && !query && !input.group) throw new Error('Pass query (the task in everyday words), group, or names.')
+    const unknown = asked.filter((id) => !real(id))
+    const near = unknown.flatMap((id) => nearestTools(ALL_OPERATIONS, id))
+    const note = unknown.length
+      ? `No tool is named ${unknown.join(', ')}.${near.length ? ` Closest real tools: ${[...new Set(near.map((op) => op.id))].join(', ')}.` : ' Search with query.'}` : ''
+    const byGroup = !asked.length && !query ? input.group : undefined
+    if (unknown.length === asked.length && !(byGroup && !ctx?.loadedToolNames)) {
+      const listed = byGroup
+        ? ALL_OPERATIONS.filter(op => OPERATION_GROUPS[byGroup].includes(op.id))
+        : [...new Set([...near, ...(query ? searchTools(ALL_OPERATIONS, query).map(({ op }) => op) : [])])]
       const matches = listed.map(op => {
         const first = op.description.split(/(?<=[.!?])\s|\n/, 1)[0]
         const description = first.length > 160 ? `${truncateText(first, 159).trimEnd()}…` : first
         const summary = { name: op.id, description }
-        return input.group ? summary : { ...summary, billable: !!op.billable, annotations: op.annotations }
+        return byGroup ? summary : { ...summary, billable: !!op.billable, annotations: op.annotations }
       })
-      return ok({ ...(input.group ? { group: input.group } : {}), matches }, matches.map((o) => `${o.name}: ${o.description}`).join('\n') || 'No matching tools. Try another task description.')
+      return ok({ ...(byGroup ? { group: byGroup } : {}), ...(note ? { note } : {}), matches },
+        [note, ...matches.map((o) => `${o.name}: ${o.description}`)].filter(Boolean).join('\n') || 'No matching tools. Try another task description.')
     }
-    const names = [...new Set((input.names ?? OPERATION_GROUPS[input.group!]).map(currentName))]
-    const unknown = names.filter((id) => !ALL_OPERATIONS.some((op) => op.id === id))
-    if (unknown.length) {
-      // Name the real tools a guessed name was reaching for. On 2026-10-07 the
-      // agent tried slates_generate_shot, slates_run_shot and slates_get_shots
-      // one call at a time before finding slates_generate_from_shots.
-      const near = [...new Set(unknown.flatMap((id) => nearestTools(ALL_OPERATIONS, id).map((op) => op.id)))]
-      throw new Error(`Unknown operation(s): ${unknown.join(', ')}.${near.length ? ` Closest real tools: ${near.join(', ')}.` : ''}`)
-    }
+    const names = byGroup ? OPERATION_GROUPS[byGroup] : asked.filter(real)
     const defs = toolDefinitions(ALL_OPERATIONS.filter((op) => names.includes(op.id)), { surface: 'mcp' })
     const selection = ctx?.loadedToolNames
     for (const name of names) selection?.add(name)
-    return ok({ group: input.group, tools: defs, ...(selection ? { loadedNames: [...selection] } : {}) }, `Loaded tools (call by name):\n${JSON.stringify(defs)}`)
+    return ok({ group: byGroup, ...(note ? { note } : {}), tools: defs, ...(selection ? { loadedNames: [...selection] } : {}) },
+      `${note ? `${note}\n` : ''}Loaded tools (call by name):\n${JSON.stringify(defs)}`)
   },
 }
 

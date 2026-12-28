@@ -1208,14 +1208,12 @@ function zodDescriptions(op) {
   } else {
     const SAYS = {
       'A scene needs at least one document block': 'at least one block',
-      'Block IDs must be unique': 'block ids are unique across the document',
-      'Offsets must be UTF-16 integers': 'Offsets are UTF-16',
-      'Paragraph separator mismatch': 'right after the one line break',
-      'Paragraphs must partition the scene string': 'the first starts at 0',
-      'Structure does not cover the scene text': 'the last ends where the text ends',
-      'Non-spoken blocks cannot own spoken text': 'start and end both equal the end of the paragraph before them',
-      'Invalid heading level': 'level 2 or 3',
-      'Invalid formatting range': 'marks are strong or em, with offsets counted inside',
+      'Two blocks have the id ${b.id}. Give each block its own, across the whole script.': 'block ids are unique across the document',
+      'The paragraphs do not cover the text of scene ${scene.id} in order. ': 'one paragraph for each line of the scene’s text',
+      'Paragraph ${b.id} takes no label': 'A paragraph has no label',
+      'Put the words of the ${b.kind} ${b.id} in its label': 'their words go in label',
+      'Heading ${b.id} takes level 2 or 3': 'level 2 or 3',
+      'A mark on block ${b.id} must be strong or em, from 0 to ${length}': 'marks are strong or em, with offsets counted inside',
       'SCRIPT_CONFLICT': 'Stale writes are refused',
       'Scene actions cannot be combined with other edits': 'move, sceneAction and restoreRevision each go alone',
       'Restore cannot be combined with edits': 'move, sceneAction and restoreRevision each go alone',
@@ -1225,11 +1223,13 @@ function zodDescriptions(op) {
       'A shot crosses these paragraphs. Move its containing section.': 'a Shot runs across those paragraphs',
       'This move would separate a saved section. Move its containing passage instead.': 'separate a saved section',
       'Invalid scene boundary': 'stay inside the scene’s text',
-      'Invalid document edit': 'stay inside the scene’s text',
+      'An edit runs to ${edit.at + edit.removed}, past the end of scene ${scene.id} at ${scene.script.length}. Offsets count from the text the edit before it left.': 'stay inside the scene’s text',
       'Invalid shot selection': 'stay inside the scene’s text',
-      'Invalid structure scene': 'one entry a scene',
+      'Scene ${scene.id} is in structures twice. Send its blocks once.': 'one entry a scene',
       // The input schema refuses these before the call, or they name an id the document does not have.
-      'Unknown document block': null, 'Ordered edits required': null, 'Unknown scene action': null,
+      'Every block needs an id': null, 'Block ${b.id} must be a paragraph, heading or direction': null, 'An edit takes at and removed, whole numbers of 0 or more, and text': null,
+      'No scene ${edit.sceneId} on this board. slates_get_script_document lists its scenes.': null, 'No scene ${structure.sceneId} on this board. slates_get_script_document lists its scenes.': null,
+      'Ordered edits required': null, 'Unknown scene action': null,
       'Scene belongs to another document': null, 'Invalid block move': null,
     }
     const desk = readFileSync(file, 'utf8')
