@@ -216,7 +216,7 @@ function compare(whole, listed, id, place = '') {
   const twin = AS_BESIDE[place.split('.').at(-1)]
   if (twin && /\.hide\./.test(place)) {
     assert.deepEqual(present(listed).items, { type: 'object' }, `${id}${place} is a plain list`)
-    assert.match(listed.description, new RegExp(`written as ${twin} is`), `${id}${place} says where its things are described`)
+    assert.match(listed.description, new RegExp(`each like ${twin}\\b`), `${id}${place} says where its things are described`)
     return
   }
   for (const key of new Set([...Object.keys(whole), ...Object.keys(listed ?? {})])) {
