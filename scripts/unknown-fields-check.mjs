@@ -181,6 +181,7 @@ const readOne = parseOperationInput(opOf('slates_get_project_directory'), { id: 
 assert.ok(readOne.ok && /no `projectId` field/.test(readOne.ignored) && !/Did you mean `id`/.test(readOne.ignored), 'a field already given is never the hint')
 assert.match(parseOperationInput(opOf('slates_estimate_generation_cost'), { model: 'seedance-2.5', duration: 5, projectId: PROJECT }).ignored, /no `projectId` field/)
 assert.deepEqual(parseOperationInput(opOf('slates_update_frame'), { frameId: PROJECT, notes: 'x', projectId: PROJECT }), { ok: true, input: { frameId: PROJECT, notes: 'x' } }, 'a project beside the id of the thing itself is spare')
+assert.match(refused('slates_merge_scene', { sceneId: PROJECT, projectId: PROJECT }), /projectId/, 'joining scenes takes one away, so a project beside it is a sign to stop')
 for (const id of ['slates_delete_storyboard', 'slates_delete_scene']) assert.match(refused(id, { [id === 'slates_delete_scene' ? 'sceneId' : 'storyboardId']: PROJECT, projectId: PROJECT }), /no `projectId` field/, 'but never where the thing is deleted')
 assert.match(refused('slates_create_project', { name: 'x', projectId: PROJECT }), /no `projectId` field/, 'alone, it is a call that meant something else')
 assert.match(refused('slates_move_assets_to_project', { assetIds: ['IMG-A1'], targetProjectId: PROJECT, projectId: PROJECT }), /no `projectId` field/, 'and beside another project it is a question')

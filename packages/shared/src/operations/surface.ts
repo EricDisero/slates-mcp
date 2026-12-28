@@ -99,6 +99,8 @@ const DESTRUCTIVE_IDS = new Set([
   'slates_relocate_project',
   'slates_undo_relocate_project',
   'slates_merge_shots',
+  // The scene row goes.
+  'slates_merge_scene',
   'slates_split_shot',
   'slates_edit_asset_transcript',
   // make-anyway lets go of a take that may be paid for.
