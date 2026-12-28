@@ -60,7 +60,7 @@ export const RETIRED_SEATS: Readonly<Record<string, RetiredSeat>> = {
   'gpt-image-2': { replacement: 'gpt-image-2-6-sunburst', label: 'GPT Image 2', retiredOn: '2026-09-09', keysBilledUntil: 'update-floor', terms: [] },
   'gpt-image-2-5-flare': { replacement: 'gpt-image-2-6-flare', label: 'GPT Image 2.5 Flare', retiredOn: '2026-11-10', keysBilledUntil: 'update-floor', oldGuide: 'slates-prompting-gpt-image-2-5', terms: [] },
   'gpt-image-2-5-sunburst': { replacement: 'gpt-image-2-6-sunburst', label: 'GPT Image 2.5 Sunburst', retiredOn: '2026-11-10', keysBilledUntil: 'update-floor', oldGuide: 'slates-prompting-gpt-image-2-5', terms: [] },
-  // 2026-10-02 (Eric): Seedance 2.5 is the default video seat and takes every duration
+  // 2026-10-02 (Eric): Seedance 2.5, the default video seat that day, takes every duration
   // (4-8s inside its 4-30s) and both ratios the retired Google video seats had on the
   // credits route. Their label never names them (Eric, 2026-12-17: never show the name).
   'veo-3.1-fast': { replacement: 'seedance-2.5', label: 'Retired video model', retiredOn: '2026-10-02', keysBilledUntil: 'update-floor', terms: VEO_TERMS, serverFiles: ['slates-api/src/lib/veo-keys.ts'] },

@@ -544,7 +544,7 @@ export interface ModelCapability {
   maxReferenceVideoSeconds?: number
   /** Combined seconds across every reference audio clip. */
   maxReferenceAudioSeconds?: number
-  /** Previs / Blender grey-box blocking fidelity. 'poor' = known to ignore or drift from blocking clips; route previs to seedance-2.5. */
+  /** Previs / Blender grey-box blocking fidelity. 'poor' = known to ignore or drift from blocking clips; route previs to the default video model. */
   previsSupport?: 'supported' | 'poor'
   previsUnsupportedReason?: string
   /** Fewer reference videos on a longer output: above `aboveSeconds` of output,
@@ -923,8 +923,8 @@ export const MODEL_CAPABILITIES: Record<string, ModelCapability> = {
     maxReferenceVideoSeconds: 45,
     maxReferenceAudioSeconds: 45,
     referenceSecondsTolerance: 0,
-    previsSupport: 'poor',
-    previsUnsupportedReason: 'HappyWan has not been verified on grey-box Blender previs blocking paths; route previs clips to seedance-2.5.',
+    // The One run film (2026-12-27): a 20s take followed its grey 3D plan throughout.
+    previsSupport: 'supported',
   },
 
   // ── Muse Video 2 (Meta, on fal — added 2026-12-17) ────────────────────────
@@ -980,7 +980,7 @@ export const MODEL_CAPABILITIES: Record<string, ModelCapability> = {
     citationNotation: 'tags',
     previsSupport: 'poor',
     // Meta's guide § 7 documents 3D previs to video; Slates has not tested it.
-    previsUnsupportedReason: 'Muse Video 2 is documented for previs-to-video, but Slates has not verified it; route previs clips to seedance-2.5.',
+    previsUnsupportedReason: 'Muse Video 2 is documented for previs-to-video, but Slates has not verified it; route previs clips to happywan.',
   },
 
   // video-to-video with the source as `@Video1`.
@@ -1041,7 +1041,7 @@ export const MODEL_CAPABILITIES: Record<string, ModelCapability> = {
     promptOptionalWithFirstFrame: true,
     referenceSecondsTolerance: 0,
     previsSupport: 'poor',
-    previsUnsupportedReason: 'MAGI-2 ignored grey-box Blender blocking camera and subject paths in testing; route previs clips to seedance-2.5.',
+    previsUnsupportedReason: 'MAGI-2 ignored grey-box Blender blocking camera and subject paths in testing; route previs clips to happywan.',
     maxPromptLength: 15000,
     aspectRatios: MAGI_2_ASPECT_RATIOS,
     // resolution enum is `1080p` alone on all three endpoints.
@@ -2165,7 +2165,7 @@ export function defaultImageResolutionFor(model: string): ImageResolution {
 export function previsModelIssue(model: string): string | null {
   const cap = getModelCapability(model)
   if (cap?.previsSupport !== 'poor') return null
-  return cap.previsUnsupportedReason ?? `${model} does not reliably follow Blender previs/blocking clips; route previs clips to seedance-2.5.`
+  return cap.previsUnsupportedReason ?? `${model} does not reliably follow Blender previs/blocking clips; route previs clips to happywan.`
 }
 
 /** Resolutions a completed 480p draft on this model can finish into. */

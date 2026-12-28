@@ -78,10 +78,10 @@ export interface ModelFact {
    * `niche` row, because no check could read a tier out of prose. The tier is
    * DATA now; the notes describe, they do not rank.
    *
-   * CURRENT DOCTRINE (Eric, 2026-09-13, superseding 2026-07-03): SEEDANCE 2.5 IS
-   * THE DEFAULT VIDEO MODEL, in the app picker and in agent routing — "it's the
-   * best in the world". 2.0 is the specialist for native 4K and for the same
-   * resolution cheaper; Kling is the specialist for cost-effective start-frame,
+   * CURRENT DOCTRINE (Eric, 2026-12-28, superseding 2026-09-13): HAPPYWAN IS THE
+   * DEFAULT VIDEO MODEL, in the app picker and in agent routing: "comparable and
+   * often even better than seedance for much less". It takes previs clips too
+   * (the One run film). Seedance 2.5 keeps finishable drafts and the default video edit; Kling is the specialist for cost-effective start-frame,
    * performance and lip-sync work and the only engine behind Motion Transfer and
    * Lip Sync. Recorded in the vault's prompting-ssot.md the same day.
    *
@@ -309,13 +309,13 @@ export const MODEL_FACTS: ModelFact[] = [
     id: 'seedance-2.5',
     tipsKey: 'seedance-2-5',
     route: 'generate',
-    tier: 'default',
+    tier: 'specialist',
     label: 'Seedance 2.5',
     kind: 'video',
     ...caps('seedance-2.5'),
     // No companion requirement — audio-only references are one of the things
     // the second seat actually buys.
-    notes: 'DEFAULT VIDEO MODEL. Takes long single takes, many references, audio-only references and integer-second timestamps, and is the only Seedance with draft mode. Generate directly through native 4K (Pro), or finish a selected 480p draft at 1080p or 4K. The final is billed separately at full duration. LENGTH is the price dial — quote long takes first. VIDEO-ONLY. Timestamp grammar and the edit/extend words that make the provider reclassify and fail a generation are in slates-prompting-seedance-2-5.',
+    notes: 'THE DRAFT SEAT: the only Seedance with draft mode, and it follows previs clips well. Takes long single takes, many references, audio-only references and integer-second timestamps. Generate directly through native 4K (Pro), or finish a selected 480p draft at 1080p or 4K. The final is billed separately at full duration. LENGTH is the price dial — quote long takes first. VIDEO-ONLY. Timestamp grammar and the edit/extend words that make the provider reclassify and fail a generation are in slates-prompting-seedance-2-5.',
   },
   {
     id: 'seedance-2.6',
@@ -431,12 +431,12 @@ export const MODEL_FACTS: ModelFact[] = [
     id: 'happywan',
     tipsKey: 'happywan',
     route: 'generate',
-    tier: 'specialist',
+    tier: 'default',
     label: 'HappyWan',
     kind: 'video',
     // 50 images + 10 videos (45s total, 24-60 fps) + 10 audio (45s total), 70 files max.
     ...caps('happywan'),
-    notes: 'Alibaba\'s flagship all-in-one video model, added 2026-12-07: extended single-pass takes with native dialogue, sound effects and music, sound on or off, and no server-side prompt rewriting. First frame, last frame, or both, or heavy multimodal references across images, videos and audio cited as Image N / Video N / Audio N (audio-only allowed); frames and references never mix. Reference video seconds bill on top of the output. Route here for long single-pass takes, timed multi-shot scenes and reference-heavy shots on a budget; Seedance 2.5 stays the default. VIDEO-ONLY.',
+    notes: 'DEFAULT VIDEO MODEL: quality comparable to Seedance 2.5, often better, for much less. Extended single-pass takes with native dialogue, sound effects and music, sound on or off, and no server-side prompt rewriting. First frame, last frame, or both, or heavy multimodal references across images, videos and audio cited as Image N / Video N / Audio N (audio-only allowed); frames and references never mix. Reference video seconds bill on top of the output. Start here for every video shot, previs and blocking clips included. Drafts go to Seedance 2.5, or Kling 4.5 for anime and long fights; edits go to Seedance 2.5 Edit. VIDEO-ONLY.',
   },
   {
     id: 'muse-video-2',
@@ -446,7 +446,7 @@ export const MODEL_FACTS: ModelFact[] = [
     label: 'Muse Video 2',
     kind: 'video',
     ...caps('muse-video-2'),
-    notes: 'Sound always on. Route here for character-sheet casts and motion copied from a clip; HappyWan holds a cloned voice better. Seedance 2.5 stays the default and takes previs. VIDEO-ONLY.',
+    notes: 'Sound always on. Route here for character-sheet casts and motion copied from a clip; HappyWan, the default, holds a cloned voice better and takes previs. VIDEO-ONLY.',
   },
   {
     id: 'muse-video-2-edit',
@@ -477,7 +477,7 @@ export const MODEL_FACTS: ModelFact[] = [
     kind: 'video',
     // 1080p only; 10 images + 5 videos + 5 audio, each clip 2-30s, 30s per type.
     ...caps('magi-2'),
-    notes: "First on Artificial Analysis image-to-video on 2026-11-25, level with Seedance 2.5 inside the confidence interval, at a small fraction of its price per second. 1080p only, sound on or off. Start frame with an optional end frame, or references across images, videos and audio, each named in the prompt by what it shows; frames and references never mix, and references add nothing to the bill. Route here for small, cheap image-to-video jobs. Seedance 2.5 stays the default and runs the main workflow (draft, edit, upscale), and a previs clip always goes to Seedance 2.5 (MAGI-2 ignored one in our 2026-11-26 test). VIDEO-ONLY.",
+    notes: "First on Artificial Analysis image-to-video on 2026-11-25, level with Seedance 2.5 inside the confidence interval, at a small fraction of its price per second. 1080p only, sound on or off. Start frame with an optional end frame, or references across images, videos and audio, each named in the prompt by what it shows; frames and references never mix, and references add nothing to the bill. Route here for small, cheap image-to-video jobs. HappyWan stays the default and takes previs clips (MAGI-2 ignored one in our 2026-11-26 test). VIDEO-ONLY.",
   },
   {
     id: 'seed-audio-1.5',

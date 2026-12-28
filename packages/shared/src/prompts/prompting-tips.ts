@@ -384,7 +384,7 @@ const OMNI_FLASH: PromptingTipsEntry = {
       },
       {
         heading: 'Know its role',
-        note: 'Drafts and audio in one pass; H3 and H3 Max Turbo cost less per second. For hero shots, start on Seedance 2.5, the default.',
+        note: 'Drafts and audio in one pass; H3 and H3 Max Turbo cost less per second. For hero shots, start on HappyWan, the default.',
       },
     ],
   ],

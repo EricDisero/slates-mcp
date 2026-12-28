@@ -120,6 +120,11 @@ const specs = [
     kind: 'production-skill',
   },
   {
+    output: 'reference-happywan.md',
+    source: join(brain, 'slates-prompting-happywan.md'),
+    kind: 'production-skill',
+  },
+  {
     output: 'reference-omni-flash.md',
     source: join(brain, 'slates-prompting-omni-flash.md'),
     kind: 'production-skill',
@@ -136,6 +141,7 @@ const portableModels = [
   { id: 'gpt-image-2-6-sunburst', guide: 'reference-gpt-image-2-6.md' },
   { id: 'gpt-image-2-6-flare', guide: 'reference-gpt-image-2-6.md' },
   { id: 'nano-banana-3', guide: 'reference-nano-banana.md' },
+  { id: 'happywan', guide: 'reference-happywan.md' },
   { id: 'seedance-2.5', guide: 'reference-seedance-2-5.md' },
   { id: 'seedance-2', guide: 'reference-seedance.md' },
   { id: 'kling-v4.5', guide: 'reference-kling.md' },
@@ -162,6 +168,7 @@ function sha256(value) {
 // Longest-first so `slates-prompting-kling-v3` cannot be partly eaten.
 const crossRefs = [
   ['slates-prompting-seedance-2-5', 'reference-seedance-2-5.md'],
+  ['slates-prompting-happywan', 'reference-happywan.md'],
   ['slates-prompting-gpt-image-2-6', 'reference-gpt-image-2-6.md'],
   ['slates-prompting-seedream-5-5', 'reference-seedream-5-5.md'],
   ['slates-prompting-omni-flash', 'reference-omni-flash.md'],

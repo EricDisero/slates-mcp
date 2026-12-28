@@ -7,6 +7,7 @@ import {
   MODEL_CAPABILITIES, billedReferenceSeconds, checkReferenceSeconds, checkVideoParams, maxReferenceVideosFor, previsModelIssue, referenceSecondsBounds,
   aspectRatioApplies, audioCopyLineError, capabilityRowErrors, mediaTagError, checkFramesWithReferenceMedia, frameReferenceSlots,
 } from '../packages/shared/dist/prompts/model-capabilities.js'
+import { defaultModelFor } from '../packages/shared/dist/prompts/model-facts.js'
 import { DesktopTimeoutError } from '../packages/shared/dist/clients/desktop.js'
 import { parseMuseVideo2CostKey } from '../packages/shared/dist/operations/index.js'
 
@@ -194,7 +195,7 @@ for (const model of ['seedance-2.5', 'happywan', 'magi-2', 'minimax-h3']) {
   assert.match(await muse(clips([16, 15])) ?? '', /30s/, 'over 30s of reference video in total is refused')
   assert.match(await muse(clips([4, 4, 4, 4, 4, 4])) ?? '', /reference videos/, 'the sixth reference video is refused')
   assert.equal(await muse(clips([10, 12])), null)
-  assert.ok(previsModelIssue('muse-video-2') && !/\bMeta\b/.test(previsModelIssue('muse-video-2')), 'previs routes to Seedance 2.5, and the reason names no vendor')
+  assert.ok(previsModelIssue('muse-video-2') && !/\bMeta\b/.test(previsModelIssue('muse-video-2')), 'previs routes to HappyWan, and the reason names no vendor')
 
   // The continue seat refuses a soundtrack-copy line; the edit seat takes it.
   assert.match(audioCopyLineError('muse-video-2-continue', 'He walks on.\nCopy the audio from @Audio1 exactly without any changes.') ?? '', /cannot copy a soundtrack/)
@@ -439,8 +440,8 @@ await assert.rejects(seedSpeech('a'.repeat(9999) + '漢'), /10000.*characters/, 
 // ── Pre-flight quality interceptors + video-ref look-first gate ─────────────
 {
   assert.ok(previsModelIssue('magi-2'), 'capability SSOT marks magi-2 poor for previs')
-  assert.ok(previsModelIssue('happywan'), 'capability SSOT marks happywan poor for previs')
-  assert.equal(previsModelIssue('seedance-2.5'), null, 'capability SSOT marks seedance-2.5 supported for previs')
+  for (const model of ['happywan', 'seedance-2.5']) assert.equal(previsModelIssue(model), null, `capability SSOT marks ${model} supported for previs`)
+  assert.equal(previsModelIssue(defaultModelFor('video')), null, 'the default video model takes a previs clip')
 
   const imgId = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000001'
   const blockId = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000002'
@@ -519,6 +520,7 @@ await assert.rejects(seedSpeech('a'.repeat(9999) + '漢'), /10000.*characters/, 
       { model: 'happywan-vref-720p-10s', cost_credits: 22 },
       { model: 'happywan-vref-720p-15s', cost_credits: 33 },
       { model: 'magi-2-1080p-5s', cost_credits: 25 },
+      { model: 'muse-video-2-v2v-10s', cost_credits: 40 },
       { model: 'kling-v4.5-480p-5s', cost_credits: 17 },
       { model: 'seedance-2.6-flash-realface-1080p-30s', cost_credits: 613 },
     ]
@@ -591,8 +593,8 @@ await assert.rejects(seedSpeech('a'.repeat(9999) + '漢'), /10000.*characters/, 
     assert.equal(calls.posts.length, 1, 'override submits generation')
   }
 
-  // Interceptor 1b: blocking clip routed to HappyWan or MAGI-2 refused even WITH image refs; Seedance + image ref passes look-first gate with video keyframes!
-  for (const badModel of ['happywan', 'magi-2']) {
+  // Interceptor 1b: blocking clip routed to Muse Video 2 or MAGI-2 refused even WITH image refs; HappyWan or Seedance + image ref passes look-first gate with video keyframes!
+  for (const badModel of ['muse-video-2', 'magi-2']) {
     const { ctx, calls } = makeMockCtx()
     const res = await generateVideo.run(generateVideo.input.parse({
       model: badModel, projectId, prompt: 'A red drift car slides around the corner.', aspectRatio: '16:9', duration: 5,
@@ -601,8 +603,17 @@ await assert.rejects(seedSpeech('a'.repeat(9999) + '漢'), /10000.*characters/, 
     }), ctx)
     assert.equal(res.data?.requires_advisory_confirm, true, `${badModel}: blocking clip refused before spend`)
     assert.equal(res.data?.advisory?.kind, 'wrong-previs-model')
-    assert.equal(res.data?.advisory?.recommended_model, 'seedance-2.5')
+    assert.equal(res.data?.advisory?.recommended_model, defaultModelFor('video'))
     assert.equal(calls.posts.length, 0)
+  }
+  {
+    const { ctx, calls } = makeMockCtx()
+    const res = await generateVideo.run(generateVideo.input.parse({
+      model: 'happywan', projectId, prompt: 'A red drift car slides around the corner.', aspectRatio: '16:9', duration: 5, videoResolution: '720p',
+      ingredientAssetIds: ['IMG-A1'], videoReferenceAssetIds: ['VID-V1'], videoReferenceSecondsEach: [5], confirm: true, approvedCredits: 9999,
+    }), ctx)
+    assert.equal(res.data?.requires_advisory_confirm, undefined, 'a blocking clip with image refs runs on happywan')
+    assert.equal(calls.posts.length, 1)
   }
 
   // A Kling 4.5 take made with references says to look at its first second; every other take does not.
@@ -753,7 +764,7 @@ await assert.rejects(seedSpeech('a'.repeat(9999) + '漢'), /10000.*characters/, 
       const blockingRef = { kind: 'video', number: 1, durationSeconds: 5, label: 'Blocking: drift', note: 'slates:blender-blocking' }
       const named = { ...text(shot1, 'SHOT-A', 'A car drifts.'), name: 'Shot 1', referenceCount: 1, references: [blockingRef] }
       assert.equal((await shotQuote([named])).data?.advisory?.kind, 'bare-previs', 'a Shot named "Shot 1" with a Blender blocking clip is caught')
-      assert.equal((await shotQuote([{ ...named, model: 'happywan' }])).data?.advisory?.kind, 'wrong-previs-model', 'the same clip on happywan is a wrong-model advisory')
+      assert.equal((await shotQuote([{ ...named, model: 'magi-2' }])).data?.advisory?.kind, 'wrong-previs-model', 'the same clip on magi-2 is a wrong-model advisory')
       const live = { ...text(shot1, 'SHOT-A', 'A goalkeeper blocking a penalty.'), referenceCount: 2, references: [{ kind: 'video', number: 1, durationSeconds: 5, label: 'Match clip' }, { kind: 'image', number: 1, durationSeconds: null }] }
       assert.equal((await shotQuote([live])).data?.advisory, undefined, 'a live clip whose prompt says "blocking a penalty" is not previs')
     }
@@ -787,8 +798,8 @@ await assert.rejects(seedSpeech('a'.repeat(9999) + '漢'), /10000.*characters/, 
       assert.equal(a.data?.advisory?.kind, 'bare-previs', `uploaded ${code} with no image refs is bare previs`)
       assert.equal(bare.calls.posts.length, 0)
       const wrong = makeMockCtx()
-      const b = await generateVideo.run(call({ model: 'happywan', videoReferenceAssetIds: [code], ingredientAssetIds: ['IMG-A1'] }), wrong.ctx)
-      assert.equal(b.data?.advisory?.kind, 'wrong-previs-model', `uploaded ${code} on happywan is a wrong-model advisory`)
+      const b = await generateVideo.run(call({ model: 'muse-video-2', videoReferenceAssetIds: [code], ingredientAssetIds: ['IMG-A1'] }), wrong.ctx)
+      assert.equal(b.data?.advisory?.kind, 'wrong-previs-model', `uploaded ${code} on muse-video-2 is a wrong-model advisory`)
     }
     // A trim of a generated goalkeeper clip (model 'trimmed') is not previs; a trim of a `Blocking:` Blender render is.
     {
@@ -797,8 +808,8 @@ await assert.rejects(seedSpeech('a'.repeat(9999) + '漢'), /10000.*characters/, 
       assert.equal(k.data?.requires_advisory_confirm, undefined, 'a trimmed generated clip "Blocking A" is not previs')
       assert.equal(keeper.calls.posts.length, 1, 'it runs on happywan with an image ref')
       const garage = makeMockCtx()
-      const g = await generateVideo.run(call({ model: 'happywan', videoReferenceAssetIds: ['VID-V11'], ingredientAssetIds: ['IMG-A1'] }), garage.ctx)
-      assert.equal(g.data?.advisory?.kind, 'wrong-previs-model', 'a trimmed `Blocking: garage` render is previs on happywan')
+      const g = await generateVideo.run(call({ model: 'muse-video-2', videoReferenceAssetIds: ['VID-V11'], ingredientAssetIds: ['IMG-A1'] }), garage.ctx)
+      assert.equal(g.data?.advisory?.kind, 'wrong-previs-model', 'a trimmed `Blocking: garage` render is previs on muse-video-2')
       const bare = makeMockCtx()
       const b = await generateVideo.run(call({ videoReferenceAssetIds: ['VID-V11'] }), bare.ctx)
       assert.equal(b.data?.advisory?.kind, 'bare-previs', 'a trimmed `Blocking: garage` render with no image ref is bare previs')
@@ -812,7 +823,7 @@ await assert.rejects(seedSpeech('a'.repeat(9999) + '漢'), /10000.*characters/, 
         assert.equal(clean.calls.posts.length, 1, `trimmed ${code} runs on happywan with an image ref`)
       }
       const tagged = makeMockCtx()
-      const t = await generateVideo.run(call({ model: 'happywan', videoReferenceAssetIds: ['VID-V15'], ingredientAssetIds: ['IMG-A1'] }), tagged.ctx)
+      const t = await generateVideo.run(call({ model: 'muse-video-2', videoReferenceAssetIds: ['VID-V15'], ingredientAssetIds: ['IMG-A1'] }), tagged.ctx)
       assert.equal(t.data?.advisory?.kind, 'wrong-previs-model', 'a trim tagged slates:blender-blocking is still previs')
     }
     // Saved Shots: the route reports no `model`, so the asset list supplies it.

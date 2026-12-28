@@ -2635,7 +2635,7 @@ export const listAvailableModels: Operation<{ filter?: string }> = {
 // in prose that can drift).
 export const VIDEO_MODELS = [
   'seedance-2',
-  // Seedance 2.5 is the DEFAULT video model (Eric, 2026-09-13): 30s takes, 30
+  // Seedance 2.5 (the default until HappyWan, 2026-12-28): 30s takes, 30
   // image references, audio-only references, up to 1080p (2026-08-24). 2.0 stays
   // beside it as the 4K seat, cheaper at every shared tier. 2.5's EDIT row is
   // not here; edit models live on slates_edit_video, same as the Omni Flash ones.
@@ -2651,7 +2651,7 @@ export const VIDEO_MODELS = [
   // It replaced 1.1 (`omni-flash`, in RETIRED_MODELS) seat for seat; a desktop
   // without `video-models-v2` gets the 1.1 seat (`desktopModelId`).
   'omni-flash-1-2',
-  // HappyWan (Alibaba, replaced Wan 3.0 on 2026-12-07): 2-45s at 480p-1080p,
+  // HappyWan (Alibaba, replaced Wan 3.0 on 2026-12-07): 2-45s at 480p-4K,
   // sound on or off, first/last frame OR references (50 images, 10 videos, 10
   // audio clips). Reference video seconds bill on top of output seconds (`-vref-`).
   'happywan',
@@ -2681,6 +2681,8 @@ export const VIDEO_MODELS = [
 ] as const
 
 type VideoModel = (typeof VIDEO_MODELS)[number]
+/** The default video seat, READ from `tier`: where the previs advisories send a clip. */
+const DEFAULT_VIDEO_MODEL = defaultModelFor('video') as VideoModel
 
 // ── Capability-derived param vocabulary + guard ─────────────────
 //
@@ -6816,8 +6818,7 @@ function resolveVideoModel(raw: string): {
     'seedance-2-0': 'seedance-2',
     // ⚠️ The 2.5 spellings must resolve to 2.5, and the BARE `seedance` keeps
     // resolving to 2.0: every published CLI and MCP build that sends it expects
-    // the 4K seat, and 2.5 rejects 4K. The default video model is 2.5 (tier in
-    // MODEL_FACTS, 2026-09-13); an agent names it as `seedance-2.5`.
+    // the 4K seat. An agent names 2.5 as `seedance-2.5`.
     'seedance-2.5': 'seedance-2.5',
     'seedance-25': 'seedance-2.5',
     'seedance-2-5': 'seedance-2.5',
@@ -7708,17 +7709,17 @@ export const generateVideo: Operation<{
       if (!input.confirmAdvisory && (modelIssue || bareBlocking)) {
         let recommendedCredits: number | undefined
         if (modelIssue) {
-          const seedanceRes = input.videoResolution && ['480p', '720p', '1080p', '4k'].includes(input.videoResolution)
+          const previsRes = input.videoResolution && ['480p', '720p', '1080p', '4k'].includes(input.videoResolution)
             ? input.videoResolution
             : '720p'
-          const seedanceKey = videoCostKey({
-            model: 'seedance-2.5',
+          const previsKey = videoCostKey({
+            model: DEFAULT_VIDEO_MODEL,
             duration: input.duration,
-            videoResolution: seedanceRes,
+            videoResolution: previsRes,
             sound: input.sound,
             videoReferenceSecondsEach: referenceClips,
           })
-          recommendedCredits = await besides(seedanceKey)
+          recommendedCredits = await besides(previsKey)
         }
         const codes = resolvedVideoRefs
           .map((r) => r?.code ?? r?.label ?? r?.id)
@@ -7729,7 +7730,7 @@ export const generateVideo: Operation<{
           parts.push(
             `${modelIssue}` +
               (recommendedCredits != null
-                ? ` Current call (${input.model}): ${fmtCredits(totalCents)}; seedance-2.5: ${fmtCredits(recommendedCredits)}.`
+                ? ` Current call (${input.model}): ${fmtCredits(totalCents)}; ${DEFAULT_VIDEO_MODEL}: ${fmtCredits(recommendedCredits)}.`
                 : ` Current call (${input.model}): ${fmtCredits(totalCents)}.`)
           )
         }
@@ -7739,9 +7740,9 @@ export const generateVideo: Operation<{
           )
         }
         const action = modelIssue && bareBlocking
-          ? 'Switch to seedance-2.5 and attach character/location/look image refs (quote setup costs with slates_estimate_generation_cost), or inform the user and pass confirmAdvisory=true to run as requested.'
+          ? `Switch to ${DEFAULT_VIDEO_MODEL} and attach character/location/look image refs (quote setup costs with slates_estimate_generation_cost), or inform the user and pass confirmAdvisory=true to run as requested.`
           : modelIssue
-            ? 'Switch model to seedance-2.5 (quote with slates_estimate_generation_cost), or inform the user and pass confirmAdvisory=true to run as requested.'
+            ? `Switch model to ${DEFAULT_VIDEO_MODEL} (quote with slates_estimate_generation_cost), or inform the user and pass confirmAdvisory=true to run as requested.`
             : `Generate or attach character/location/look image refs (quote with slates_estimate_generation_cost; this video call alone is ${fmtCredits(totalCents)}), or inform the user and pass confirmAdvisory=true to run without image refs.`
         return ok({
           requires_clarification: true,
@@ -7749,7 +7750,7 @@ export const generateVideo: Operation<{
           advisory: {
             kind: modelIssue ? 'wrong-previs-model' : 'bare-previs',
             model: input.model,
-            recommended_model: modelIssue ? 'seedance-2.5' : input.model,
+            recommended_model: modelIssue ? DEFAULT_VIDEO_MODEL : input.model,
             estimated_credits: totalCents,
             ...(recommendedCredits != null ? { recommended_credits: recommendedCredits } : {}),
             missing_image_refs: bareBlocking,
@@ -16619,7 +16620,7 @@ export const generateFromShots: Operation<{
           override_param: 'confirmAdvisory',
           message:
             `Advisory (0 credits spent): Shot(s) ${codes.join(', ')} route a blocking/previs clip to a model that ignores grey-box blocking (${wrongPrevis[0].model}). ` +
-            `Switch those Shots to seedance-2.5 before firing (${fmtCredits(total)} total), or inform the user and pass confirmAdvisory=true to run as saved.`,
+            `Switch those Shots to ${DEFAULT_VIDEO_MODEL} before firing (${fmtCredits(total)} total), or inform the user and pass confirmAdvisory=true to run as saved.`,
         }
       } else if (barePrevis.length > 0) {
         const codes = barePrevis.map((s) => s.code ?? s.name ?? s.id)
@@ -17134,7 +17135,7 @@ export function resolveGuideTopic(topic: string): string | null {
   }
   // ⚠️ 2.5 BEFORE the generic `seedance` prefix — the same ordering trap as
   // seed-audio-before-seedance above. 2.0 is matched by its number, and a bare
-  // `seedance` opens the default model's guide, 2.5.
+  // `seedance` opens the 2.5 guide.
   if (
     t.startsWith('seedance-2.5') ||
     t.startsWith('seedance-25') ||
