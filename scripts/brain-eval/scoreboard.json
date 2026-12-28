@@ -1,17 +1,17 @@
 {
   "about": "The approved brain's slates-mcp commit, slates-api commit and brain hash. brain-review.mjs --approve moves both repos' pins once the free checks pass, --back returns them to `previous`.",
-  "approvedCommit": "7c84034",
-  "approvedBrainHash": "8f6d06fdecd8f261",
-  "approvedApiCommit": "721344019f9b00ce30a4da5c9f9b593e9dea285c",
+  "approvedCommit": "3c883cd",
+  "approvedBrainHash": "d7a1320280d7a078",
+  "approvedApiCommit": "e0f23f6d8989d885e1e20f545116a0a7f3fa7687",
   "approvedOn": "2026-12-28",
   "lastApproval": {
-    "from": "9586144",
-    "why": "The guides teach what 1.6.29 adds: hiding a face, cut-outs with glow, movement, character voices, recording and bringing in a timeline, each from a test on real footage"
+    "from": "7c84034",
+    "why": "1.6.30: agents' wrong calls now work or say what to send (asset codes, box and clip fields, short tool names, spare project ids), and the 1.6.30 manual"
   },
   "previous": {
-    "approvedCommit": "9586144",
-    "approvedBrainHash": "c2765110135f2973",
-    "approvedApiCommit": "39f6217df010db5ff4fe65ddb50cc8c374eb1690",
-    "approvedOn": "2026-12-26"
+    "approvedCommit": "7c84034",
+    "approvedBrainHash": "8f6d06fdecd8f261",
+    "approvedApiCommit": "721344019f9b00ce30a4da5c9f9b593e9dea285c",
+    "approvedOn": "2026-12-28"
   }
 }
