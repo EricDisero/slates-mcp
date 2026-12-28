@@ -7712,14 +7712,23 @@ export const generateVideo: Operation<{
           const previsRes = input.videoResolution && ['480p', '720p', '1080p', '4k'].includes(input.videoResolution)
             ? input.videoResolution
             : '720p'
-          const previsKey = videoCostKey({
-            model: DEFAULT_VIDEO_MODEL,
-            duration: input.duration,
-            videoResolution: previsRes,
-            sound: input.sound,
-            videoReferenceSecondsEach: referenceClips,
-          })
-          recommendedCredits = await besides(previsKey)
+          // The desktop measures the clip, whose seconds bill too and which the caller may leave out. Without that
+          // measure and without the caller's own, no price is named: it would leave the clip out.
+          const previsKey = desktopQuotes
+            ? await desktop.quote<{ costKey: string }>('/agent/generation/video-quote', 'request', {
+                ...request, model: DEFAULT_VIDEO_MODEL, videoResolution: previsRes,
+                seedanceFace: undefined, seedanceRealFace: undefined, seedanceDraft: undefined, batch: undefined,
+              }).then((q) => q.costKey, () => null)
+            : referenceClips.length === videoRefIds.length
+              ? videoCostKey({
+                  model: DEFAULT_VIDEO_MODEL,
+                  duration: input.duration,
+                  videoResolution: previsRes,
+                  sound: input.sound,
+                  videoReferenceSecondsEach: referenceClips,
+                })
+              : null
+          if (previsKey) recommendedCredits = await besides(previsKey)
         }
         const codes = resolvedVideoRefs
           .map((r) => r?.code ?? r?.label ?? r?.id)
@@ -16620,7 +16629,7 @@ export const generateFromShots: Operation<{
           override_param: 'confirmAdvisory',
           message:
             `Advisory (0 credits spent): Shot(s) ${codes.join(', ')} route a blocking/previs clip to a model that ignores grey-box blocking (${wrongPrevis[0].model}). ` +
-            `Switch those Shots to ${DEFAULT_VIDEO_MODEL} before firing (${fmtCredits(total)} total), or inform the user and pass confirmAdvisory=true to run as saved.`,
+            `Switch those Shots to ${DEFAULT_VIDEO_MODEL} before firing (as saved, this batch costs ${fmtCredits(total)}; quote again after the switch), or inform the user and pass confirmAdvisory=true to run as saved.`,
         }
       } else if (barePrevis.length > 0) {
         const codes = barePrevis.map((s) => s.code ?? s.name ?? s.id)

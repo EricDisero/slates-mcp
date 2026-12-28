@@ -606,6 +606,24 @@ await assert.rejects(seedSpeech('a'.repeat(9999) + '漢'), /10000.*characters/, 
     assert.equal(res.data?.advisory?.recommended_model, defaultModelFor('video'))
     assert.equal(calls.posts.length, 0)
   }
+  // The switch it recommends is priced with the clip's seconds, which bill too: the desktop's measure when it can quote,
+  // the caller's own when it cannot, and no price at all with neither.
+  for (const [measures, own, credits] of [[true, undefined, 22], [false, [5], 22], [true, 'refused', undefined]]) {
+    const { ctx } = makeMockCtx()
+    const desktop = ctx.desktop()
+    const quoted = { ...ctx, desktop: () => ({ ...desktop,
+      hasCapability: async (name) => name === 'video-quote' ? measures : desktop.hasCapability(name),
+      quote: async (path, key, body) => {
+        if (path !== '/agent/generation/video-quote') return desktop.quote(path, key, body)
+        if (body.model === 'happywan' && own === 'refused') throw new Error('cannot price that')
+        return body.model === 'happywan' ? { costKey: 'happywan-vref-720p-10s', credits: 22 } : { costKey: 'muse-video-2-v2v-10s', credits: 40 }
+      } }) }
+    const res = await generateVideo.run(generateVideo.input.parse({
+      model: 'muse-video-2', projectId, prompt: 'A red drift car slides around the corner.', aspectRatio: '16:9', duration: 5, videoResolution: '720p',
+      ingredientAssetIds: ['IMG-A1'], videoReferenceAssetIds: ['VID-V1'], ...(Array.isArray(own) ? { videoReferenceSecondsEach: own } : {}),
+    }), quoted)
+    assert.equal(res.data?.advisory?.recommended_credits, credits, `advice priced with ${measures ? 'the desktop\'s' : 'the caller\'s'} measure`)
+  }
   {
     const { ctx, calls } = makeMockCtx()
     const res = await generateVideo.run(generateVideo.input.parse({

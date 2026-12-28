@@ -513,6 +513,8 @@ export interface ModelCapability {
   /** Per-file reference-audio bounds, independently of the combined cap. */
   referenceSecondsTolerance?: number
   referenceVideoDuration?: { min: number; max: number }
+  /** Mean frame rates the provider takes on a reference video; the desktop re-encodes a clip outside them. */
+  referenceVideoFps?: { min: number; max: number }
   referenceAudioDuration?: { min: number; max: number }
   aspectRatios: AspectRatio[]
   /** Provider-keyed overrides. `fal` is the one that matters — see AGENT_ROUTE_PROVIDER. */
@@ -696,6 +698,7 @@ const SEEDANCE_26_COMMON: ModelCapability = {
   duration: { min: 4, max: 30, mode: 'continuous' },
   maxReferenceVideoSeconds: 30,
   maxReferenceAudioSeconds: 30,
+  referenceVideoFps: { min: 24, max: 60 },
   referenceVideoSecondsBasis: 'billed',
   minReferenceVideoSeconds: 2,
 }
@@ -923,6 +926,8 @@ export const MODEL_CAPABILITIES: Record<string, ModelCapability> = {
     maxReferenceVideoSeconds: 45,
     maxReferenceAudioSeconds: 45,
     referenceSecondsTolerance: 0,
+    maxReferenceVideoBytes: 100_000_000,
+    referenceVideoFps: { min: 24, max: 60 },
     // The One run film (2026-12-27): a 20s take followed its grey 3D plan throughout.
     previsSupport: 'supported',
   },
@@ -1068,6 +1073,7 @@ export const MODEL_CAPABILITIES: Record<string, ModelCapability> = {
     aspectRatios: SEEDANCE_ASPECT_RATIOS,
     videoResolution: { options: ['480p', '720p', '1080p', '4k'], default: '1080p' },
     duration: { min: 4, max: 15, mode: 'continuous' },
+    referenceVideoFps: { min: 24, max: 60 },
     maxIngredientImages: 9,
     maxReferenceVideos: 3,
     maxReferenceAudio: 3,
@@ -1116,6 +1122,7 @@ export const MODEL_CAPABILITIES: Record<string, ModelCapability> = {
     videoResolution: { options: ['480p', '720p', '1080p', '4k'], default: '720p' },
     draftFinishResolutions: ['1080p', '4k'],
     duration: { min: 4, max: 30, mode: 'continuous' },
+    referenceVideoFps: { min: 24, max: 60 },
     maxIngredientImages: 30,
     maxReferenceVideos: 10,
     maxReferenceAudio: 10,
@@ -1153,6 +1160,7 @@ export const MODEL_CAPABILITIES: Record<string, ModelCapability> = {
     // in dark clothing in @Video 1 with @Image 2"). Wired in slate's
     // `generation/handlers/edit-video.ts` (BytePlus `role: 'reference_image'`
     // items + EvoLink `image_urls`) and V2V Video Brush / Swap Person / Location.
+    referenceVideoFps: { min: 24, max: 60 },
     maxIngredientImages: 5,
     // NO multimodal reference caps, deliberately: on an edit row the clip IS the
     // canvas and arrives through `sourceVideo`, not as a reference.
