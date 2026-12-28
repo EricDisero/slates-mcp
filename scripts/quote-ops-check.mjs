@@ -293,7 +293,7 @@ try {
     answer = { success: false, error: 'The model refused it' }
     await assert.rejects(editVideo.run({ ...call, background: false, confirm: true, approvedCredits: 60 }, ctx), /The model refused it/)
     const thrown = readFileSync(new URL('../packages/shared/src/operations/index.ts', import.meta.url), 'utf8').split(/\r?\n/)
-      .flatMap((line, i, lines) => /throw new Error\(result\.error \?\?/.test(line) ? [lines.slice(Math.max(0, i - 5), i).join('\n')] : [])
+      .flatMap((line, i, lines) => /throw new (?:GenerationFailed)?Error\(result\.error \?\?/.test(line) ? [lines.slice(Math.max(0, i - 5), i).join('\n')] : [])
     assert.deepEqual([thrown.length, thrown.filter((before) => !/stillArriving\(/.test(before)).length], [6, 0], 'image, edit image, grid cells, video, audio and edit video each read it before they call the run failed')
     console.log('quote-ops: a paid result still being fetched is told as one to wait for')
   }

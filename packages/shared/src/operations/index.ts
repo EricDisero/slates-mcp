@@ -10796,7 +10796,7 @@ export const saveMySfx: Operation<{ projectId: string; assetId: string; name?: s
 export const reorderClips: Operation<{ trackId: string; clipIds: string[] }> = {
   id: 'slates_reorder_clips',
   description:
-    "Reorder the clips on one timeline track. Pass every clip id on that track, once each, in the order they should play: one left out, one from another track (a linked sound's) or one sent twice is refused. Clips are repacked back-to-back from frame 0 (existing gaps are removed). For video and audio tracks; move a title, logo or graphic with slates_edit_timeline_clips (move). The answer says whether linked sound moved too, or still has to be put in the same order. Get current clip ids from slates_get_timeline.",
+    "Reorder the clips on one timeline track. Pass every clip id on that track, once each, in the order they should play: one left out, one from another track (a linked sound's) or one sent twice is refused. Clips are repacked back-to-back from frame 0 (existing gaps are removed). For video and audio tracks, and photos that fill the frame back to back on an overlay track; move a title, logo or graphic with slates_edit_timeline_clips (move). The answer says whether linked sound moved too, or still has to be put in the same order. Get current clip ids from slates_get_timeline.",
   input: z.object({
     trackId: z.string().uuid(),
     clipIds: z.array(z.string().uuid()).min(1),
@@ -12676,10 +12676,14 @@ const boxInput = z.object({
   clipBox: z.object(boxSides).strict().optional(),
 }).strict()
 const boxKeyInput = boxInput.extend({ frame: z.number().min(0), timelineFrame: z.boolean().optional(), easing: keyframeEasing.optional() }).strict()
+/** The same object as a field beside it, held to the same shape: its fields are not listed a second time, which every session would load. */
+const asAbove = <T extends z.ZodTypeAny>(shape: T): z.ZodType<z.infer<T>> => z.record(z.unknown()).superRefine((value, ctx) => {
+  for (const issue of shape.safeParse(value).error?.issues ?? []) ctx.addIssue(issue)
+}) as unknown as z.ZodType<z.infer<T>>
 const boxWords = 'Where the picture goes in the finished frame: x and y are its left and top, unit px, or frac for 0 to 1 of the frame (told from the numbers when left out). fit cover (default) fills the box and crops, contain shows the whole picture; focusX and focusY, 0 to 1, choose what a crop keeps; clipBox cuts the picture to a second box.'
-const boxKeysWords = "The box moving: the same fields with frame, counted from the clip's start (timelineFrame: true counts on the timeline), and easing to the next key."
+const boxKeysWords = "The box moving: the same fields with frame, counted from the clip's start (timelineFrame: true counts on the timeline), and easing to the next key (linear, ease, ease-in, ease-out, ease-in-out, hold or { cubicBezier: [x1, y1, x2, y2] })."
 
-const APPLY_CLIP_WORDS = 'What it shows: assetId (a code or id) for a video or sound; on an overlay track a picture is { kind: "image", assetId }, a graphic { html, variables }, a title { kind: "text", overlay: { text, style, x, y, size, color } } (an older Slates takes titles only through slates_add_text_clip). ' +
+const APPLY_CLIP_WORDS = 'What it shows: assetId (a code or id) for a video or sound; on an overlay track a picture is { kind: "image", assetId }, a graphic { html, variables }, a title { kind: "text", overlay: { text, style, x, y, size, color } }. ' +
   'When: startFrame or startSec (default 0), then durationSec, durationFrames, or endFrame, which is a place on the timeline after the start. Which part of the file: sourceInSec, sourceOutSec, or sourceInFrame, sourceOutFrame in its own frames. ' +
   'Also speed, reversed, volume, muted, opacity, scale, positionX, positionY, fadeInFrames, fadeOutFrames, audioFadeInFrames, audioFadeOutFrames, box and boxKeys as slates_fit_box has them, keyframes { property: [{ frame, value, easing }] }, look, reframes, ref, attachTo. Any other field is refused.'
 
@@ -12771,14 +12775,14 @@ export const fitBox: Operation<{
   id: 'slates_fit_box',
   billable: false,
   description:
-    'Place one or more timeline clips into exact output-space rectangles (split-screen panes, picture-in-picture, animated windows) using `frameLeft..frameBottom` + cover/contain `scale` and `position` in ONE transaction. Eliminates quadratic crop*scale drift and black seam gaps. Pass `{clipId, box | boxKeys}` or `items: [...]`. Free. Requires layered-editing; update Slates on capability refusal.',
+    'Place one or more timeline clips into exact output-space rectangles (split-screen panes, picture-in-picture, animated windows) using `frameLeft..frameBottom` + cover/contain `scale` and `position` in one transaction. Pass `{clipId, box | boxKeys}` or `items: [...]`. Free. Requires layered-editing; update Slates on capability refusal.',
   input: z.object({
     projectId: z.string().uuid().optional(),
     timelineId: z.string().min(1).optional(),
     clipId: z.string().uuid().optional(),
     box: boxInput.optional().describe(boxWords),
-    boxKeys: z.array(boxKeyInput).optional().describe(boxKeysWords),
-    items: z.array(z.object({ clipId: z.string().uuid(), box: boxInput.optional(), boxKeys: z.array(boxKeyInput).optional() }).strict()).min(1).optional().describe('Several clips at once, each with its own box or boxKeys.'),
+    boxKeys: z.array(asAbove(boxKeyInput)).optional().describe(boxKeysWords),
+    items: z.array(z.object({ clipId: z.string().uuid(), box: asAbove(boxInput).optional(), boxKeys: z.array(asAbove(boxKeyInput)).optional() }).strict()).min(1).optional().describe('Several clips at once, each with its own box or boxKeys, as those fields are above.'),
   }).strict(),
   async run(input, ctx) {
     await ctx.desktop().requireCapability('layered-editing', LAYERED_EDITING)
