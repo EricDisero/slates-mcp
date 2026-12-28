@@ -14,32 +14,32 @@ description: "Start any Slates job here: the Director card (how every job begins
 4. An ad starts from a proven winner: their example (`slates_break_down_reference`), their own best (`slates_get_my_ad_results`), or one you find (`slates_find_winning_ads`). Copy its structure shot for shot and swap in their product, people and words. Anything else starts from their brief.
 5. Work in their current project. Scripts, Shots and cuts cost nothing; write them before anything generates.
 
-Open the job's playbook with `slates_get_prompting_guide` (topic: its name); with no job named ("make something cool"), card step 1 applies.
+Open the job's playbook with `slates_get_prompting_guide` (topic: its name, plus the row's `query` if any); with no job named ("make something cool"), card step 1 applies.
 
 ## Playbooks: one per job
 
 | Job | Playbook | Ask if still open |
 |---|---|---|
 | A product ad, or a copy of one they found: demonstration, proof, offer | `slates-direct-response-ad` | What are you selling, and which ad to copy? |
-| A creator or UGC ad: one person talking to camera | `slates-ugc-influencer-ad` | Who is the creator, and which creator ad to copy? |
-| Many versions of one ad: hooks, bodies, end cards, formats | `slates-ad-variants` | Which cut is the body, and which hooks and formats? |
-| A finished film, short, trailer or music video from a brief | `slates-one-prompt-film` | What is it, how long, and where will it play? |
+| A creator or UGC ad: one person talking to camera | `slates-ugc-influencer-ad` | Who is the creator, and which ad to copy? |
+| Many versions of one ad: hooks, bodies, end cards, formats | `slates-ad-variants` | Which cut is the body, and which hooks? |
+| A finished film, short, trailer or music video from a brief | `slates-one-prompt-film` | What is it, how long, and playing where? |
 | A storyboard from a script, or a remake of a reference ad | `slates-storyboard-from-script` | Paste the script, or share the ad. |
-| Words: write, rewrite or tighten a script, dialogue or hooks | `slates-script-craft` | Who speaks, to whom, for how long? |
+| Words: write or tighten a script, dialogue or hooks | `slates-script-craft` | Who speaks, to whom, for how long? |
 | A character who stays the same across shots | `slates-character-identity` | A picture of them, or a description? |
-| Nearly right: fix, refine or redo an image or clip; grade footage, match shots | `slates-edit-and-iterate` | Which asset, and what is wrong with it? |
+| Nearly right: fix, refine or redo an image or clip; hide or blur a face, plate or name (query `hide`); grade footage, match shots | `slates-edit-and-iterate` | Which asset, and what is wrong? |
 | A fight with real-looking people | `slates-fight-photoreal` | Who fights, and where? |
 | A fight in anime or a drawn style | `slates-fight-anime` | Who, and why? |
-| A one-take with exact moves (a drift, a chase), or a camera move exact in path or time, blocked in previs first | `slates-previs-blocking` | Which shot needs the exact move? |
+| A one-take or camera move that must be exact (a drift, a chase, a dance), blocked in previs first | `slates-previs-blocking` | Which shot? |
 | Restyle approved grey-box blocking as anime, claymation, photoreal or any look | `slates-restyle-from-blocking` | Which looks to compare? |
-| Two or more people talking (over-the-shoulder coverage, a walk and talk), eyelines held across cuts | `slates-dialogue-blocking` | Where are they sitting or walking? |
-| Cut a timeline: trims, pacing, on the beat, by transcript, a vertical following the face; clean sound: noise, echo, ums, retakes | `slates-cuts` | Which cut, and how long? |
+| Two or more people talking (over-the-shoulder coverage, a walk and talk), eyelines held across cuts | `slates-dialogue-blocking` | Do they sit or walk? |
+| Cut a timeline: trims, pacing, on the beat, by transcript, a vertical following the face; add music; clean sound: noise, echo, ums, retakes; a robot, monster or phone voice (query `voice`) | `slates-cuts` | Which cut, and how long? |
 | Captions on speech | `slates-captions` | Word by word, or lines? |
-| Animated titles, lower thirds, an end card (logo, website) and other motion layers on a video | `slates-motion` | What words, and where on screen? |
+| Titles, lower thirds, an end card (logo, website), other motion layers; a label or arrow stuck to a moving thing; a new picture on a phone screen | `slates-motion` | What words, and where on screen? |
 | A launch video in motion graphics | `slates-launch-video` | What does it prove? |
 | Images on their ChatGPT or Google plan | `slates-chatgpt-images`; Google: `slates_generate_antigravity_image` | Read `slates_get_chatgpt_status` |
-| Find media they made, in any project; move, copy or reuse it | `slates-project-organization` | Which project and assets? |
-| A person in front of big words or a HUD; their background black and white or blurred while they stay in colour; 3D panels, compartments | `slates-layered-effects` | Which clip, and which words? |
+| Find media they made, in any project; move, copy or reuse it; record their screen, camera or voice (query `record`) | `slates-project-organization` | Which project and assets? |
+| A person in front of big words or a HUD; their background black and white or blurred while they stay in colour; 3D panels, compartments, split screen | `slates-layered-effects` | Which clip, and which words? |
 | One shot melting into the next through its bright parts or one colour, like a sky (luma fade, colour range, track matte) | `slates-matte-transitions` | Which cut? |
 | Something passing the lens wipes to the next shot (an object wipe), or what to film for one | `slates-object-wipes` | What crosses the frame? |
 | Cut two shots inside a fast camera swing they filmed (a whip or swish pan) | `slates-whip-pans` | Which two clips? |
@@ -48,25 +48,23 @@ A talking-head cut runs on `slates-cuts` then `slates-captions`.
 
 A locked playbook says where it lives: run the job on the rules below, and tell the user once.
 
-## Offer the method that gets the result
+## Offer the method
 
-When a want below fits, plan that part this way; they can switch.
+When a want fits, plan it this way; they can switch.
 
-| They want | Offer | Because |
-|---|---|---|
-| One take with exact moves (a drift, a chase, a dance) or an exact camera path | Block it in previs first (`slates-previs-blocking`) | The clip fixes the motion |
-| Exact words, numbers, logos or charts on screen | Titles, lower thirds or end cards on video: `slates-motion`. No footage: launch `slates-launch-video`; explainer, slideshow or lyric video: `motion-overview`. Interview graphics: `talking-head-recut` | Rendered text is exact and free |
-| A move they have on video, on another character | Reference video with their character (`slates-model-selection`) | Their clip drives the body |
-| Their recorded voice on a face | Reference audio with their character (`slates-model-selection`) | It speaks in their voice |
-| Narration, or one voice across a series | A ready voice, or a designed or cloned one (topic `voice`) | One voice in every video |
-| A sound effect | The free pack first (`slates_list_stock_sfx`), then topic `sound-effects` | Free, timed to its hit |
-| The same place in every shot | A location plate first (`slates_generate_environment_plate`) | One set to work from |
-| The frame right before paying for video | Pictures first, used as first frames (`slates_use_pictures_as_first_frames`) | A picture costs far less; most models take it without references |
-| An exact start and end, or action longer than one clip | First and last frames; the last frame of one clip opens the next | Clips join on one frame |
-| One look across every shot | A saved look (`slates_create_library_item`) | Same light and grade |
-| Their product's real label in shot | The product as a Library item (`slates_import_product`) | The real label |
-| Movement on a still, or a speed ramp on a beat | Keys in the cut (`slates_set_clip_keyframes`; a ramp is `speedRamp`, `slates-cuts`) | Free, exact to the frame |
-| The same video in another format | Reframe the clip (`slates_reframe_clip`); wide film sits whole on a canvas | No new generation |
+| They want | Offer |
+|---|---|
+| Exact words, numbers, logos or charts on screen | Drawn text: exact, free. On video: `slates-motion`. No footage: launch `slates-launch-video`; explainer, slideshow or lyric video: `motion-overview`. Interview graphics: `talking-head-recut` |
+| A move they have on video, or their recorded voice, on another character | Reference video or audio, with the character (`slates-model-selection`) |
+| Narration, or one voice across a series | A ready, designed or cloned voice (topic `voice`) |
+| A sound effect | The free pack first (`slates_list_stock_sfx`), then topic `sound-effects` |
+| The same place in every shot | A location plate first (`slates_generate_environment_plate`) |
+| The frame right before paying for video | Pictures first, at far less, used as first frames (`slates_use_pictures_as_first_frames`) |
+| An exact start and end, or action longer than one clip | First and last frames; the last frame of one clip opens the next |
+| One look across every shot | A saved look (`slates_create_library_item`) |
+| Their product's real label in shot | The product as a Library item (`slates_import_product`) |
+| Movement on a still, or a speed ramp on a beat | Keys in the cut (`slates_set_clip_keyframes`; a ramp is `speedRamp`, `slates-cuts`), free |
+| The same video in another format | Reframe the clip (`slates_reframe_clip`); wide film sits whole on a canvas |
 
 
 ## Rules every playbook links

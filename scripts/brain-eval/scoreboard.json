@@ -1,17 +1,17 @@
 {
   "about": "The approved brain's slates-mcp commit, slates-api commit and brain hash. brain-review.mjs --approve moves both repos' pins once the free checks pass, --back returns them to `previous`.",
-  "approvedCommit": "9586144",
-  "approvedBrainHash": "c2765110135f2973",
-  "approvedApiCommit": "39f6217df010db5ff4fe65ddb50cc8c374eb1690",
-  "approvedOn": "2026-12-26",
+  "approvedCommit": "7c84034",
+  "approvedBrainHash": "8f6d06fdecd8f261",
+  "approvedApiCommit": "721344019f9b00ce30a4da5c9f9b593e9dea285c",
+  "approvedOn": "2026-12-28",
   "lastApproval": {
-    "from": "1e4c650",
-    "why": "Lessons audit of Eric's corrections, Dec 12 to 26: continuity in the finished cut, extra hands, soft pictures, uncut blows, room sound, no text echoing captions"
+    "from": "9586144",
+    "why": "The guides teach what 1.6.29 adds: hiding a face, cut-outs with glow, movement, character voices, recording and bringing in a timeline, each from a test on real footage"
   },
   "previous": {
-    "approvedCommit": "1e4c650",
-    "approvedBrainHash": "e11248260839e5d6",
-    "approvedApiCommit": "7fb8342eb8633713516465f2adb4633eb833f985",
+    "approvedCommit": "9586144",
+    "approvedBrainHash": "c2765110135f2973",
+    "approvedApiCommit": "39f6217df010db5ff4fe65ddb50cc8c374eb1690",
     "approvedOn": "2026-12-26"
   }
 }
