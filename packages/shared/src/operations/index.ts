@@ -404,6 +404,9 @@ function asksFirst(ctx: OperationContext, input: { confirm?: boolean; approvedCr
 /** A requestId as agents write one: a UUID, or a label of their own ("fox-take-2"). */
 const requestIdField = z.string().trim().min(1).max(200)
 
+/** A requestId that only a reply hands out. An agent that makes one up is told to leave it out, in place of "Invalid uuid", which it answered by making up another. */
+const replyIdField = z.string().uuid('Leave requestId out. It only asks again for a picture whose reply gave you a requestId, and nothing was made or charged by this call.')
+
 /** The id the desktop keeps for it. A label always becomes the same UUID for the same tool and project, so a repeat still finds its first run. */
 function requestUuid(tool: string, projectId: string, requestId: string): string {
   if (UUID_RE.test(requestId)) return requestId
@@ -4344,7 +4347,7 @@ export const generateCharacterIdentity: Operation<{
       .describe(`Image model for the sheet. Omit for the sheet tool's seat (${toolModelFor('character-sheet')}), which is what the app's own button uses. A real person's sheet goes on nano-banana-3; otherwise pass another only to compare seats side by side.`),
     confirm: z.boolean().optional().describe(CONFIRM_PARAM),
     approvedCredits: approvedCreditsField,
-    requestId: z.string().uuid().optional().describe(SHEET_REQUEST_ID_PARAM),
+    requestId: replyIdField.optional().describe(SHEET_REQUEST_ID_PARAM),
   }),
   run: keepingTheSheet(async (input, ctx) => {
     // 🚨 THE ROSTER GATE, WHICH THIS OP NEVER HAD. Its `model` enum offers
@@ -4406,7 +4409,7 @@ export const generateEnvironmentPlate: Operation<{
     userNotes: z.string().optional(),
     confirm: z.boolean().optional().describe(CONFIRM_PARAM),
     approvedCredits: approvedCreditsField,
-    requestId: z.string().uuid().optional().describe(SHEET_REQUEST_ID_PARAM),
+    requestId: replyIdField.optional().describe(SHEET_REQUEST_ID_PARAM),
   }),
   async run(input, ctx) {
     requireGuideRead(ctx, toolModelFor('environment-plate'))
@@ -5376,7 +5379,7 @@ export const generateImage: Operation<{
     confirm: z.boolean().optional().describe(CONFIRM_PARAM),
     confirmAdvisory: z.boolean().optional().describe(SHEET_ADVISORY_PARAM),
     approvedCredits: z.number().int().positive().optional().describe('With confirm=true: the approvedCredits a reply named (its quote, or a quote_exceeded price), once the user has approved it. The desktop counts @mention pictures as paid inputs on seedream-5-5 and runs nothing above it.'),
-    requestId: z.string().uuid().optional().describe('Headless only, never with a projectId: the requestId a reply named. The same call sent with it again returns the image that request bought, never a second one.'),
+    requestId: replyIdField.optional().describe('Headless only, never with a projectId: the requestId a reply named. The same call sent with it again returns the image that request bought, never a second one.'),
     folderId: z.string().uuid().nullable().optional().describe(`${FOLDER_DESCRIBE} Needs projectId.`),
   }),
   async run(input, ctx) {
