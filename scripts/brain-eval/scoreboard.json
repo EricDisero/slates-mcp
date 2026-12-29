@@ -1,17 +1,17 @@
 {
   "about": "The approved brain's slates-mcp commit, slates-api commit and brain hash. brain-review.mjs --approve moves both repos' pins once the free checks pass, --back returns them to `previous`.",
-  "approvedCommit": "f73e07d",
-  "approvedBrainHash": "ffffe3e96e1e1faf",
-  "approvedApiCommit": "e311b2cb623acca1bb048d3e2b066d8c84cf093d",
-  "approvedOn": "2026-12-28",
+  "approvedCommit": "581d86f",
+  "approvedBrainHash": "154b6d7f877033a8",
+  "approvedApiCommit": "fc50a54c16650101da2897c9d89c5dbe3ef3d84b",
+  "approvedOn": "2026-12-29",
   "lastApproval": {
-    "from": "1372e1b",
-    "why": "The dreamy look Eric picked: soft by default, stronger when asked"
+    "from": "f73e07d",
+    "why": "Eric, 2026-12-29: agents judge a result only when asked; previs blocks set the camera and the model does the acting"
   },
   "previous": {
-    "approvedCommit": "1372e1b",
-    "approvedBrainHash": "5a15eda6a734f407",
-    "approvedApiCommit": "1fd3d579aa421560616e36af0a55cc532296796b",
+    "approvedCommit": "f73e07d",
+    "approvedBrainHash": "ffffe3e96e1e1faf",
+    "approvedApiCommit": "e311b2cb623acca1bb048d3e2b066d8c84cf093d",
     "approvedOn": "2026-12-28"
   }
 }
