@@ -1,5 +1,5 @@
 import { CONFIRM_CREDITS } from './confirm-threshold.js'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { MAX_IMAGE_VARIATIONS, SHEET_TOOL_ASPECT_RATIO, SHEET_TOOL_GPT_QUALITY } from '../prompts/generation-policy.js'
 import { STYLE_LIBRARY, DEFAULT_STYLE_ID } from '../prompts/style-library.js'
 import { discoverGuides, guideCatalog, type GuideCatalogEntry } from '../prompts/guide-discovery.js'
@@ -401,6 +401,24 @@ function asksFirst(ctx: OperationContext, input: { confirm?: boolean; approvedCr
   return gate
 }
 
+/** A requestId as agents write one: a UUID, or a label of their own ("fox-take-2"). */
+const requestIdField = z.string().trim().min(1).max(200)
+
+/** The id the desktop keeps for it. A label always becomes the same UUID for the same tool and project, so a repeat still finds its first run. */
+function requestUuid(tool: string, projectId: string, requestId: string): string {
+  if (UUID_RE.test(requestId)) return requestId
+  const hex = createHash('sha256').update(`${tool}\n${projectId}\n${requestId}`).digest('hex')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`
+}
+
+/** Said when a connected account's answer never came. A failed try keeps its id, so asking under it can only report that failure. */
+const askAgain = (requestId: string) => (error: unknown): never => {
+  if (error instanceof Error && (error instanceof DesktopTimeoutError || (error instanceof DesktopUnreachableError && error.cutOff))) {
+    error.message += ` The image may still have been made: ask again with the same arguments and requestId=${requestId} to see it. For a new try, leave requestId out.`
+  }
+  throw error
+}
+
 /**
  * Whether asking under this requestId only fetches what it already ordered, so nobody is asked to approve that price
  * again. The desktop answers no whenever asking could send anything new. An older desktop cannot say, and asks as before.
@@ -643,41 +661,13 @@ const assetNoteField = z
 /** The `folderId` part of a generate or upload body: present only when the caller named one (null is the root). */
 const folderBody = (folderId: string | null | undefined): { folderId?: string | null } => (folderId === undefined ? {} : { folderId })
 
-// ── Vision QC pointers (the "quality-check with vision" rule, made structural) ──
+// ── What a finished result says ──
 //
-// QUALITY-CHECK is a POST-condition, so it cannot be gated the way a
-// pre-condition can. What it CAN have is a result the agent cannot avoid
-// reading, naming the exact op. Deliberately NOT an auto-fetch: that would
-// spend vision tokens on every generation whether review was wanted or not,
-// and the sandbox doctrine says the tool is available, not mandatory.
-//
-// ⚠️ These three differ because what the agent already HAS differs, and telling
-// it to re-fetch something already in front of it burns a turn for nothing:
-// a blocking image generation returns the pixels inline, a video generation
-// returns none, and a background submission has no asset yet.
-// The check is spelled out because looking was not enough: on 2026-10-07 the
-// agent received the pixels of a lighthouse with its lantern cut off by the top
-// edge, described the image, and called it on brief (fix-after-review, 2 of 8).
-const IMAGE_INLINE_REVIEW =
-  'The image is attached to this result — look at it against the brief before you describe it: ' +
-  'first the frame edges (is every subject whole, or is one cut off where the brief did not ask for a crop?), then each thing the brief named. ' +
-  'Any claim about how it LOOKS must come from pixels you actually received (slates-vision-feedback-loop).'
-const VIDEO_REVIEW_POINTER =
-  'You have NOT seen this clip: call slates_look_at_assets on the asset id above before ' +
-  'describing visible composition or identity. Sampled stills do not establish continuous motion, lip sync or sound; use actual playback through a capable host for those, or report them unreviewed.'
-const BACKGROUND_REVIEW_POINTER =
-  'When it completes, look at it before you describe it (slates_look_at_assets, pictures and clips). For audio, audition the saved file only through a host that can receive/listen to audio; otherwise report it unreviewed. Metadata does not establish voice similarity or delivery quality.'
-// The image saved, but reading it back off disk failed (best-effort fetch). The
-// agent has an asset and NO pixels, which is the one state where a quality
-// claim would be pure invention — so this branch has to say so rather than
-// fall through to no pointer at all.
-const IMAGE_FETCH_POINTER =
-  'The pixels could not be attached to this result: call slates_look_at_assets on the asset id ' +
-  'above before describing how it looks.'
-
-// Last line of every finished picture or video answer, after the asset.
-const LOOK_BEFORE_REPORT =
-  '\nLook at it before you report: name the one thing that still looks AI-made, or say it holds up, and offer one fix at its price. Do not send it without a yes.'
+// The person judges what they paid for; the agent hands it over and gives an opinion only when asked for one
+// (Eric, 2026-12-29: "The llm can judge only if they ask for it"). These lines used to tell every agent to open each
+// result, name what still looks AI-made and offer a paid fix.
+const IMAGE_ATTACHED = 'The image is attached to this result.'
+const BACKGROUND_HANDOVER = 'When it completes, hand it over.'
 
 // Early-return shape when a generation route accepted the job in background
 // mode ({ background: true } in the response). No inline-image fetch — the
@@ -700,7 +690,7 @@ function backgroundSubmitted(
         : `Call slates_get_generation_status with waitSeconds: 45 (it long-polls and returns on completion — ` +
           `never a rapid loop; video renders commonly take 1-5 minutes). `) +
       `${waiting ? 'What was sent survives an app restart; a Shot still waiting is not sent or charged if Slates closes first.' : 'Generations survive app restarts.'} ` +
-      BACKGROUND_REVIEW_POINTER +
+      BACKGROUND_HANDOVER +
       (note ? ` ${note}` : ''),
     data: { generationIds: ids, status: 'processing', ...extra },
   }
@@ -721,6 +711,17 @@ function stillArriving(what: string, r: { success?: boolean; status?: string; re
   const counts = paidUnits(0, generationIds.length || 1, r.refunded_count)
   return ok({ status: 'processing', generationIds, ...counts, cost_credits: unitCredits * counts.paid_count },
     `${what}: ${counts.paid_count} paid for and still downloading. ${counts.refunded_count ? `${counts.refunded_count} refunded. ` : ''}Call slates_get_generation_status with waitSeconds 45${generationIds.length ? ` and ${generationIds.join(', ')}` : ''}. Do not make ${counts.paid_count === 1 ? 'it' : 'them'} again.`)
+}
+
+/** What a retry's answer says it spent, when the call that ordered the picture is the one that paid. */
+const PAID_BEFORE = { credits: 0, cost_credits: 0, replayed: true } as const
+
+/** A connected or Studio run's answer, read before it is reported: one that failed throws its reason, one that saved some
+ *  of its pictures says so, and one still running stays as it is. A retry under a used requestId answers here too. */
+function landed<T extends Record<string, unknown>>(r: T): T {
+  if (r.success !== false || r.status === 'processing') return r
+  if (Array.isArray(r.assets) && r.assets.length) return { ...r, partial: true }
+  throw new Error(typeof r.error === 'string' && r.error ? r.error : 'The picture could not be made.')
 }
 
 // ── Workspace + identity ────────────────────────────────────────
@@ -3865,12 +3866,15 @@ export const connectChatGpt: Operation<Record<string, never>> = {
 
 const ON_THEIR_PLAN = 'make it on their own plan as written (the sheet tool spends Slates credits)'
 
+const CONNECTED_REQUEST_ID_PARAM = 'Leave out for a new image. The id an earlier call used returns what that call made, or its failure, and never makes a second one.'
+
 export const generateChatGptImage: Operation<{
-  projectId: string; requestId: string; prompt: string; aspectRatio?: string; referenceAssetIds?: string[]; background?: boolean; folderId?: string | null; confirmAdvisory?: boolean
+  projectId: string; requestId?: string; prompt: string; aspectRatio?: string; referenceAssetIds?: string[]; background?: boolean; folderId?: string | null; confirmAdvisory?: boolean
 }> = {
   id: 'slates_generate_chatgpt_image',
-  description: 'Generate an image through the local Codex host using the connected ChatGPT account, then save it in Slates with its exact submitted prompt, reference lineage and measured dimensions. Uses ChatGPT account limits, never Slates credits or a paid API fallback. Check slates_get_chatgpt_status first. Supply a new UUID requestId once per intended generation; reuse it for retries to avoid duplicate generation/import. No explicit image model, quality or size controls are exposed. Prompt may request visual properties without guaranteeing them. Background returns a generationId for slates_get_generation_status. After an error, start no new run unless the user asks; a retry reuses the same requestId.',
-  input: z.object({ projectId: z.string().uuid(), requestId: z.string().uuid(), prompt: z.string().min(1),
+  description: 'Generate an image through the local Codex host using the connected ChatGPT account, then save it in Slates with its exact submitted prompt, reference lineage and measured dimensions. Uses ChatGPT account limits, never Slates credits or a paid API fallback. Check slates_get_chatgpt_status first. No explicit image model, quality or size controls are exposed. Prompt may request visual properties without guaranteeing them. Background returns a generationId for slates_get_generation_status. After an error, start no new run unless the user asks.',
+  input: z.object({ projectId: z.string().uuid(), prompt: z.string().min(1),
+    requestId: requestIdField.optional().describe(CONNECTED_REQUEST_ID_PARAM),
     aspectRatio: z.enum(CHATGPT_FRAMING_RATIOS as [string, ...string[]]).optional().describe('Optional framing request appended verbally to the prompt, not an exact output-size guarantee.'),
     referenceAssetIds: z.array(z.string().min(1)).optional(), background: z.boolean().optional(), folderId: folderIdField,
     confirmAdvisory: z.boolean().optional().describe(SHEET_ADVISORY_PARAM) }),
@@ -3883,10 +3887,11 @@ export const generateChatGptImage: Operation<{
     // A desktop before the folder rule ignores folderId and files at the root.
     if (input.folderId !== undefined) await desktop.requireCapability('media-folder', 'choosing the folder a result lands in')
     const refs = await resolveAssetRefs(ctx, input.projectId, input.referenceAssetIds ?? [])
-    const result = await desktop.post<Record<string, unknown>>('/agent/generation/chatgpt-image', {
-      ...input, referenceAssetIds: (input.referenceAssetIds ?? []).map(id => refs.id(id)),
-    })
-    return ok(result, JSON.stringify(result) + '\n' + describeResolvedRefs((input.referenceAssetIds ?? []).map(ref => ({ ref, role: 'reference image' })), refs) + (input.background ? '' : LOOK_BEFORE_REPORT))
+    const requestId = input.requestId ? requestUuid('chatgpt', input.projectId, input.requestId) : randomUUID()
+    const result = landed(await desktop.post<Record<string, unknown>>('/agent/generation/chatgpt-image', {
+      ...input, requestId, referenceAssetIds: (input.referenceAssetIds ?? []).map(id => refs.id(id)),
+    }).catch(askAgain(requestId)))
+    return ok(result, JSON.stringify(result) + '\n' + describeResolvedRefs((input.referenceAssetIds ?? []).map(ref => ({ ref, role: 'reference image' })), refs))
   },
 }
 
@@ -3896,13 +3901,13 @@ const antigravityImageInput = z.object({
   aspectRatio: z.enum(ANTIGRAVITY_IMAGE_ASPECT_RATIOS).optional(),
   referenceAssetIds: z.array(z.string().min(1)).max(14).optional(),
   folderId: folderIdField,
-  requestId: z.string().uuid().optional(),
+  requestId: requestIdField.optional().describe(CONNECTED_REQUEST_ID_PARAM),
   confirmAdvisory: z.boolean().optional().describe(SHEET_ADVISORY_PARAM),
 }).strict()
 
 export const generateAntigravityImage: Operation<z.infer<typeof antigravityImageInput>> = {
   id: 'slates_generate_antigravity_image',
-  description: 'Generate or edit an image through the connected Google Antigravity account and save it to the project. Uses the account’s quota. Reuse the same requestId when retrying an intended generation.',
+  description: 'Generate or edit an image through the connected Google Antigravity account and save it to the project. Uses the account’s quota.',
   input: antigravityImageInput,
   async run({ confirmAdvisory, ...input }, ctx) {
     const sheet = confirmAdvisory ? null : sheetAdvisory([{ name: 'This prompt', prompt: input.prompt }], ON_THEIR_PLAN)
@@ -3912,14 +3917,12 @@ export const generateAntigravityImage: Operation<z.infer<typeof antigravityImage
     if (input.folderId !== undefined) await desktop.requireCapability('media-folder', 'choosing the folder a result lands in')
     const references = input.referenceAssetIds ?? []
     const refs = await resolveAssetRefs(ctx, input.projectId, references)
-    const requestId = input.requestId ?? randomUUID()
-    const result = await desktop.post<Record<string, unknown>>('/agent/generation/antigravity-image', {
+    const requestId = input.requestId ? requestUuid('antigravity', input.projectId, input.requestId) : randomUUID()
+    const result = landed(await desktop.post<Record<string, unknown>>('/agent/generation/antigravity-image', {
       ...input, requestId, referenceAssetIds: references.map(ref => refs.id(ref)),
-    }).catch((error: unknown) => {
-      throw new Error(`${error instanceof Error ? error.message : String(error)} Retry with requestId=${requestId}.`, { cause: error })
-    })
+    }).catch(askAgain(requestId)))
     const echo = describeResolvedRefs(references.map(ref => ({ ref, role: 'reference image' })), refs)
-    return ok({ ...result, requestId }, [JSON.stringify({ ...result, requestId }), echo].filter(Boolean).join('\n') + LOOK_BEFORE_REPORT)
+    return ok({ ...result, requestId }, [JSON.stringify({ ...result, requestId }), echo].filter(Boolean).join('\n'))
   },
 }
 
@@ -4374,7 +4377,7 @@ export const generateCharacterIdentity: Operation<{
     const underway = sheetUnderway(made)
     if (underway) return ok(made, underway)
     const substitution = desktopSeat.note || seat.note
-    return ok(made, `${substitution ? `${substitution} ` : ''}${JSON.stringify(made)}${LOOK_BEFORE_REPORT}`)
+    return ok(made, `${substitution ? `${substitution} ` : ''}${JSON.stringify(made)}`)
   }),
 }
 
@@ -4422,7 +4425,7 @@ export const generateEnvironmentPlate: Operation<{
     }, input.requestId)
     const underway = sheetUnderway(made)
     if (underway) return ok(made, underway)
-    return ok(made, `${seat.note ? `${seat.note} ` : ''}${JSON.stringify(made)}${LOOK_BEFORE_REPORT}`)
+    return ok(made, `${seat.note ? `${seat.note} ` : ''}${JSON.stringify(made)}`)
   },
 }
 
@@ -5133,7 +5136,7 @@ function droppedImageParams(
       param: 'requestId',
       set: input.requestId !== undefined,
       consumed: !input.projectId,
-      why: 'A requestId resumes a headless image only. With a projectId the desktop keeps the generation: read it with slates_get_generation_status.',
+      why: 'A requestId resumes a headless image only. With a projectId, call again without requestId; the desktop keeps the generation, and slates_get_generation_status reads it.',
     },
   ])
 }
@@ -5373,7 +5376,7 @@ export const generateImage: Operation<{
     confirm: z.boolean().optional().describe(CONFIRM_PARAM),
     confirmAdvisory: z.boolean().optional().describe(SHEET_ADVISORY_PARAM),
     approvedCredits: z.number().int().positive().optional().describe('With confirm=true: the approvedCredits a reply named (its quote, or a quote_exceeded price), once the user has approved it. The desktop counts @mention pictures as paid inputs on seedream-5-5 and runs nothing above it.'),
-    requestId: z.string().uuid().optional().describe('Headless only: the requestId a reply named. The same call sent with it again returns the image that request bought, never a second one.'),
+    requestId: z.string().uuid().optional().describe('Headless only, never with a projectId: the requestId a reply named. The same call sent with it again returns the image that request bought, never a second one.'),
     folderId: z.string().uuid().nullable().optional().describe(`${FOLDER_DESCRIBE} Needs projectId.`),
   }),
   async run(input, ctx) {
@@ -5694,11 +5697,7 @@ export const generateImage: Operation<{
           `No images saved. Refunds confirmed for ${counts.refunded_count} of ${requestedCount}. ${result.error ?? ''}`)
       }
       return {
-        // The pixels are ALREADY here when the disk read worked, so the
-        // review pointer says "look at what you have", not "call another op".
-        // Telling the agent to re-fetch an image already in its context would
-        // buy a wasted turn and teach the wrong habit.
-        text: `${images.length > 0 ? IMAGE_INLINE_REVIEW : IMAGE_FETCH_POINTER} ` +
+        text: (images.length > 0 ? `${IMAGE_ATTACHED} ` : '') +
           (promptWarning ? `${promptWarning} ` : '') +
           (partialFailure
           ? `Partial result: ${assetList.length} of ${requestedCount} image(s) saved into project ${input.projectId} ` +
@@ -5711,8 +5710,7 @@ export const generateImage: Operation<{
             `for ${fmtCredits(totalCents)}. ` +
             `Prompt: "${truncateText(input.prompt, 60)}${input.prompt.length > 60 ? '...' : ''}"` +
             (refEcho ? ` ${refEcho}` : '')) +
-          (substitution ? ` ${substitution}` : '') +
-          LOOK_BEFORE_REPORT,
+          (substitution ? ` ${substitution}` : ''),
         images,
         data: {
           model: imageModel,
@@ -5844,14 +5842,13 @@ export const generateImage: Operation<{
     }
     return {
       text:
-        (images.length > 0 ? `${IMAGE_INLINE_REVIEW} ` : '') +
+        (images.length > 0 ? `${IMAGE_ATTACHED} ` : '') +
         (promptWarning ? `${promptWarning} ` : '') +
         `Generated ${urls.length} image(s) for ${fmtCredits(totalCents)}. ` +
         (notInlined.length > 0
           ? `${notInlined.length} of them could not be attached here; they are paid for and at data.urls (${notInlined.join(' ')}). Open those links before describing them, and do not generate them again. `
           : '') +
-        `Prompt: "${truncateText(input.prompt, 60)}${input.prompt.length > 60 ? '...' : ''}"` +
-        LOOK_BEFORE_REPORT,
+        `Prompt: "${truncateText(input.prompt, 60)}${input.prompt.length > 60 ? '...' : ''}"`,
       images,
       data: {
         urls,
@@ -6147,8 +6144,7 @@ export const editImage: Operation<{
         `Edit: "${truncateText(input.prompt, 60)}${input.prompt.length > 60 ? '...' : ''}"` +
         (result.note ? ` ${result.note}.` : '') +
         (substitution ? ` ${substitution}` : '') +
-        (maskEcho ? ` ${maskEcho}` : '') +
-        LOOK_BEFORE_REPORT,
+        (maskEcho ? ` ${maskEcho}` : ''),
       images,
       data: {
         editModel,
@@ -6322,7 +6318,7 @@ export const extractGridCells: Operation<{
         (pending ? `Paid and still downloading: ${pending}. Check slates_get_generation_status. Do not make them again. ` : '') +
         (counts.refunded_count ? `${counts.refunded_count} refunded. ` : '') +
         (notes ? `${notes} ` : '') +
-        (assets.length ? BACKGROUND_REVIEW_POINTER + LOOK_BEFORE_REPORT : ''),
+        (assets.length ? BACKGROUND_HANDOVER : ''),
       data: {
         projectId: input.projectId,
         gridAssetId: grid.id,
@@ -7981,9 +7977,6 @@ export const generateVideo: Operation<{
     const draftExpiresAt = result.draftExpiresAt ?? extractDraftExpiresAt(result.asset)
     return {
       text:
-        // No frames come back with a video generation, so unlike the image op
-        // this one has to name the op that fetches them.
-        `${VIDEO_REVIEW_POINTER} ` +
         (promptWarning ? `${promptWarning} ` : '') +
         `Generated ${input.duration}s ${input.model} video into project ${input.projectId} ` +
         `for ${fmtCredits(totalCents)}. ` +
@@ -7993,8 +7986,7 @@ export const generateVideo: Operation<{
         (ratioNote ? ` ${ratioNote}` : '') +
         (openingNote() ? ` ${openingNote()}` : '') +
         (warnings.length ? ` ${warnings.join(' ')}` : '') +
-        (draftExpiresAt ? ` Draft expires ${draftExpiresAt}.` : '') +
-        LOOK_BEFORE_REPORT,
+        (draftExpiresAt ? ` Draft expires ${draftExpiresAt}.` : ''),
       data: {
         model: input.model,
         ...(seat.note ? { ranOn: seat.model } : {}),
@@ -8751,8 +8743,7 @@ export const editVideo: Operation<{
         `Edit: "${truncateText(input.prompt, 60)}${input.prompt.length > 60 ? '...' : ''}"` +
         (refEcho ? ` ${refEcho}` : '') +
         (seat.note ? ` ${seat.note}` : '') +
-        (continueNote ? ` ${continueNote}` : '') +
-        LOOK_BEFORE_REPORT,
+        (continueNote ? ` ${continueNote}` : ''),
       data: {
         model,
         ...(seat.note ? { ranOn: seat.model } : {}),
@@ -8918,8 +8909,7 @@ export const getGenerationStatus: Operation<{ generationId: string; waitSeconds?
             ? { ...compactAsset(r.asset), file_path: (r.asset as { filePath?: string }).filePath }
             : null,
         }
-        const seen = status === 'completed' && (r.asset?.type === 'image' || r.asset?.type === 'video')
-        return ok(answer, seen ? JSON.stringify(answer) + LOOK_BEFORE_REPORT : undefined)
+        return ok(answer)
       }
       await new Promise((resolve) => setTimeout(resolve, Math.min(3000, deadline - Date.now())))
     }
@@ -9807,7 +9797,7 @@ const studioImageInput = z.object({
   target: z.string().max(5000).optional(),
   aspectRatio: zEnum(NB3_STUDIO_ASPECT_RATIOS).optional(),
   folderId: folderIdField,
-  requestId: z.string().uuid().optional().describe('Optional stable UUID; reuse on retry so one run never pays twice.'),
+  requestId: requestIdField.optional().describe('Optional; reuse on retry so one run never pays twice.'),
   approvedCredits: approvedCreditsField,
   confirm: z.boolean().optional().describe(CONFIRM_PARAM),
 }).strict()
@@ -9862,8 +9852,9 @@ export const imageStudio: Operation<z.infer<typeof studioImageInput>> = {
     if (overCap) return ok(overCap)
     const echo = describeResolvedRefs(refInputs, refs)
     const price = await priceOf(ctx, costKey, { inProject: true })
-    const requestId = input.requestId ?? randomUUID()
-    const placed = await orderPlaced(desktop, 'studio', input.requestId)
+    const asked = input.requestId && requestUuid('studio', input.projectId, input.requestId)
+    const requestId = asked || randomUUID()
+    const placed = await orderPlaced(desktop, 'studio', asked)
     if (!placed && asksFirst(ctx, input, price.credits > CONFIRM_CREDITS)) {
       return ok({
         requires_confirm: true, variant: costKey, estimated_credits: price.credits, approvedCredits: price.list, requestId,
@@ -9884,7 +9875,9 @@ export const imageStudio: Operation<z.infer<typeof studioImageInput>> = {
     }).catch((error: unknown) => {
       throw new Error(`${error instanceof Error ? error.message : String(error)} Retry with requestId=${requestId}.`, { cause: error })
     })
-    const data = { ...result, requestId }
+    const late = stillArriving('Image Studio', result, placed ? 0 : price.credits)
+    if (late) return late
+    const data = { ...landed(result), ...(placed || result.replayed ? PAID_BEFORE : {}), requestId }
     return ok(data, [JSON.stringify(data), echo].filter(Boolean).join('\n'))
   },
 }
@@ -9898,7 +9891,7 @@ export const upscaleImage: Operation<{
   description:
     "Save a sharper copy. Topaz (default) takes a 2x or 4x factor, up to 144 megapixels. Nano Banana 3 takes a target resolution. " +
     CONFIRM_GATE_SENTENCE +
-    ' Supply a new UUID requestId once per intended upscale and reuse it for a retry: the same id never pays twice (a retry waits for the same run, or returns its picture). Returns the new picture (id, code, file, size) and cost_credits spent. Requires image-upscale; update Slates on capability refusal.',
+    ' Supply a new requestId once per intended upscale and reuse it for a retry: the same id never pays twice (a retry waits for the same run, or returns its picture). Returns the new picture (id, code, file, size) and cost_credits spent. Requires image-upscale; update Slates on capability refusal.',
   input: z.object({
     projectId: z.string().uuid(),
     assetId: z.string().min(1).describe('The picture: its code (IMG-A4) or id.'),
@@ -9907,7 +9900,7 @@ export const upscaleImage: Operation<{
     resolution: z.enum(NB3_UPSAMPLE_RESOLUTIONS).optional(),
     approvedCredits: approvedCreditsField,
     confirm: z.boolean().optional().describe(CONFIRM_PARAM),
-    requestId: z.string().uuid().optional().describe('A new UUID per intended upscale; the same one on a retry. Absent: one is made for this call.'),
+    requestId: requestIdField.optional().describe('A new one per intended upscale; the same one on a retry. Absent: one is made for this call.'),
   }).strict(),
   async run(input, ctx) {
     const desktop = ctx.desktop()
@@ -9934,8 +9927,9 @@ export const upscaleImage: Operation<{
     // Minted here, before the confirm gate, and handed back with the quote: the
     // confirmed call and any retry of it then carry one id, so a retry after a
     // dropped connection waits on the same run instead of paying again.
-    const requestId = input.requestId ?? randomUUID()
-    const placed = await orderPlaced(desktop, 'upscale', input.requestId)
+    const asked = input.requestId && requestUuid('upscale', projectId, input.requestId)
+    const requestId = asked || randomUUID()
+    const placed = await orderPlaced(desktop, 'upscale', asked)
     if (!placed && asksFirst(ctx, input, credits > CONFIRM_CREDITS)) {
       return ok({
         requires_confirm: true, estimated_credits: credits, estimated_cents: credits, approvedCredits: list, requestId,
@@ -9947,7 +9941,7 @@ export const upscaleImage: Operation<{
     if (!placed && approved.approvedCredits != null && list > approved.approvedCredits) {
       return toolPriceChanged(price ? 'Nano Banana 3 upsample' : 'upscale', approved.approvedCredits, { credits: list, costKey }, requestId)
     }
-    const r = await desktop.post<{ status?: string; generationId?: string; asset?: { id: string; code: string | null; filePath: string; width: number; height: number }; credits?: number; cost_credits?: number }>(
+    const r = await desktop.post<{ status?: string; generationId?: string; asset?: { id: string; code: string | null; filePath: string; width: number; height: number }; credits?: number; cost_credits?: number; replayed?: boolean }>(
       '/agent/generation/upscale-image', {
         projectId, assetId: ref.id, requestId,
         ...(price
@@ -9959,9 +9953,12 @@ export const upscaleImage: Operation<{
       const said = error instanceof Error ? error.message : String(error)
       throw new Error(`${said.replace(/[.\s]+$/, '')}. The upscale may still be running. Retry with requestId=${requestId}: the same id never pays twice.`, { cause: error })
     })
-    if (!r.asset) return ok({ ...r, requestId, ...paidUnits(0, 1), cost_credits: credits }, `The upscale of ${name} under this requestId is still running; check slates_get_generation_status with ${r.generationId ?? requestId}. Do not start it again with a new requestId.`)
+    if (!r.asset) return ok({ ...r, requestId, ...paidUnits(0, 1), cost_credits: placed ? 0 : credits }, `The upscale of ${name} under this requestId is still running; check slates_get_generation_status with ${r.generationId ?? requestId}. Do not start it again with a new requestId.`)
     const spent = r.cost_credits ?? r.credits ?? credits
-    return ok({ ...r, ...paidUnits(1), cost_credits: spent, requestId }, `Upscaled ${name} ${size} into ${r.asset.code ?? r.asset.id} for ${fmtCredits(spent)}.`)
+    const into = `Upscaled ${name} ${size} into ${r.asset.code ?? r.asset.id}`
+    // A retry's answer names a picture already paid for: this call spent nothing.
+    if (placed || r.replayed) return ok({ ...r, ...PAID_BEFORE, requestId }, `${into} earlier, under this requestId. Nothing more was charged.`)
+    return ok({ ...r, ...paidUnits(1), cost_credits: spent, requestId }, `${into} for ${fmtCredits(spent)}.`)
   },
 }
 
@@ -16742,8 +16739,7 @@ export const generateFromShots: Operation<{
         seatNote,
       ].filter(Boolean).join(' '), false, waiting)
     }
-    const seen = ran.results?.some((item) => item.status === 'completed') ? LOOK_BEFORE_REPORT : ''
-    return ok(ran, `${JSON.stringify(ran)}${seatNote ? `\n${seatNote}` : ''}${seen}`)
+    return ok(ran, `${JSON.stringify(ran)}${seatNote ? `\n${seatNote}` : ''}`)
   },
 }
 
@@ -17444,14 +17440,14 @@ export const rememberInMyBrain: Operation<{ lesson?: string; file?: string; sour
  * Task discovery and exact schemas share one operation. Older Director hosts
  * use result.data.tools to control availability, so retain that wire shape.
  */
-export const loadTools: Operation<{ group?: OperationGroup; query?: string; names?: string[] }> = {
+export const loadTools: Operation<{ group?: string; query?: string; names?: string[] }> = {
   id: 'slates_load_tools',
   // Worded to be true on both surfaces: the desktop agent must load an
   // extended tool before calling it, while the MCP server lists every tool, so
   // "missing from your list" never happens there by default.
   description: 'Find Slates tools in everyday words. Use query for a task or group for a short list. Then call slates_load_tools with names (up to five) for their exact schemas. Groups: ' + Object.entries(GROUP_SUMMARY).map(([g, s]) => `${g}: ${s}`).join('; '),
   input: z.object({
-    group: z.enum(Object.keys(GROUP_SUMMARY) as [OperationGroup, ...OperationGroup[]]).optional(),
+    group: z.string().max(100).optional().describe('One of the groups named above. Any other word is searched for.'),
     query: z.string().max(1000).optional().describe('Search for a task such as generate image, create shot, or edit video.'),
     names: z.array(z.string()).optional().describe('Exact operation names to load after discovery. Their permission annotations remain separate.'),
   }),
@@ -17460,13 +17456,14 @@ export const loadTools: Operation<{ group?: OperationGroup; query?: string; name
     // it can: the real names load, a guess answers with the tools it was reaching for.
     const real = (id: string) => ALL_OPERATIONS.find((op) => op.id === id)
     const asked = [...new Set((input.names ?? []).map((name) => currentName(real(`slates_${name}`) ? `slates_${name}` : name)))]
-    const query = input.query?.trim()
-    if (!asked.length && !query && !input.group) throw new Error('Pass query (the task in everyday words), group, or names.')
+    const group = input.group && Object.hasOwn(GROUP_SUMMARY, input.group) ? input.group as OperationGroup : undefined
+    const query = [input.query, group ? undefined : input.group?.replace(/[_-]+/g, ' ')].filter((words) => words?.trim()).join(' ').trim()
+    if (!asked.length && !query && !group) throw new Error('Pass query (the task in everyday words), group, or names.')
     const unknown = asked.filter((id) => !real(id))
     const near = unknown.flatMap((id) => nearestTools(ALL_OPERATIONS, id))
     const note = unknown.length
       ? `No tool is named ${unknown.join(', ')}.${near.length ? ` Closest real tools: ${[...new Set(near.map((op) => op.id))].join(', ')}.` : ' Search with query.'}` : ''
-    const byGroup = !asked.length && !query ? input.group : undefined
+    const byGroup = !asked.length && !query ? group : undefined
     if (unknown.length === asked.length && !(byGroup && !ctx?.loadedToolNames)) {
       const listed = byGroup
         ? ALL_OPERATIONS.filter(op => OPERATION_GROUPS[byGroup].includes(op.id))

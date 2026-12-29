@@ -75,8 +75,24 @@ const call = (id, input, ctx) => op(id).run(op(id).input.parse(input), ctx)
   assert.equal(op('update_asset').input.safeParse({ projectId, assetId, label: 'x', extra: 1 }).success, false)
   const requestId = '44444444-4444-4444-8444-444444444444'
   await call('generate_chatgpt_image', { projectId, requestId, prompt: 'Exact\nprompt', referenceAssetIds: ['IMG-A2', 'IMG-A1'], background: true }, ctx)
-  assert.deepEqual(posts[2], { route: '/agent/generation/chatgpt-image', body: { projectId, requestId, prompt: 'Exact\nprompt', referenceAssetIds: [assetId, referenceId], background: true } })
   assert.equal(capabilities.at(-1), 'chatgpt-image-generation')
+  assert.deepEqual(posts[2], { route: '/agent/generation/chatgpt-image', body: { projectId, requestId, prompt: 'Exact\nprompt', referenceAssetIds: [assetId, referenceId], background: true } })
+  // A label of the agent's own is a request id too: the same one finds the same run, in its own project and tool only.
+  const sent = async (tool, args) => { await call(tool, { projectId, prompt: 'A fox', ...args }, ctx); return posts.at(-1).body.requestId }
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$/
+  for (const tool of ['generate_chatgpt_image', 'generate_antigravity_image']) {
+    const labelled = await sent(tool, { requestId: 'fox-take-1' })
+    assert.match(labelled, uuid, tool)
+    assert.equal(await sent(tool, { requestId: 'fox-take-1' }), labelled, `${tool}: a repeat asks for the same run`)
+    assert.notEqual(await sent(tool, { requestId: 'fox-take-2' }), labelled)
+    assert.notEqual(await sent(tool, {}), await sent(tool, {}), `${tool}: no id is a new image each time`)
+  }
+  assert.notEqual(await sent('generate_chatgpt_image', { requestId: 'fox-take-1' }), await sent('generate_antigravity_image', { requestId: 'fox-take-1' }))
+  // An answer that never came names the id to ask under; a refusal does not, because nothing was made.
+  const { DesktopTimeoutError } = await import('../packages/shared/dist/clients/desktop.js')
+  const failing = (error) => ({ ...ctx, desktop: () => ({ ...ctx.desktop(), post: async () => { throw error } }) })
+  await assert.rejects(call('generate_chatgpt_image', { projectId, prompt: 'A fox' }, failing(new DesktopTimeoutError('No answer yet.'))), /ask again with the same arguments and requestId=[0-9a-f-]{36} to see it/)
+  await assert.rejects(call('generate_antigravity_image', { projectId, prompt: 'A fox' }, failing(new Error('Choose a folder in this project.'))), { message: 'Choose a folder in this project.' })
   assert.equal(op('generate_chatgpt_image').billable, undefined)
   assert.ok((await call('load_tools', { names: ['slates_generate_chatgpt_image'] })).data.tools.some(t => t.name === 'slates_generate_chatgpt_image'))
 }

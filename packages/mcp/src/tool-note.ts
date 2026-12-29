@@ -2,7 +2,7 @@
  * What a tool's text says that its data does not.
  *
  * Claude Code shows the model `structuredContent` alone when a result has it, so a line an op puts only in its text
- * ("look at it before you report", the note on a list of shots all one size) was never read there. The server sends
+ * (the note on a list of shots all one size, a model swapped) was never read there. The server sends
  * the difference as `tool_note`: the text without the data's own JSON and without the long strings the data already
  * carries (a guide, a craft card), so nothing is paid for twice. One inside a sentence (a file's path) stays: cut out,
  * an export answered "It writes , and a long cut takes minutes". A long one there (a prompt) is named by its first words:

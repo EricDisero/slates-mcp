@@ -899,6 +899,18 @@ try {
     assert.deepEqual([upscaleQuote.variant, upscaleQuote.approvedCredits], ['nano-banana-3-upsample-8k', 24])
     await upscaleImage.run({ ...nb3, confirm: true, approvedCredits: 24, requestId: upscaleQuote.requestId }, ctx)
     assert.deepEqual(d.sent(upscaleRoute).at(-1), { projectId, assetId: id(1), requestId: upscaleQuote.requestId, engine: 'nano-banana-3', resolution: '8k', maxCredits: 24 })
+    // A retry under a used id: a failure throws its reason, one on its way says so, and a picture already paid for costs nothing again.
+    const retried = async (route, answer) => ctxFor(await desktop({ ...assetRoutes, [route]: () => answer }, { withCaps: ['image-models-v7', 'nb3-studio-v1', 'antigravity-images-v1'] }), registry)
+    const studio = imageStudio.input.parse({ projectId, action: 'svg_layering', prompt: 'Circles.', confirm: true, approvedCredits: 24 })
+    await assert.rejects(imageStudio.run(studio, await retried(studioRoute, { success: false, error: 'The Studio result was not an SVG.' })), /not an SVG/)
+    assert.equal((await imageStudio.run(studio, await retried(studioRoute, { success: false, recovering: true, generationId: id(5) }))).data.status, 'processing')
+    const flash = { projectId, prompt: 'A lighthouse.' }
+    await assert.rejects(generateAntigravityImage.run(flash, await retried(antigravityRoute, { success: false, status: 'failed', error: 'No picture came back.' })), /No picture came back/)
+    const paidBefore = await upscaleImage.run({ ...nb3, confirm: true, approvedCredits: 24 }, await retried(upscaleRoute, { success: true, replayed: true, cost_credits: 24, asset: { id: id(7), code: 'IMG-A7' } }))
+    assert.deepEqual([paidBefore.data.cost_credits, paidBefore.data.credits], [0, 0])
+    const studioBefore = await imageStudio.run(studio, await retried(studioRoute, { success: true, replayed: true, credits: 24, cost_credits: 24, asset: { id: id(7), code: 'IMG-A7' } }))
+    assert.deepEqual([studioBefore.data.cost_credits, studioBefore.data.credits], [0, 0])
+    assert.match(paidBefore.text, /Nothing more was charged/)
     d.requests.length = 0
     const video = { projectId, prompt: 'Show the lighthouse from this video.', aspectRatio: '16:9', resolution: '4k', count: 2 }
     const videoQuote = (await generateImage.run({ ...video, videoReferenceAssetId: 'VID-V1' }, ctx)).data
@@ -1070,7 +1082,6 @@ try {
       assert.match(sent.text, /STILL BEING MADE, one at a time; nothing has failed/)
       assert.match(sent.text, /slates_get_generation_status/)
       assert.ok(sent.text.includes(`requestId=${order.requestId}: nothing is charged twice`))
-      assert.doesNotMatch(sent.text, /Look at it before you report/, 'nothing to look at yet')
       assert.match(sent.text, /a Shot still waiting is not sent or charged if Slates closes first/, 'what a restart loses is not promised')
       assert.doesNotMatch(sent.text, /Generations survive app restarts/)
       const follow = (take) => getGenerationStatus.run({ generationId: take }, ctxFor(d))

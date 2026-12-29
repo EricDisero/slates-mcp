@@ -421,7 +421,7 @@ console.log('agent-surface-lockstep-check')
     'ORIENT: call slates_get_workspace_state',
     'LOAD KNOWLEDGE ON DEMAND',
     'PLAN + GET APPROVAL',
-    'QUALITY-CHECK: you have vision',
+    'HAND IT OVER: put the care in BEFORE',
     'COST DISCIPLINE (slates-cost-discipline)',
     'CONTENT POLICY: before writing prompts',
     'PROMPT IS LAW',

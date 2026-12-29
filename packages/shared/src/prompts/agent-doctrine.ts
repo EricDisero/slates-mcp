@@ -24,12 +24,11 @@
 //    does not). Everything else is one string used by both. Two hand-maintained
 //    copies is the drift this file exists to kill — so `both()` is the default
 //    and `fork()` needs a reason you could defend in review.
-// 3. PROSE IS EXPLANATION, NOT ENFORCEMENT. The two rules the agent actually
-//    breaks — "load the guide" and "quality-check with vision" — are enforced
-//    STRUCTURALLY in the op layer (generated banned-token lists inlined into
-//    the generate ops' descriptions, warnings on the submitted prompt that the
-//    desktop loop turns into a refusal before the spend, and a review pointer
-//    on every generation result). A rule with no
+// 3. PROSE IS EXPLANATION, NOT ENFORCEMENT. The rule the agent actually
+//    breaks, "load the guide", is enforced STRUCTURALLY in the op layer
+//    (generated banned-token lists inlined into the generate ops'
+//    descriptions, and warnings on the submitted prompt that the desktop loop
+//    turns into a refusal before the spend). A rule with no
 //    check is a suggestion, and an LLM is the least reliable enforcer you
 //    could pick. Do not "fix" a skipped rule by adding a sentence here.
 // 4. NEVER BLOCK THE USER. PRODUCT_PHILOSOPHY.md → the Sandbox Doctrine: make
@@ -151,12 +150,9 @@ export const WORKING_METHOD: ReadonlyArray<Record<AgentSurface, string>> = [
     `5. EXECUTE: after approval, pass confirm: true (the approval IS the consent — never re-ask per step). Use background: true + status polling for video.`,
     `5. EXECUTE: run the approved steps, passing confirm: true only for the spend the user actually OK'd. Use background: true + status polling for video.`
   ),
-  // Desktop adds the frame-edge check (2026-10-08: Haiku looked at a lighthouse with its top cropped
-  // off and kept it, agent-eval round 6); the MCP copy is unchanged, its instructions sit at the ceiling.
-  fork(
-    `6. QUALITY-CHECK: you have vision. Inspect images or sampled video frames against the brief (slates-vision-feedback-loop), starting at the frame edges: is the whole subject in frame, and is anything the brief named cut off? Frames show appearance, not motion, lip sync or sound: review those by playback or an audio-capable host when there is one; otherwise say they are unreviewed. Then name the ONE thing that still looks AI-made, if any, and offer one fix at its price, changing one variable; retry only on a yes.`,
-    `6. QUALITY-CHECK: you have vision. Inspect images or sampled video frames against the brief (slates-vision-feedback-loop). Frames show appearance, not motion, lip sync or sound: review those by playback or an audio-capable host when there is one; otherwise say they are unreviewed. Then name the ONE thing that still looks AI-made, if any, and offer one fix at its price, changing one variable; retry only on a yes.`
-  ),
+  // The person judges what they paid for (Eric, 2026-12-29: "The llm can judge only if they ask for it"). Until then
+  // step 6 told every agent to open each result, name what still looks AI-made and offer a paid fix.
+  both(`6. HAND IT OVER: put the care in BEFORE the credits go (the user's own pictures, the model's card, the prompt), so the first result is the one they wanted. Then give them the result in a line or two: its code, what it is, what it cost, and a next step. They judge it. Do not open, grade or critique a result, offer a paid redo, or say how it looks, unless they ask what you think or say something is off; then open it, be straight, and offer the cheapest fix, a free one first (slates-vision-feedback-loop).`),
   both(`7. REPORT: when done, summarize what was made and where it landed. Concise and concrete.`),
 ]
 
@@ -285,7 +281,7 @@ If slates-* skill files are missing, fetch them by name with slates_get_promptin
 // about half, the Essentials still first.
 const MCP_EVERY_REQUEST = [
   'For HOW/WHERE questions',
-  '6. QUALITY-CHECK',
+  '6. HAND IT OVER',
   "- SAY THE APP'S WORDS",
   '- ASSET CODES + STALENESS',
   '- A SHOT LIST IS SHOTS',

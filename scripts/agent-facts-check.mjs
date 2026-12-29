@@ -112,10 +112,14 @@ assert.deepEqual(guessed.data.tools.map((tool) => tool.name), ['slates_generate_
 const six = ['slates_get_shot', 'slates_list_shots', 'slates_create_shot', 'slates_update_shot', 'slates_generate_image', 'slates_generate_video']
 assert.equal((await call('load_tools', { names: six })).data.tools.length, 6, 'more than five load together')
 await assert.rejects(call('load_tools', {}), /Pass query/)
+// A group nobody has is what the agent wants in its own word, so it is searched for.
+const guessedGroup = await call('load_tools', { group: 'image_generation' })
+assert.ok(guessedGroup.data.matches.some((tool) => tool.name === 'slates_generate_image'), guessedGroup.text)
+assert.ok((await call('load_tools', { group: 'constructor' })).text, 'a name every object has is no group either')
 console.log('agent-facts: an unknown tool name answers with the closest real tools')
 
-// ── 4. The image review names the framing check (fix-after-review.2 and .6) ──
-// Twice the agent had the pixels of a lighthouse cut off at the top and called it on brief.
+// ── 4. A finished picture is handed over: its answer asks for no verdict and no paid redo ──
+// The person judges it (Eric, 2026-12-29: "The llm can judge only if they ask for it").
 const imageDesktop = {
   ...clientCalls, requireCapability: async () => {},
   post: async (route) => { assert.equal(route, '/agent/generation/image'); return { success: true, asset: { id: 'a1', code: 'IMG-A21' } } },
@@ -124,8 +128,9 @@ const imageDesktop = {
 const made = await call('generate_image', { prompt: 'A lighthouse at dusk', model: 'nano-banana-3', projectId, aspectRatio: '16:9' },
   throughApp({ desktop: () => imageDesktop, cloud: () => cloud }))
 assert.equal(made.images.length, 1)
-assert.match(made.text, /first the frame edges \(is every subject whole, or is one cut off where the brief did not ask for a crop\?\), then each thing the brief named/)
-console.log('agent-facts: an inline image result names the frame-edge check before the brief')
+assert.match(made.text, /^The image is attached to this result\. Generated 1 image/)
+assert.doesNotMatch(made.text, /look at|brief|AI-made|offer|fix/i)
+console.log('agent-facts: a finished picture is handed over with nothing asking the agent to grade it')
 
 // ── 5. A never-use list holds only what the call can be checked against (review #5) ──
 // Every backticked string in a @banned block used to be a token, so FLUX's positive forms and
