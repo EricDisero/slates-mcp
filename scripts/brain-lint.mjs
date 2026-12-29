@@ -44,7 +44,7 @@
 //   node scripts/brain-lint.mjs [--self-test] [--measure]      (part of npm run build)
 //   node scripts/brain-lint.mjs --root <dir> --mine
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -579,7 +579,12 @@ function tooNewNames(guides, pin, table = OLD_NAMES) {
 function tooNewProblems() {
   const dir = brainOrSkip('brain-lint')
   if (!dir) return []
-  const pin = JSON.parse(readFileSync(desktopSource('package.json'), 'utf8')).dependencies['@slatesvideo/shared']
+  const slate = desktopSource('package.json')
+  if (!existsSync(slate)) { // the publish runner has no desktop checkout; brain-review.mjs --approve ran this beside one
+    console.error('brain-lint: no desktop checkout, so the names its pinned package lacks are not checked')
+    return []
+  }
+  const pin = JSON.parse(readFileSync(slate, 'utf8')).dependencies['@slatesvideo/shared']
   return tooNewNames(readSkillDir(dir), pin)
 }
 
