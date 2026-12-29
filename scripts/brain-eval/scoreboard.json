@@ -1,17 +1,17 @@
 {
   "about": "The approved brain's slates-mcp commit, slates-api commit and brain hash. brain-review.mjs --approve moves both repos' pins once the free checks pass, --back returns them to `previous`.",
-  "approvedCommit": "1372e1b",
-  "approvedBrainHash": "5a15eda6a734f407",
-  "approvedApiCommit": "1fd3d579aa421560616e36af0a55cc532296796b",
+  "approvedCommit": "f73e07d",
+  "approvedBrainHash": "ffffe3e96e1e1faf",
+  "approvedApiCommit": "e311b2cb623acca1bb048d3e2b066d8c84cf093d",
   "approvedOn": "2026-12-28",
   "lastApproval": {
-    "from": "3c883cd",
-    "why": "HappyWan is the default video model in every guide, previs clips included; drafts name Seedance 2.5 and Kling 4.5, and the previs example names what its call needs"
+    "from": "1372e1b",
+    "why": "The dreamy look Eric picked: soft by default, stronger when asked"
   },
   "previous": {
-    "approvedCommit": "3c883cd",
-    "approvedBrainHash": "d7a1320280d7a078",
-    "approvedApiCommit": "e0f23f6d8989d885e1e20f545116a0a7f3fa7687",
+    "approvedCommit": "1372e1b",
+    "approvedBrainHash": "5a15eda6a734f407",
+    "approvedApiCommit": "1fd3d579aa421560616e36af0a55cc532296796b",
     "approvedOn": "2026-12-28"
   }
 }
