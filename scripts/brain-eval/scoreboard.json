@@ -1,17 +1,17 @@
 {
   "about": "The approved brain's slates-mcp commit, slates-api commit and brain hash. brain-review.mjs --approve moves both repos' pins once the free checks pass, --back returns them to `previous`.",
-  "approvedCommit": "581d86f",
-  "approvedBrainHash": "154b6d7f877033a8",
-  "approvedApiCommit": "fc50a54c16650101da2897c9d89c5dbe3ef3d84b",
+  "approvedCommit": "b8e28c3",
+  "approvedBrainHash": "f3aa56b98a3d8c0d",
+  "approvedApiCommit": "8fe855da4bbf5c4813b5297e0c86c87d7842924d",
   "approvedOn": "2026-12-29",
   "lastApproval": {
-    "from": "f73e07d",
-    "why": "Eric, 2026-12-29: agents judge a result only when asked; previs blocks set the camera and the model does the acting"
+    "from": "581d86f",
+    "why": "Eric, 2026-12-29: an old photo (or any real person) gets sheets first, the user confirms the likeness, scene frames are for the look, HappyWan 720p uses the sheets"
   },
   "previous": {
-    "approvedCommit": "f73e07d",
-    "approvedBrainHash": "ffffe3e96e1e1faf",
-    "approvedApiCommit": "e311b2cb623acca1bb048d3e2b066d8c84cf093d",
-    "approvedOn": "2026-12-28"
+    "approvedCommit": "581d86f",
+    "approvedBrainHash": "154b6d7f877033a8",
+    "approvedApiCommit": "fc50a54c16650101da2897c9d89c5dbe3ef3d84b",
+    "approvedOn": "2026-12-29"
   }
 }
