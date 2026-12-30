@@ -56,7 +56,7 @@ When a want fits, plan it this way; they can switch.
 |---|---|
 | Exact words, numbers, logos or charts on screen | Drawn text: exact, free. On video: `slates-motion`. No footage: launch `slates-launch-video`; explainer, slideshow or lyric video: `motion-overview`. Interview graphics: `talking-head-recut` |
 | A move they have on video, or their recorded voice, on another character | Reference video or audio, with the character (`slates-model-selection`) |
-| Narration, or one voice across a series | A ready, designed or cloned voice (topic `voice`) |
+| Narration, a line nobody is seen saying, or one voice across a series | A ready, designed or cloned voice (topic `voice`), never a talking video |
 | A sound effect | The free pack first (`slates_list_stock_sfx`), then topic `sound-effects` |
 | The same place in every shot | A location plate first (`slates_generate_environment_plate`) |
 | The frame right before paying for video | Pictures first, at far less, used as first frames (`slates_use_pictures_as_first_frames`) |
