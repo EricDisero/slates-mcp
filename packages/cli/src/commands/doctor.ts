@@ -193,6 +193,7 @@ const REQUIRED_CAPABILITIES: Array<[token: string, what: string, fallback?: stri
   ['previs-program', 'programmable 3D scenes and camera animation'],
   ['editor-superpowers', 'WYSIWYG frame capture, audio event analysis, timeline checkpoints, editing parity and post-export verification'],
   ['stock-sfx', 'Stock SFX, My SFX and placing a sound by its attack'],
+  ['write-up', 'turning the write-up of short prompts on or off'],
   ['look-check', 'one note on how a shot will look, and turning walkthroughs on or off'],
   ['subtitle-files', 'subtitle files'],
   ['spoken-search', 'finding footage by what is said in it'],

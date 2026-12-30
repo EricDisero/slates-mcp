@@ -1710,7 +1710,7 @@ export const getUsage: Operation<{ period?: 'week' | 'month' | 'all' }> = {
 export const getAppSettings: Operation<Record<string, never>> = {
   id: 'slates_get_app_settings',
   description:
-    "The app's own settings an agent may read: the app version, the projects folder, which tab a never-opened project lands on (newProjectLens), whether ChatGPT Images and Antigravity Images are enabled, whether vague requests are offered a walkthrough (guidedQuestions), which host runs Slates Director (slates, codex, claude or antigravity) with each host's model and thinking level ('' is its default), importWithoutCopy (their own drops and picks are used where they are, with no second copy), and makeProxiesAtImport (off by default) with proxies: what the clips' proxies take on disk, per project. Keys and sign-in are private.",
+    "The app's own settings an agent may read: the app version, the projects folder, which tab a never-opened project lands on (newProjectLens), whether ChatGPT Images and Antigravity Images are enabled, whether vague requests are offered a walkthrough (guidedQuestions), whether short prompts typed in the app are written up first (writeUpPrompts), which host runs Slates Director (slates, codex, claude or antigravity) with each host's model and thinking level ('' is its default), importWithoutCopy (their own drops and picks are used where they are, with no second copy), and makeProxiesAtImport (off by default) with proxies: what the clips' proxies take on disk, per project. Keys and sign-in are private.",
   input: z.object({}).strict(),
   async run(_input, ctx) {
     await ctx.desktop().requireCapability('app-settings', 'app settings')
@@ -1726,6 +1726,7 @@ type AppSettingsPatch = {
   chatGptImagesEnabled?: boolean
   antigravityImagesEnabled?: boolean
   guidedQuestions?: boolean
+  writeUpPrompts?: boolean
   studioAgentHost?: (typeof STUDIO_AGENT_HOSTS)[number]
   studioAgentCodexModel?: string
   studioAgentCodexEffort?: string
@@ -1744,13 +1745,14 @@ const ANTIGRAVITY_HOST_KEYS = ['studioAgentAntigravityModel', 'studioAgentAntigr
 export const setAppSettings: Operation<AppSettingsPatch> = {
   id: 'slates_set_app_settings',
   description:
-    "Change an app setting the user asked you to: newProjectLens (the first tab: media, script or board), chatGptImagesEnabled and antigravityImagesEnabled (Settings → AI tools), guidedQuestions (Offer a walkthrough on vague requests), or who runs Slates Director: studioAgentHost (slates, codex on the user's ChatGPT plan, claude on their Claude plan, or antigravity on their Google account) and each host's model and thinking level, using ids from that host or '' for its default. makeProxiesAtImport starts off. importWithoutCopy is Import without a second copy (Settings → Storage), for the user's own drops and picks. clearProxies ('all', or a project id) deletes those proxies, and clips use their original files until proxies are made again. The projects folder, keys and sign-in are the user's to change.",
+    "Change an app setting the user asked you to: newProjectLens (the first tab: media, script or board), chatGptImagesEnabled and antigravityImagesEnabled (Settings → AI tools), guidedQuestions (Offer a walkthrough on vague requests), writeUpPrompts (Write up short prompts typed in the app), or who runs Slates Director: studioAgentHost (slates, codex on the user's ChatGPT plan, claude on their Claude plan, or antigravity on their Google account) and each host's model and thinking level, using ids from that host or '' for its default. makeProxiesAtImport starts off. importWithoutCopy is Import without a second copy (Settings → Storage), for the user's own drops and picks. clearProxies ('all', or a project id) deletes those proxies, and clips use their original files until proxies are made again. The projects folder, keys and sign-in are the user's to change.",
   input: z
     .object({
       newProjectLens: z.enum(['media', 'script', 'board']).optional(),
       chatGptImagesEnabled: z.boolean().optional(),
       antigravityImagesEnabled: z.boolean().optional(),
       guidedQuestions: z.boolean().optional(),
+      writeUpPrompts: z.boolean().optional(),
       studioAgentHost: z.enum(STUDIO_AGENT_HOSTS).optional(),
       studioAgentCodexModel: z.string().max(120).optional(),
       studioAgentCodexEffort: z.string().max(120).optional(),
@@ -1770,6 +1772,7 @@ export const setAppSettings: Operation<AppSettingsPatch> = {
     }
     // An older desktop has the route but not these keys: ask it by capability, so it says "update Slates".
     if (input.guidedQuestions !== undefined) await ctx.desktop().requireCapability('look-check', 'turning walkthroughs on or off')
+    if (input.writeUpPrompts !== undefined) await ctx.desktop().requireCapability('write-up', 'writing up short prompts')
     if (input.importWithoutCopy !== undefined) await ctx.desktop().requireCapability('import-without-copy', 'importing without a second copy')
     if (HOST_KEYS.some((key) => input[key] !== undefined)) {
       await ctx.desktop().requireCapability('agent-host', "choosing who does Slates Director's thinking")
