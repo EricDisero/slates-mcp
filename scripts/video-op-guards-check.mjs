@@ -559,15 +559,15 @@ await assert.rejects(seedSpeech('a'.repeat(9999) + '漢'), /10000.*characters/, 
     assert.deepEqual([body.model, body.videoResolution, body.duration], ['happywan', '720p', 10], 'five reference seconds leave ten output seconds')
   }
 
-  // A call that waits and runs out of time names the clip still being made, so nobody pays for a second one.
+  // A call that waits and runs out of time lists what began since, each with its state, so nobody pays for a second one.
   {
     // As the desktop writes it: SQLite's datetime('now','localtime').
     const local = (ago) => { const t = new Date(Date.now() - ago); return new Date(t - t.getTimezoneOffset() * 60_000).toISOString().slice(0, 19).replace('T', ' ') }
-    const row = (id, ago = 0, outputType = 'video') => ({ id, outputType, createdAt: local(ago) })
+    const row = (id, ago = 0, outputType = 'video') => ({ id, outputType, status: 'processing', model: 'happywan', prompt: `prompt of ${id}`, createdAt: local(ago) })
     const rows = [row('gen-running'), row('gen-picture', 0, 'image'), row('gen-voice', 0, 'audio'), row('gen-older', 60_000)]
     const call = { projectId, model: 'happywan', prompt: 'A dancer crosses the room.', aspectRatio: '16:9', duration: 10, videoResolution: '720p',
       videoReferenceAssetIds: ['VID-V2'], videoReferenceSecondsEach: [5], confirm: true, approvedCredits: 9999 }
-    for (const [generations, said] of [[rows, /still being made, not failed: generationId gen-running\. Do not generate it again/], [[row('gen-a'), row('gen-b')], /one of generationIds gen-a, gen-b/], [[], /did not respond in time/]]) {
+    for (const [generations, said] of [[rows, /ordered 1 video and.*since: gen-running processing, happywan, "prompt of gen-running"\. Slates cannot say/], [[row('gen-a'), row('gen-b')], /gen-a processing.*gen-b processing.*more than this call ordered, so 1 of them came from elsewhere.*Order nothing again while/], [[], /did not respond in time/]]) {
       const { ctx } = makeMockCtx()
       const desktop = ctx.desktop()
       const slow = { ...desktop, get: async (path, params) => path === '/agent/generation/list' ? { generations } : desktop.get(path, params),

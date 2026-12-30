@@ -8846,21 +8846,25 @@ export const trimVideo: Operation<{
 const RUNNING_NOUN = { image: 'picture', video: 'video', audio: 'sound' } as const
 
 /**
- * A paid call that waits can outlive the connection while the desktop still makes what it ordered. Its timeout names the
- * generations (`count` of them), so nobody pays a second time to find the first.
+ * A paid call that waits can outlive the connection while the desktop still makes what it ordered (`count` of them).
+ * The desktop names no ids until the call ends, so its timeout lists what began in the project since, each with its real
+ * state, and never claims one for this call: the wrong one, or a batch taken for running, leads to paying twice.
  */
 async function nameRunning(desktop: SlatesDesktopClient, type: keyof typeof RUNNING_NOUN, count: number, projectId: string | undefined, startedAt: number, error: unknown): Promise<never> {
   if (!(error instanceof DesktopTimeoutError)) throw error
-  // Whatever their state: in a call for several, some can be done while the rest are still being made.
   const { generations = [] } = await desktop
-    .get<{ generations?: Array<{ id: string; status?: string; outputType?: string; createdAt?: string }> }>('/agent/generation/list', { projectId, limit: 100 })
+    .get<{ generations?: Array<{ id: string; status?: string; model?: string; prompt?: string; error?: string | null; outputType?: string; createdAt?: string }> }>('/agent/generation/list', { projectId, limit: 100 })
     .catch(() => ({ generations: [] }))
   // The desktop writes this computer's local time, to the second (its `generations.created_at`).
-  const ids = generations.filter((g) => g.outputType === type && g.status !== 'failed' && g.status !== 'cancelled' && Date.parse(g.createdAt?.replace(' ', 'T') ?? '') >= startedAt - 1000).map((g) => g.id)
-  if (ids.length) {
-    const noun = RUNNING_NOUN[type]
-    const which = ids.length === 1 ? `generationId ${ids[0]}` : `${count > 1 ? 'they are among' : 'it is one of'} generationIds ${ids.join(', ')}, all started in this project since`
-    error.message = `The ${noun}${count > 1 ? 's are' : ' is'} still being made, not failed: ${which}. Do not generate ${count > 1 ? 'them' : 'it'} again. Call slates_get_generation_status with waitSeconds 45 until ${count > 1 ? 'each' : 'it'} ends, and pass background: true next time.`
+  const since = generations.filter((g) => g.outputType === type && Date.parse(g.createdAt?.replace(' ', 'T') ?? '') >= startedAt - 1000)
+  if (since.length) {
+    const several = (n: number): string => `${n} ${RUNNING_NOUN[type]}${n === 1 ? '' : 's'}`
+    const rows = since.map((g) => `${g.id} ${g.status ?? 'state unknown'}${g.error ? ` (${truncateText(g.error, 80)})` : ''}, ${g.model ?? 'model unknown'}, "${truncateText(g.prompt ?? '', 60)}"`)
+    error.message = `This call ordered ${several(count)} and ran out of time waiting. Slates may still be working on it, and it can already be paid for. Started in this project since: ${rows.join('; ')}. ` +
+      (since.length > count ? `That is more than this call ordered, so ${since.length - count} of them came from elsewhere. ` : '') +
+      (since.length < count ? `Only ${since.length} of ${count} show so far: read slates_list_generations again before you order the rest. ` : '') +
+      'Slates cannot say which are this call\'s: go by the model and prompt. Order nothing again while one that may be this call\'s is processing: call slates_get_generation_status with waitSeconds 45 on it until it ends. ' +
+      'Use what completed, it is paid for. Only what this call ordered and that failed may be ordered again. Pass background: true next time.'
   }
   throw error
 }
@@ -11922,7 +11926,14 @@ export const addCaptions: Operation<{
     if (input.source === 'words' && !input.words) throw new Error('source words needs words: [{ text, start, end }] in timeline seconds.')
     const r = await ctx.desktop().post<CaptionsResult>('/agent/timeline/add-captions', input).catch((error: unknown) => {
       // The desktop lays them once it has heard every clip, so a second call would put a second set on the cut.
-      if (error instanceof DesktopTimeoutError) error.message = 'Slates is still listening to this cut and puts the captions on by itself when it is done. Do not call again now: look at slates_get_timeline in a few minutes. Call again only if every clip has its words (slates_get_asset_transcript) and the captions are still not there.'
+      if (error instanceof DesktopTimeoutError) {
+        const heard = (input.source ?? (input.words ? 'words' : 'transcript')) === 'transcript'
+        error.message = 'Slates is still working on these captions and puts them on by itself when it is done. Do not call this again yet. ' +
+          (heard
+            // Each of these ends: it joins the run in flight, or answers no speech or why the file cannot be read.
+            ? 'To know when it is done, call slates_transcribe_asset (free) on the file behind each clip: it joins what is running and ends with the words, no speech, or an error (out of time: call it again, it still joins). When every one has ended, wait a minute and read slates_get_timeline. The captions are there, or no clip had words and there is nothing to caption. Call this again only if a clip had words and there are none.'
+            : 'Read slates_get_timeline in 10 minutes. If the captions are not there then, tell the person and ask before you call this again.')
+      }
       throw error
     })
     const lines = [

@@ -179,7 +179,7 @@ await assert.rejects(pollProxyJob({ get: async () => ({ status: 'processing', wa
   const { DesktopTimeoutError } = await import(new URL('../packages/shared/dist/clients/desktop.js', import.meta.url))
   // As the desktop writes it: SQLite's datetime('now','localtime').
   const local = (ago) => { const t = new Date(Date.now() - ago); return new Date(t - t.getTimezoneOffset() * 60_000).toISOString().slice(0, 19).replace('T', ' ') }
-  const row = (id, outputType, status = 'processing', ago = 0) => ({ id, outputType, status, createdAt: local(ago) })
+  const row = (id, outputType, status = 'processing', ago = 0) => ({ id, outputType, status, model: 'nano-banana-3', prompt: `prompt of ${id}`, error: status === 'failed' ? 'The model refused it' : null, createdAt: local(ago) })
   const running = [row('pic-1', 'image'), row('pic-2', 'image', 'completed'), row('pic-bad', 'image', 'failed'), row('pic-old', 'image', 'processing', 60_000), row('voice-1', 'audio'), row('clip-1', 'video')]
   const slow = (generations) => ({
     cloud: () => pricedCloud(1),
@@ -199,12 +199,16 @@ await assert.rejects(pollProxyJob({ get: async () => ({ status: 'processing', wa
   }
   for (const [id, input] of Object.entries(orders)) {
     const said = await call(id, { ...input, confirm: true, approvedCredits: 9999 }, slow(running)).then((r) => JSON.stringify(r.data), (e) => e.message)
-    const ids = id === 'slates_generate_audio' ? /voice-1/ : /pic-1, pic-2/
-    assert.match(said, ids, `${id} names what it ordered: ${said}`)
-    assert.match(said, /still being made, not failed.*Do not generate (it|them) again.*slates_get_generation_status/, id)
-    assert.ok(!/pic-bad|pic-old|clip-1/.test(said), `${id} names nothing else: ${said}`)
+    // Each with its own state: a finished one is there to use, a failed one is not called running, and none is claimed for this call.
+    const listed = id === 'slates_generate_audio' ? /voice-1 processing/ : /pic-1 processing, nano-banana-3, "prompt of pic-1"; pic-2 completed.*; pic-bad failed \(The model refused it\)/
+    assert.match(said, listed, `${id} lists what began since: ${said}`)
+    assert.match(said, /cannot say which are this call's.*Order nothing again while.*processing.*slates_get_generation_status.*completed, it is paid for/, id)
+    assert.ok(!/pic-old|clip-1/.test(said), `${id} lists nothing older or of another kind: ${said}`)
+    assert.equal(/came from elsewhere/.test(said), id !== 'slates_generate_audio', `${id} says when there are more than it ordered: ${said}`)
     await assert.rejects(call(id, { ...input, confirm: true, approvedCredits: 9999 }, slow([])), /did not respond in time/, `${id}: nothing listed keeps the plain words`)
   }
+  const few = await call('slates_generate_image', { ...orders.slates_generate_image, confirm: true, approvedCredits: 9999 }, slow([row('pic-2', 'image', 'completed')])).then(() => '', (e) => e.message)
+  assert.match(few, /Only 1 of 2 show so far: read slates_list_generations again before you order the rest/)
   const passes = { ...slow([]), guidesRead: { has: () => true }, desktop: () => ({ ...slow([]).desktop(), get: async () => ({ passes: [{ id: 'pass-1', model: 'seedance-2.5-edit' }] }) }) }
   await assert.rejects(call('slates_run_v2v_passes', { projectId, timelineId: 'cut-1', passIds: ['pass-1'], maxCredits: 10, quoteFingerprint: 'q' }, passes),
     /already paid for, not failed.*requestId=[0-9a-f-]{36}: it answers with this run's result and never pays twice/, 'stacked edits hand back the id they were bought under')

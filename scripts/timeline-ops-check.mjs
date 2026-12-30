@@ -391,8 +391,15 @@ assert.match((await call('edit_voice', { action: 'rename', voice: 'x' })).error.
   // The clip may have been steadied another way before: only the strength asked for says it is done.
   assert.match(told?.message ?? '', /still steadying.*Do not call again.*slates_get_timeline.*stabilize as standard, not the one it had/s)
   // Captions wait for every clip to be heard, then land: asked again, a second set would sit on the first.
-  const captions = await opOf('add_captions').run(parse('add_captions', { projectId, timelineId: clipId }), { desktop: () => late }).then(() => null, (e) => e)
-  assert.match(captions?.message ?? '', /still listening.*Do not call again now.*slates_get_timeline/s)
+  const captions = async (input) => (await opOf('add_captions').run(parse('add_captions', { projectId, timelineId: clipId, ...input }), { desktop: () => late }).then(() => null, (e) => e))?.message ?? ''
+  // A silent or unreadable clip never gets words, so the wait is for each clip to end, however it ends.
+  assert.match(await captions({}), /Do not call this again yet.*slates_transcribe_asset.*ends with the words, no speech, or an error.*slates_get_timeline.*nothing to caption.*only if a clip had words/s)
+  // Written lines and the agent's own words are never heard, so no transcript says they are done.
+  for (const input of [{ source: 'script' }, { words: [{ text: 'Hi', start: 0, end: 1 }] }]) {
+    const said = await captions(input)
+    assert.match(said, /Do not call this again yet.*slates_get_timeline in 10 minutes.*ask before you call this again/s)
+    assert.ok(!/transcri/.test(said), said)
+  }
   assert.match(opOf('stabilize_clip').description, /has not failed: .*the strength asked for/)
   assert.deepEqual((await call('stabilize_clip', input)).sent, [{ method: 'POST', path: '/agent/timeline/stabilize', body: input }])
 }
