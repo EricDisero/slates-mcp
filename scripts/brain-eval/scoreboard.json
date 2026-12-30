@@ -1,17 +1,17 @@
 {
   "about": "The approved brain's slates-mcp commit, slates-api commit and brain hash. brain-review.mjs --approve moves both repos' pins once the free checks pass, --back returns them to `previous`.",
-  "approvedCommit": "970e634",
-  "approvedBrainHash": "8d00ec939dd919c6",
-  "approvedApiCommit": "9e9e4ee7ee42d8e572eca7f93def155c6aee02f7",
-  "approvedOn": "2026-12-29",
+  "approvedCommit": "6671820",
+  "approvedBrainHash": "a82666d1c5d7db60",
+  "approvedApiCommit": "40bf17976eee9c93171281d0765a4ec90b3c0d1c",
+  "approvedOn": "2026-12-30",
   "lastApproval": {
-    "from": "b8e28c3",
-    "why": "one internal skill name left out of the portable copy"
+    "from": "970e634",
+    "why": "Eric, 2026-12-30: a talking video must never be made just for its sound; it costs dollars where a voice read costs cents"
   },
   "previous": {
-    "approvedCommit": "b8e28c3",
-    "approvedBrainHash": "f3aa56b98a3d8c0d",
-    "approvedApiCommit": "8fe855da4bbf5c4813b5297e0c86c87d7842924d",
+    "approvedCommit": "970e634",
+    "approvedBrainHash": "8d00ec939dd919c6",
+    "approvedApiCommit": "9e9e4ee7ee42d8e572eca7f93def155c6aee02f7",
     "approvedOn": "2026-12-29"
   }
 }
