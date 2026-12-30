@@ -3,7 +3,7 @@ import { toolNote } from '../packages/mcp/dist/tool-note.js'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { ToolListChangedNotificationSchema, ElicitRequestSchema, LoggingMessageNotificationSchema } from '@modelcontextprotocol/sdk/types.js'
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -170,7 +170,7 @@ try {
 // A model's confirm: true is not the user's yes. On a host that can ask, only a person's yes spends. What a
 // person did not decide is no yes either: silence and a host error spend nothing. The exceptions are hosts
 // where nobody can be asked, and there the spend is the model's word, never an approval.
-// The real SDK timer, cut from 60s to keep this check short: no flag in the server, only the time.
+// The real SDK timer, cut from ten minutes to keep this check short: no flag in the server, only the time.
 const shortTimeout = join(fixtureDir, 'short-timeout.mjs')
 writeFileSync(shortTimeout, `import { Server } from ${JSON.stringify(import.meta.resolve('@modelcontextprotocol/sdk/server/index.js'))};
 const elicitInput = Server.prototype.elicitInput;
@@ -239,10 +239,30 @@ try {
     let asked = 0
     client.setRequestHandler(ElicitRequestSchema, () => { asked++; return new Promise(() => {}) })
     for (const attempt of [1, 2]) {
-      assert.match(await textOf(generate(client, 'fixture', true)), REFUSED, 'an unanswered prompt spends nothing')
+      const said = await textOf(generate(client, 'fixture', true))
+      assert.match(said, /has not answered the approval question yet, so nothing ran.*when they say yes, call again with confirm=true/, 'an unanswered prompt spends nothing, and is not a no')
       assert.equal(asked, attempt, 'and the next call asks again')
     }
   }, [shortTimeout])
+  // A person who is slow is still waited for: over a minute, on the server's own timer.
+  assert.ok(Number(/const ELICIT_TIMEOUT_MS = (\d+) \* 60_000/.exec(readFileSync(new URL('../packages/mcp/src/server.ts', import.meta.url), 'utf8'))?.[1]) >= 5, 'the form waits minutes for the person')
+  // The host gives up on the call while its form is open: the form goes with it, and a late yes buys nothing.
+  await approvalSession({elicitation: {}}, async (client) => {
+    let say
+    const open = Promise.withResolvers()
+    // The SDK client never cancels the form numbered 0, so one is answered first.
+    client.setRequestHandler(ElicitRequestSchema, async () => ({action: 'decline'}))
+    await generate(client, 'fixture', true)
+    client.setRequestHandler(ElicitRequestSchema, (_request, extra) => { open.resolve(extra.signal); return new Promise(done => { say = done }) })
+    const stop = new AbortController()
+    const call = client.callTool({name: 'slates_generate_image', arguments: {projectId: '8652884a-16ac-4531-b1f0-3d5ec5ea2b52', prompt: 'fixture', confirm: true, approvedCredits: 10}}, undefined, {signal: stop.signal})
+    const form = await open.promise
+    stop.abort()
+    await assert.rejects(call)
+    for (let waits = 0; !form.aborted && waits < 200; waits++) await new Promise(done => setTimeout(done, 10))
+    assert.ok(form.aborted, 'the open form is taken back with the call')
+    say({action: 'accept', content: {confirm: true}})
+  })
   // A host that errors on the question has given no yes either.
   await approvalSession({elicitation: {}}, async (client) => {
     let asked = 0

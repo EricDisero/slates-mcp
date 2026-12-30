@@ -48,7 +48,7 @@ import {
   isDesktopDown,
   type Operation,
 } from '@slatesvideo/shared'
-import { DECLINED_TEXT, confirmGate, personAt, runWithConsent } from './confirm-gate.js'
+import { DECLINED_TEXT, UNANSWERED_TEXT, confirmGate, personAt, runWithConsent } from './confirm-gate.js'
 import { toolNote } from './tool-note.js'
 
 // Slates MCP server. Stdio transport. Wires every operation in
@@ -260,13 +260,14 @@ function warn(message: string): void {
  * default for every client that does not advertise it, and a client that
  * half-supports it must not hang the call.
  */
-const ELICIT_TIMEOUT_MS = 60_000
+const ELICIT_TIMEOUT_MS = 10 * 60_000
 
 const person = personAt({
   name: () => server.getClientVersion()?.name,
   // The question is a form, so a host that declares only `url` elicitation counts as a host without elicitation.
   showsForms: () => !!server.getClientCapabilities()?.elicitation?.form,
-  elicit: (message) => server.elicitInput(
+  // A call the host gave up on takes its form with it: a later yes must not buy what nobody is waiting for.
+  elicit: (message, signal) => server.elicitInput(
     {
       message,
       requestedSchema: {
@@ -281,7 +282,7 @@ const person = personAt({
         required: ['confirm'],
       },
     },
-    { timeout: ELICIT_TIMEOUT_MS }
+    { timeout: ELICIT_TIMEOUT_MS, signal }
   ),
 })
 
@@ -353,14 +354,14 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
           ...defaultContext(), signal: extra?.signal, guidesRead, guideEvidence: evidenceAtArrival, loadedToolNames,
           onGenerationGuide: (topic) => topics.add(topic),
         }, patch as never),
-        ask: person.ask,
+        ask: (message) => person.ask(message, extra?.signal),
       })
     } finally {
       if (ticker) clearInterval(ticker)
     }
     if ('declined' in outcome) {
       rejectGeneration()
-      return { content: [{ type: 'text', text: DECLINED_TEXT }] }
+      return { content: [{ type: 'text', text: outcome.unanswered ? UNANSWERED_TEXT : DECLINED_TEXT }] }
     }
     const result = outcome
     let data = result.data as Record<string, unknown> | undefined
