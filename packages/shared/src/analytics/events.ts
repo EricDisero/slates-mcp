@@ -171,6 +171,7 @@ export const ANALYTICS_EVENTS: readonly AnalyticsEvent[] = [
   { name: 'desktop_signed_in', senders: API, kind: 'product', what: 'A desktop sign-in, from the server (first=true on the first)' },
   { name: 'generation_charged', senders: API, kind: 'product', what: "A generation's credits debited, from the server" },
   { name: 'agent_brain_turn', senders: API, kind: 'product', what: 'One Studio Agent turn on the server brain' },
+  { name: 'prompt_written_up', senders: API, kind: 'product', what: 'A short typed prompt written up before a generation: which model wrote it, for which model, what it cost us, never the words' },
   // The app's agent loop sends these through POST /agent/event; the API relays them.
   { name: 'agent_run_started', senders: APP_API, kind: 'product', what: 'A Studio Agent run started' },
   { name: 'agent_run_completed', senders: APP_API, kind: 'product', what: 'A Studio Agent run finished' },
