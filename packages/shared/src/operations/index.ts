@@ -11920,7 +11920,11 @@ export const addCaptions: Operation<{
     if (input.component && input.style) throw new Error('style is for text-clip captions; a component brings its own look. Pass one or the other.')
     if (input.words && input.source && input.source !== 'words') throw new Error(`words go with source words; source ${input.source} finds its own.`)
     if (input.source === 'words' && !input.words) throw new Error('source words needs words: [{ text, start, end }] in timeline seconds.')
-    const r = await ctx.desktop().post<CaptionsResult>('/agent/timeline/add-captions', input)
+    const r = await ctx.desktop().post<CaptionsResult>('/agent/timeline/add-captions', input).catch((error: unknown) => {
+      // The desktop lays them once it has heard every clip, so a second call would put a second set on the cut.
+      if (error instanceof DesktopTimeoutError) error.message = 'Slates is still listening to this cut and puts the captions on by itself when it is done. Do not call again now: look at slates_get_timeline in a few minutes. Call again only if every clip has its words (slates_get_asset_transcript) and the captions are still not there.'
+      throw error
+    })
     const lines = [
       input.component || input.html !== undefined
         ? `Added one ${input.component ?? 'caption layer'} clip over ${r.words} words (timing ${r.timing.join(', ')}) on ${r.createdTrack ? 'a new' : 'the'} track ${r.trackId}. ${describeFindings(r.findings)}`

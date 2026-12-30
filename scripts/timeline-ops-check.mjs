@@ -390,6 +390,9 @@ assert.match((await call('edit_voice', { action: 'rename', voice: 'x' })).error.
   const told = await opOf('stabilize_clip').run(parse('stabilize_clip', input), { desktop: () => late }).then(() => null, (e) => e)
   // The clip may have been steadied another way before: only the strength asked for says it is done.
   assert.match(told?.message ?? '', /still steadying.*Do not call again.*slates_get_timeline.*stabilize as standard, not the one it had/s)
+  // Captions wait for every clip to be heard, then land: asked again, a second set would sit on the first.
+  const captions = await opOf('add_captions').run(parse('add_captions', { projectId, timelineId: clipId }), { desktop: () => late }).then(() => null, (e) => e)
+  assert.match(captions?.message ?? '', /still listening.*Do not call again now.*slates_get_timeline/s)
   assert.match(opOf('stabilize_clip').description, /has not failed: .*the strength asked for/)
   assert.deepEqual((await call('stabilize_clip', input)).sent, [{ method: 'POST', path: '/agent/timeline/stabilize', body: input }])
 }
