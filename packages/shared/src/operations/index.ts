@@ -5139,7 +5139,7 @@ function droppedImageParams(
       param: 'requestId',
       set: input.requestId !== undefined,
       consumed: !input.projectId,
-      why: 'A requestId resumes a headless image only. With a projectId, call again without requestId; the desktop keeps the generation, and slates_get_generation_status reads it.',
+      why: 'A requestId resumes a headless image only. In a project, look at slates_list_generations first: the desktop keeps every picture it started. Only if this one is not there, call again without requestId.',
     },
   ])
 }
@@ -5602,6 +5602,7 @@ export const generateImage: Operation<{
     if (input.projectId) {
       const desktop = ctx.desktop()
       const approved = approvedSpend(ctx, input)
+      const startedAt = Date.now()
       const result = await desktop.post<{
         success: boolean
         background?: boolean
@@ -5630,7 +5631,7 @@ export const generateImage: Operation<{
         ...(holdQuote ? heldBody(approved.approvedCredits ?? listQuote, approved.quoteFingerprint) : {}),
         ...folderBody(input.folderId),
         background: input.background,
-      })
+      }).catch((error: unknown) => nameRunning(desktop, 'image', input.count ?? 1, input.projectId, startedAt, error))
       if (result.quoteExceeded) {
         const { credits, costKey: billedKey, fingerprint } = result.quoteExceeded
         return ok({
@@ -5824,7 +5825,7 @@ export const generateImage: Operation<{
     let imagesPayload: Array<{ url?: string }> | undefined =
       proxyResult.data?.images
     if (!imagesPayload && proxyResult.jobId) {
-      const completed = await pollProxyJob(cloud, proxyResult.jobId, { signal: ctx.signal })
+      const completed = await pollProxyJob(cloud, proxyResult.jobId, generationId, { signal: ctx.signal })
       imagesPayload = completed.images
     }
 
@@ -5919,20 +5920,22 @@ const PROXY_POLL_MAX_FAILURES = 10
 /**
  * Wait for a headless proxy job. The job is submitted and its credits held
  * before this runs, so every way out but `completed` and `failed` names the
- * job and tells the caller not to start another: a retry is a second paid job.
+ * `requestId` it was bought under: the same call with it returns this job's
+ * picture, and a call without it is a second paid job.
  * It used to swallow every poll error for five minutes and then throw a bare
  * timeout with no job id (2026-11-24).
  */
 export async function pollProxyJob(
   cloud: { get<T>(path: string): Promise<T> },
   jobId: string,
+  requestId: string,
   options: { intervalMs?: number; timeoutMs?: number; signal?: AbortSignal } = {}
 ): Promise<{ images?: Array<{ url?: string }> }> {
   const intervalMs = options.intervalMs ?? 3000
   const timeoutMs = options.timeoutMs ?? 5 * 60 * 1000
   const held = (why: string) =>
-    `${why} Job ${jobId} was submitted and its credits are held; it may still complete. ` +
-    'Do not call slates_generate_image again for this picture: that starts a second paid job.'
+    `${why} This picture is bought and may still be on its way. To get it, call slates_generate_image again with the same arguments and requestId=${requestId}: ` +
+    'that never pays for it twice. A call without that requestId buys another picture.'
   const start = Date.now()
   let failures = 0
   let ahead: number | undefined
@@ -6090,6 +6093,7 @@ export const editImage: Operation<{
     }
 
     approvedSpend(ctx)
+    const startedAt = Date.now()
     const result = await desktop.post<{
       success: boolean
       background?: boolean
@@ -6106,7 +6110,7 @@ export const editImage: Operation<{
       prompt: input.prompt,
       ...(takesBackgroundMode(sentModel) ? { gptBackground: input.backgroundMode } : {}),
       background: input.background,
-    })
+    }).catch((error: unknown) => nameRunning(desktop, 'image', 1, input.projectId, startedAt, error))
     const arriving = stillArriving('image edit', result, totalCents)
     if (arriving) return arriving
     if (!result.success) throw new GenerationFailedError(result.error ?? 'Image edit failed')
@@ -6278,6 +6282,7 @@ export const extractGridCells: Operation<{
       })
     }
     approvedSpend(ctx)
+    const startedAt = Date.now()
     const result = await desktop.post<{
       success?: boolean
       background?: boolean
@@ -6289,6 +6294,7 @@ export const extractGridCells: Operation<{
       cells: string[]
       error?: string
     }>('/agent/generation/extract-cells', { ...request, background: input.background })
+      .catch((error: unknown) => nameRunning(desktop, 'image', quote.cells.length, input.projectId, startedAt, error))
     if (result.background) {
       return backgroundSubmitted(`extraction of ${quote.cells.join(', ')} from ${gridName}`, result.generationIds ?? [], {
         projectId: input.projectId,
@@ -7935,7 +7941,7 @@ export const generateVideo: Operation<{
       // check above holds at or below the approved credits, for the quote they were approved for.
       ...(quote ? heldBody(quote.credits, approved.quoteFingerprint) : {}),
       background,
-    }).catch((error: unknown) => nameRunningVideo(desktop, input.projectId, startedAt, error))
+    }).catch((error: unknown) => nameRunning(desktop, 'video', 1, input.projectId, startedAt, error))
     if (result.quoteExceeded) {
       const exceeded = result.quoteExceeded
       const isDiscountedTier = price.list !== totalCents
@@ -8379,6 +8385,7 @@ export const generateAudio: Operation<{
     const approved = approvedSpend(ctx, input)
     const maxCredits =
       approved.approvedCredits !== undefined ? Math.min(totalCents, approved.approvedCredits) : totalCents
+    const startedAt = Date.now()
     const result = await desktop.post<{
       success: boolean
       background?: boolean
@@ -8406,7 +8413,7 @@ export const generateAudio: Operation<{
       imageReferenceAssetId: rid(input.imageReferenceAssetId),
       ...folderBody(input.folderId),
       background: input.background,
-    })
+    }).catch((error: unknown) => nameRunning(desktop, 'audio', 1, input.projectId, startedAt, error))
 
     const arriving = stillArriving('audio', result, totalCents)
     if (arriving) return arriving
@@ -8721,7 +8728,7 @@ export const editVideo: Operation<{
       ...folderBody(input.folderId),
       background: input.background,
       ...heldBody(quotedCredits, approved.quoteFingerprint),
-    }).catch((error: unknown) => nameRunningVideo(desktop, input.projectId, startedAt, error))
+    }).catch((error: unknown) => nameRunning(desktop, 'video', 1, input.projectId, startedAt, error))
     if (result.quoteExceeded) return toolPriceChanged(`${model} edit`, quotedCredits, result.quoteExceeded)
     const arriving = stillArriving('video edit', result, totalCents)
     if (arriving) return arriving
@@ -8836,20 +8843,24 @@ export const trimVideo: Operation<{
   },
 }
 
+const RUNNING_NOUN = { image: 'picture', video: 'video', audio: 'sound' } as const
+
 /**
- * A video call that waits can outlive the connection while the desktop still makes the clip. Its timeout names the clip,
- * so nobody pays for a second one to find the first.
+ * A paid call that waits can outlive the connection while the desktop still makes what it ordered. Its timeout names the
+ * generations (`count` of them), so nobody pays a second time to find the first.
  */
-async function nameRunningVideo(desktop: SlatesDesktopClient, projectId: string | undefined, startedAt: number, error: unknown): Promise<never> {
+async function nameRunning(desktop: SlatesDesktopClient, type: keyof typeof RUNNING_NOUN, count: number, projectId: string | undefined, startedAt: number, error: unknown): Promise<never> {
   if (!(error instanceof DesktopTimeoutError)) throw error
+  // Whatever their state: in a call for several, some can be done while the rest are still being made.
   const { generations = [] } = await desktop
-    .get<{ generations?: Array<{ id: string; outputType?: string; createdAt?: string }> }>('/agent/generation/list', { projectId, status: 'processing', limit: 20 })
+    .get<{ generations?: Array<{ id: string; status?: string; outputType?: string; createdAt?: string }> }>('/agent/generation/list', { projectId, limit: 100 })
     .catch(() => ({ generations: [] }))
   // The desktop writes this computer's local time, to the second (its `generations.created_at`).
-  const ids = generations.filter((g) => g.outputType === 'video' && Date.parse(g.createdAt?.replace(' ', 'T') ?? '') >= startedAt - 1000).map((g) => g.id)
+  const ids = generations.filter((g) => g.outputType === type && g.status !== 'failed' && g.status !== 'cancelled' && Date.parse(g.createdAt?.replace(' ', 'T') ?? '') >= startedAt - 1000).map((g) => g.id)
   if (ids.length) {
-    const which = ids.length === 1 ? `generationId ${ids[0]}` : `it is one of generationIds ${ids.join(', ')}, all started in this project since`
-    error.message = `The video is still being made, not failed: ${which}. Do not generate it again. Call slates_get_generation_status with waitSeconds 45 until it ends, and pass background: true next time.`
+    const noun = RUNNING_NOUN[type]
+    const which = ids.length === 1 ? `generationId ${ids[0]}` : `${count > 1 ? 'they are among' : 'it is one of'} generationIds ${ids.join(', ')}, all started in this project since`
+    error.message = `The ${noun}${count > 1 ? 's are' : ' is'} still being made, not failed: ${which}. Do not generate ${count > 1 ? 'them' : 'it'} again. Call slates_get_generation_status with waitSeconds 45 until ${count > 1 ? 'each' : 'it'} ends, and pass background: true next time.`
   }
   throw error
 }
@@ -10367,7 +10378,13 @@ export const runV2vPasses: Operation<{ projectId: string; timelineId: string; pa
     if (missing.length) throw new Error(`These passes are not on timeline ${input.timelineId}: ${missing.join(', ')}. Run passes of one timeline at a time.`)
     for (const model of new Set(input.passIds.map((id) => byId.get(id)!.model))) requireGuideRead(ctx, model)
     const { approvedCredits: atMost = input.maxCredits } = approvedSpend(ctx)
-    return ok(await desktop.post('/agent/timeline/v2v/run', { ...input, maxCredits: Math.min(input.maxCredits, atMost) }))
+    const requestId = input.requestId ?? randomUUID()
+    return ok(await desktop.post('/agent/timeline/v2v/run', { ...input, requestId, maxCredits: Math.min(input.maxCredits, atMost) }).catch((error: unknown) => {
+      if (error instanceof DesktopTimeoutError) {
+        error.message = `These edits may still be running and are already paid for, not failed. In a few minutes call slates_run_v2v_passes again with the same arguments and requestId=${requestId}: it answers with this run's result and never pays twice. An edit back at draft was not sent: quote it again to run it.`
+      }
+      throw error
+    }))
   },
 }
 

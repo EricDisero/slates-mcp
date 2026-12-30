@@ -12,6 +12,7 @@
 //      still uncertain comes back pending with that id to repeat (an unreadable 200 included), never a fresh one;
 //   5. a blank asset ref gets the teaching error, and no op reaches a bare
 //      `.get(ref)!.id` again (static);
+//   7. a picture, edit, grid cell or sound that outlives the call's time names what is being made, never sends for another;
 //   6. the upscale quote hands back the requestId the confirmed call and its
 //      retries reuse.
 // Reads the built package: run after `npm run build -w packages/shared`.
@@ -167,11 +168,49 @@ assert.ok(refused(await gen({ folderId: assetId }), 'folderId'))
 const { pollProxyJob } = shared.operations
 const gone = Object.assign(new Error('slates-api /proxy/jobs/job-9 failed (404): Job not found'), { status: 404 })
 let polls = 0
-await assert.rejects(pollProxyJob({ get: async () => { polls++; throw gone } }, 'job-9', { intervalMs: 1, timeoutMs: 60_000 }), /job-9.*Do not call/s)
+await assert.rejects(pollProxyJob({ get: async () => { polls++; throw gone } }, 'job-9', 'press-9', { intervalMs: 1, timeoutMs: 60_000 }), /job-9.*call slates_generate_image again with the same arguments and requestId=press-9: that never pays for it twice/s)
 assert.equal(polls, 1, 'a 404 is final: one poll, not five minutes of them')
-await assert.rejects(pollProxyJob({ get: async () => ({ status: 'processing' }) }, 'job-7', { intervalMs: 1, timeoutMs: 20 }), /Job job-7 was submitted/)
-await assert.rejects(pollProxyJob({ get: async () => ({ status: 'processing', waiting: { ahead: 3 } }) }, 'job-8', { intervalMs: 1, timeoutMs: 20 }),
-  /Still waiting in line after .*, 3 ahead: it has not started yet\. Job job-8 .*Do not call/s)
+await assert.rejects(pollProxyJob({ get: async () => ({ status: 'processing' }) }, 'job-7', 'press-7', { intervalMs: 1, timeoutMs: 20 }), /Still running after .*requestId=press-7/s)
+await assert.rejects(pollProxyJob({ get: async () => ({ status: 'processing', waiting: { ahead: 3 } }) }, 'job-8', 'press-8', { intervalMs: 1, timeoutMs: 20 }),
+  /Still waiting in line after .*, 3 ahead: it has not started yet\. .*requestId=press-8/s)
+
+// ── 7: a paid call in a project that runs out of time names what it ordered ──
+{
+  const { DesktopTimeoutError } = await import(new URL('../packages/shared/dist/clients/desktop.js', import.meta.url))
+  // As the desktop writes it: SQLite's datetime('now','localtime').
+  const local = (ago) => { const t = new Date(Date.now() - ago); return new Date(t - t.getTimezoneOffset() * 60_000).toISOString().slice(0, 19).replace('T', ' ') }
+  const row = (id, outputType, status = 'processing', ago = 0) => ({ id, outputType, status, createdAt: local(ago) })
+  const running = [row('pic-1', 'image'), row('pic-2', 'image', 'completed'), row('pic-bad', 'image', 'failed'), row('pic-old', 'image', 'processing', 60_000), row('voice-1', 'audio'), row('clip-1', 'video')]
+  const slow = (generations) => ({
+    cloud: () => pricedCloud(1),
+    desktop: () => ({
+      ...desktop,
+      get: async (path) => path === '/agent/generation/list' ? { generations }
+        : path === '/agent/generation/extract-quote' ? { gridCode: 'IMG-A1', cells: ['1A', '1B'], model: 'nano-banana-3', modelLabel: 'Nano Banana 3', resolution: '1k', aspectRatio: '1:1', credits: 2, creditsPerCell: 1, referencesSent: 0, prompt: 'x', notes: [] }
+        : path === '/agent/assets' ? { assets: [{ id: assetId, code: 'IMG-A1', type: 'image' }] } : {},
+      post: async () => { throw new DesktopTimeoutError('The Slates desktop app did not respond in time') },
+    }),
+  })
+  const orders = {
+    slates_generate_image: { projectId, prompt: 'a lighthouse', model: 'nano-banana-3', aspectRatio: '1:1', resolution: '1k', count: 2 },
+    slates_edit_image: { projectId, sourceAssetId: assetId, prompt: 'red jacket', aspectRatio: '1:1' },
+    slates_extract_grid_cells: { projectId, assetId, cells: ['1A', '1B'] },
+    slates_generate_audio: { projectId, model: 'seed-audio-1.5', prompt: 'rain on a tin roof', durationSeconds: 5 },
+  }
+  for (const [id, input] of Object.entries(orders)) {
+    const said = await call(id, { ...input, confirm: true, approvedCredits: 9999 }, slow(running)).then((r) => JSON.stringify(r.data), (e) => e.message)
+    const ids = id === 'slates_generate_audio' ? /voice-1/ : /pic-1, pic-2/
+    assert.match(said, ids, `${id} names what it ordered: ${said}`)
+    assert.match(said, /still being made, not failed.*Do not generate (it|them) again.*slates_get_generation_status/, id)
+    assert.ok(!/pic-bad|pic-old|clip-1/.test(said), `${id} names nothing else: ${said}`)
+    await assert.rejects(call(id, { ...input, confirm: true, approvedCredits: 9999 }, slow([])), /did not respond in time/, `${id}: nothing listed keeps the plain words`)
+  }
+  const passes = { ...slow([]), guidesRead: { has: () => true }, desktop: () => ({ ...slow([]).desktop(), get: async () => ({ passes: [{ id: 'pass-1', model: 'seedance-2.5-edit' }] }) }) }
+  await assert.rejects(call('slates_run_v2v_passes', { projectId, timelineId: 'cut-1', passIds: ['pass-1'], maxCredits: 10, quoteFingerprint: 'q' }, passes),
+    /already paid for, not failed.*requestId=[0-9a-f-]{36}: it answers with this run's result and never pays twice/, 'stacked edits hand back the id they were bought under')
+  const { requires_clarification, message } = (await call('slates_generate_image', { ...orders.slates_generate_image, requestId: assetId }, ctx)).data
+  assert.ok(requires_clarification && /look at slates_list_generations first/.test(message), 'a requestId in a project never sends straight for a second picture')
+}
 
 // ── 4: a result URL answering with an error page keeps its link, and inlines nothing ──
 const realFetch = globalThis.fetch
