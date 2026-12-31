@@ -210,6 +210,12 @@ for (const model of ['seedance-2.5', 'happywan', 'magi-2', 'minimax-h3']) {
   assert.match(mediaTagError('muse-video-2', 'A voice from @Audio0.', { image: 0, video: 0, audio: 1 }) ?? '', /cites @Audio0/)
   assert.equal(mediaTagError('muse-video-2', 'Maya from @Image2 speaks with the voice of @Audio1.', { image: 2, video: 0, audio: 1 }), null)
   assert.equal(mediaTagError('seedance-2.5', 'Maya from @Image3 waves.', { image: 0, video: 0, audio: 0 }), null)
+  // Kling 4.5 / case-insensitive & optional-underscore media tags: `@image_12` past the reference count is caught cleanly.
+  assert.match(mediaTagError('kling-v4.5', 'The courier from @image_12 crosses the bridge.', { image: 2, video: 0, audio: 0 }) ?? '', /cites @image_12/)
+  assert.match(mediaTagError('kling-v4.5', 'The courier from @IMAGE_10 crosses.', { image: 9, video: 0, audio: 0 }) ?? '', /cites @IMAGE_10/)
+  assert.match(mediaTagError('muse-video-2', 'He copies @video_2 and @audio_1.', { image: 0, video: 1, audio: 1 }) ?? '', /cites @video_2/)
+  assert.equal(mediaTagError('kling-v4.5', 'The courier from @image_2 crosses the bridge.', { image: 2, video: 0, audio: 0 }), null)
+  assert.equal(mediaTagError('kling-v4.5', 'Email test@image_12.example for details.', { image: 0, video: 0, audio: 0 }), null)
 
   // Edit and continue: the billed key is the source's sent seconds plus the chosen output.
   const sourceId = '22222222-2222-4222-8222-222222222222'

@@ -6,6 +6,7 @@ import { brainFiles, parseSkillMetadata, ALL_OPERATIONS, useBrainSource } from '
 import { runInstallSkills, inspectSkillInstallation, skillInstallTargets } from '../packages/cli/dist/commands/install-skills.js'
 import { loadTypeScriptModule } from './load-typescript.mjs'
 import { PUBLIC_SKILLS_DIR, brainOrSkip, readAllSkills } from './brain-source.mjs'
+import { readAllOperationsSource } from './ops-source.mjs'
 
 // Every skill an account can install: the card and router plus the brain, every tier.
 const brain = brainOrSkip('skill-install')
@@ -91,7 +92,7 @@ const sourceSkills = readAllSkills({ dir: brain, publicDir: PUBLIC_SKILLS_DIR })
 for (const [query, expected] of [['animate these photos', 'slates-model-selection'], ['Make a 30 second movie with two friends at a rainy diner', 'slates-one-prompt-film'], ['older male voiceover', 'slates-prompting-seed-tts-3'], ['skincare product ad with a human presenter', 'slates-direct-response-ad']]) {
   assert.ok(discoverGuides(guideCatalog(sourceSkills), sourceSkills, query).guides.slice(0, 3).some(guide => guide.name === expected), `${query} should discover ${expected}`)
 }
-const sourceOps = readFileSync(new URL('../packages/shared/src/operations/index.ts', import.meta.url), 'utf8')
+const sourceOps = readAllOperationsSource()
 assert.match(sourceOps, /current Final Cut Pro requires FCPXML/)
 console.log('task-search: word boundaries, filler removal, bounded results, unchanged operation identity, photo animation, voice direction and product ad guide discovery passed')
 

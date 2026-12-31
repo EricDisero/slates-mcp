@@ -18,11 +18,13 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { tmpdir, userInfo } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { desktopSource } from './desktop-source.mjs'
 import { clientCalls, throughApp } from './desktop-double.mjs'
+import { readAllOperationsSource } from './ops-source.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const home = mkdtempSync(join(tmpdir(), 'slates-security-'))
@@ -32,7 +34,7 @@ process.env.LOCALAPPDATA = join(home, 'AppData', 'Local')
 delete process.env.SLATES_CLOUD_BASE_URL
 
 const shared = await import(pathToFileURL(join(root, 'packages', 'shared', 'dist', 'index.js')).href)
-const { ALL_OPERATIONS, CONFIRM_CREDITS, CONNECTION_FILE, AGENT_DIR, SLATES_API_URL, operations, readConnection, readMcpLauncher, resolveCloudBaseUrl, writeConnection } = shared
+const { ALL_OPERATIONS, CONFIRM_CREDITS, CONNECTION_FILE, AGENT_DIR, SLATES_API_URL, SLATES_API_FALLBACK_URL, SlatesCloudClient, isAllowedCloudBaseUrl, neverLeft, resetCloudFailoverState, operations, readConnection, readMcpLauncher, resolveCloudBaseUrl, writeConnection } = shared
 const { toolModelFor } = await import(pathToFileURL(join(root, 'packages', 'shared', 'dist', 'prompts', 'model-facts.js')).href)
 const { defaultImageResolutionFor } = await import(pathToFileURL(join(root, 'packages', 'shared', 'dist', 'prompts', 'model-capabilities.js')).href)
 const { SHEET_TOOL_ASPECT_RATIO, SHEET_TOOL_GPT_QUALITY } = await import(pathToFileURL(join(root, 'packages', 'shared', 'dist', 'prompts', 'generation-policy.js')).href)
@@ -103,7 +105,7 @@ refuses('slates_reveal_file', { path: 'ad.mp4' }, /absolute path/)
 
 // The extension lists mirror the desktop's, which is what its import accepts.
 {
-  const opsSrc = readFileSync(join(root, 'packages', 'shared', 'src', 'operations', 'index.ts'), 'utf8')
+  const opsSrc = readAllOperationsSource(root)
   const mediaKinds = desktopSource('src/shared/mediaKinds.ts')
   const template = desktopSource('src/shared/template.ts')
   if (existsSync(mediaKinds) && existsSync(template)) {
@@ -130,8 +132,249 @@ for (const local of ['http://localhost:3000', 'http://127.0.0.1:4100', 'https://
   assert.equal(resolveCloudBaseUrl(`${local}/`), local, `${local} is this machine`)
 }
 assert.equal(resolveCloudBaseUrl(SLATES_API_URL), SLATES_API_URL)
-for (const foreign of ['https://attacker.example', 'http://attacker.example', 'https://slates-api.fly.dev.attacker.example', 'https://localhost.attacker.example', 'http://slates-api.fly.dev', 'ftp://localhost', 'not a url']) {
+assert.equal(resolveCloudBaseUrl(`${SLATES_API_URL}/`), SLATES_API_URL)
+assert.equal(resolveCloudBaseUrl(SLATES_API_FALLBACK_URL), SLATES_API_FALLBACK_URL)
+assert.equal(resolveCloudBaseUrl(`${SLATES_API_FALLBACK_URL}/`), SLATES_API_FALLBACK_URL)
+for (const foreign of [
+  'https://attacker.example',
+  'http://attacker.example',
+  'https://slates-api.fly.dev.attacker.example',
+  'https://slates-api.fly.dev/extra',
+  'https://localhost.attacker.example',
+  'http://slates-api.fly.dev',
+  'ftp://localhost',
+  'not a url',
+  'https://slates.video',
+  'https://slates.video/',
+  'https://slates.video/other',
+  'https://slates.video/api/slates-evil',
+  'https://slates.video/api/slates/extra',
+  'https://slates.video/api/slates/../other',
+  'https://slates.video/api/slates?x=1',
+  'https://slates.video/api/slates#frag',
+  'https://user:pass@slates.video/api/slates',
+  'https://slates.video:8443/api/slates',
+  'http://slates.video/api/slates',
+  'https://slates.video.attacker.example/api/slates',
+]) {
+  assert.equal(isAllowedCloudBaseUrl(foreign), null, `${foreign} is not allowlisted`)
   assert.equal(quiet(() => resolveCloudBaseUrl(foreign)), SLATES_API_URL, `${foreign} never gets the token`)
+}
+assert.throws(() => new SlatesCloudClient('slates_sk_test', 'https://slates.video/other'), /non-allowlisted host/)
+assert.throws(() => new SlatesCloudClient('slates_sk_test', SLATES_API_URL, { fallbackBaseUrl: 'https://slates.video/other' }), /non-allowlisted failover host/)
+
+// Failover unit tests: GET & neverLeft POST fail over after /health confirms secondary; post-connect POST never double-POSTs.
+{
+  const listen = (handler) => new Promise((resolve) => {
+    const s = createServer(handler)
+    s.listen(0, '127.0.0.1', () => resolve({ server: s, url: `http://127.0.0.1:${s.address().port}` }))
+  })
+  const close = (s) => new Promise((resolve) => s.close(resolve))
+
+  // Closed port on 127.0.0.1 guarantees ECONNREFUSED (neverLeft === true).
+  const dead = await listen((_req, res) => res.end())
+  const deadUrl = dead.url
+  await close(dead.server)
+
+  let healthChecks = 0, fallbackGets = 0, fallbackPosts = 0
+  const fallback = await listen((req, res) => {
+    if (req.url === '/health') {
+      healthChecks++
+      assert.equal(req.headers.authorization, undefined, '/health probe never sends the bearer token')
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ status: 'ok' }))
+      return
+    }
+    assert.equal(req.headers.authorization, 'Bearer slates_sk_failover')
+    if (req.method === 'GET') {
+      fallbackGets++
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ success: true, credit_balance: 42 }))
+      return
+    }
+    fallbackPosts++
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify({ success: true, id: 'gen-1' }))
+  })
+
+  try {
+    // 1. GET fails over on ECONNREFUSED and remembers the healthy fallback across fresh client instances.
+    resetCloudFailoverState()
+    const c1 = new SlatesCloudClient('slates_sk_failover', deadUrl, { fallbackBaseUrl: fallback.url })
+    assert.deepEqual(await c1.get('/api/credits'), { success: true, credit_balance: 42 })
+    assert.equal(healthChecks, 1)
+    assert.equal(fallbackGets, 1)
+    const c2 = new SlatesCloudClient('slates_sk_failover', deadUrl, { fallbackBaseUrl: fallback.url })
+    assert.deepEqual(await c2.get('/api/credits'), { success: true, credit_balance: 42 })
+    assert.equal(healthChecks, 1, 'remembered fallback skips re-probing until the recheck window')
+    assert.equal(fallbackGets, 2)
+
+    // 2. POST fails over when connection was refused before any bytes left this machine.
+    resetCloudFailoverState()
+    const c3 = new SlatesCloudClient('slates_sk_failover', deadUrl, { fallbackBaseUrl: fallback.url })
+    assert.deepEqual(await c3.post('/api/generate', { prompt: 'hello' }), { success: true, id: 'gen-1' })
+    assert.equal(fallbackPosts, 1)
+
+    // 3. POST MUST NOT silently fail over after the connection was accepted (may already have billed!).
+    resetCloudFailoverState()
+    let primaryDropPosts = 0
+    const dropper = await listen((req, _res) => {
+      primaryDropPosts++
+      req.resume()
+      req.on('end', () => req.socket.destroy())
+    })
+    try {
+      const c4 = new SlatesCloudClient('slates_sk_failover', dropper.url, { fallbackBaseUrl: fallback.url })
+      await assert.rejects(() => c4.post('/api/generate', { prompt: 'billable' }), /could not be reached/)
+      assert.equal(primaryDropPosts, 1)
+      assert.equal(fallbackPosts, 1, 'a POST dropped after connect NEVER double-POSTs to the fallback')
+    } finally {
+      await close(dropper.server)
+    }
+
+    // 4. HTML block page from a firewall: GET retries on fallback, POST NEVER double-POSTs.
+    const blocker = await listen((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/html' })
+      res.end('<html><body>Blocked by corporate firewall</body></html>')
+    })
+    try {
+      resetCloudFailoverState()
+      const c5 = new SlatesCloudClient('slates_sk_failover', blocker.url, { fallbackBaseUrl: fallback.url })
+      assert.deepEqual(await c5.get('/api/credits'), { success: true, credit_balance: 42 })
+      assert.equal(fallbackGets, 3, 'GET retries on fallback when primary returns an HTML block page')
+
+      resetCloudFailoverState()
+      const c6 = new SlatesCloudClient('slates_sk_failover', blocker.url, { fallbackBaseUrl: fallback.url })
+      await assert.rejects(() => c6.post('/api/generate', { prompt: 'billable' }), /not JSON/)
+      assert.equal(fallbackPosts, 1, 'POST never double-POSTs when primary returns an HTML block page')
+    } finally {
+      await close(blocker.server)
+    }
+    assert.equal(neverLeft({ code: 'ECONNREFUSED' }), true)
+    assert.equal(neverLeft({ code: 'ECONNRESET' }), false)
+
+    // 5. Cancelled generation / withdrawn approval during failover health probe NEVER sends the fallback POST.
+    {
+      let probeCalls = 0, cancelledFallbackPosts = 0
+      let onHealthProbe = null
+      const slowFallback = await listen((req, res) => {
+        if (req.url === '/health') {
+          probeCalls++
+          onHealthProbe?.()
+          setTimeout(() => {
+            res.writeHead(200, { 'Content-Type': 'application/json' })
+            res.end(JSON.stringify({ status: 'ok' }))
+          }, 40)
+          return
+        }
+        cancelledFallbackPosts++
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ success: true }))
+      })
+      try {
+        // 5a. stillWanted flips false while /health probe is in flight.
+        resetCloudFailoverState()
+        let wanted = true
+        onHealthProbe = () => { wanted = false }
+        const cWanted = new SlatesCloudClient('slates_sk_failover', deadUrl, { fallbackBaseUrl: slowFallback.url })
+        await assert.rejects(
+          () => cWanted.post('/api/generate', { prompt: 'billable' }, { stillWanted: () => wanted }),
+          /cancelled/
+        )
+        assert.equal(probeCalls, 1)
+        assert.equal(cancelledFallbackPosts, 0, 'withdrawn stillWanted during probe NEVER sends fallback POST')
+
+        // 5b. AbortSignal aborts while /health probe is in flight.
+        resetCloudFailoverState()
+        const ac = new AbortController()
+        onHealthProbe = () => { ac.abort() }
+        const cAbort = new SlatesCloudClient('slates_sk_failover', deadUrl, { fallbackBaseUrl: slowFallback.url })
+        await assert.rejects(
+          () => cAbort.post('/api/generate', { prompt: 'billable' }, { signal: ac.signal }),
+          /cancelled/
+        )
+        assert.equal(cancelledFallbackPosts, 0, 'aborted signal during probe NEVER sends fallback POST')
+      } finally {
+        await close(slowFallback.server)
+      }
+    }
+
+    // 6. Automatic 307/308 redirects on POST fail cleanly and NEVER send a request to the redirect target.
+    {
+      let targetHits = 0
+      const target = await listen((_req, res) => {
+        targetHits++
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ ok: true }))
+      })
+      const redirector = await listen((_req, res) => {
+        res.writeHead(307, { Location: `${target.url}/api/generate` })
+        res.end()
+      })
+      try {
+        resetCloudFailoverState()
+        const cRedir = new SlatesCloudClient('slates_sk_failover', redirector.url, { fallbackBaseUrl: fallback.url })
+        await assert.rejects(() => cRedir.post('/api/generate', { prompt: 'billable' }), /could not be reached/)
+        assert.equal(targetHits, 0, '307 redirect on POST NEVER contacts the redirect target')
+        assert.equal(fallbackPosts, 1, '307 redirect on POST NEVER falls back and double-POSTs')
+      } finally {
+        await close(redirector.server)
+        await close(target.server)
+      }
+    }
+
+    // 7. HTML block page followed by a throwing fallback GET fires EXACTLY ONE fallback GET (never twice).
+    {
+      let blockPrimaryHits = 0, throwingFallbackHealth = 0, throwingFallbackGets = 0
+      const blockPrimary = await listen((_req, res) => {
+        blockPrimaryHits++
+        res.writeHead(200, { 'Content-Type': 'text/html' })
+        res.end('<html>Blocked</html>')
+      })
+      const throwingFallback = await listen((req, res) => {
+        if (req.url === '/health') {
+          throwingFallbackHealth++
+          res.writeHead(200, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ status: 'ok' }))
+          return
+        }
+        throwingFallbackGets++
+        req.socket.destroy()
+      })
+      try {
+        resetCloudFailoverState()
+        const cOnce = new SlatesCloudClient('slates_sk_failover', blockPrimary.url, { fallbackBaseUrl: throwingFallback.url })
+        await assert.rejects(() => cOnce.get('/api/credits'), /could not be reached/)
+        assert.equal(blockPrimaryHits, 1)
+        assert.equal(throwingFallbackHealth, 1, 'probes fallback /health exactly once')
+        assert.equal(throwingFallbackGets, 1, 'throwing fallback GET after HTML block page fires ONCE, never twice')
+      } finally {
+        await close(blockPrimary.server)
+        await close(throwingFallback.server)
+      }
+    }
+
+    // 8. Explicit SLATES_CLOUD_BASE_URL website override enforces the 4.4 MB body cap pre-send.
+    {
+      const originalFetch = globalThis.fetch
+      let fetchCalls = 0
+      globalThis.fetch = async () => { fetchCalls++; throw new Error('should not fetch') }
+      try {
+        resetCloudFailoverState()
+        const cWebsite = new SlatesCloudClient('slates_sk_failover', SLATES_API_FALLBACK_URL)
+        await assert.rejects(
+          () => cWebsite.post('/api/upload', { blob: 'x'.repeat(4_500_000) }),
+          /exceeds the 4400000-byte limit/
+        )
+        assert.equal(fetchCalls, 0, 'oversized payload to website proxy fails pre-send with zero fetch calls')
+      } finally {
+        globalThis.fetch = originalFetch
+      }
+    }
+  } finally {
+    resetCloudFailoverState()
+    await close(fallback.server)
+  }
 }
 
 // ── F8 ──────────────────────────────────────────────────────────────────────

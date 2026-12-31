@@ -7,7 +7,7 @@
       "897643488d5a",
       "21191a52312d"
     ],
-    "packages/shared/src/operations/index.ts": [
+    "packages/shared/src/operations/ops-gen-video-audio.ts": [
       "5e533b961241"
     ],
     "packages/shared/src/prompts/prompting-tips.ts": [

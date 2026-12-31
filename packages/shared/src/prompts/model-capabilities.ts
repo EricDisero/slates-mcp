@@ -1656,10 +1656,10 @@ export interface TaggedMediaCounts { image: number; video: number; audio: number
  */
 export function mediaTagError(model: string, prompt: string | undefined, counts: TaggedMediaCounts, label: string = model): string | null {
   if (MODEL_CAPABILITIES[model]?.citationNotation !== 'tags' || !prompt) return null
-  for (const [, kind, n] of prompt.matchAll(/@(Image|Video|Audio)(\d+)\b/g)) {
+  for (const [tag, kind, n] of prompt.matchAll(/(?<![A-Za-z0-9_])@(Image|Video|Audio)_?(\d+)\b/gi)) {
     const sent = counts[kind.toLowerCase() as keyof TaggedMediaCounts]
     if (Number(n) < 1 || Number(n) > sent) {
-      return `${label}: the prompt cites @${kind}${n}, but the request sends ${sent} tagged ${kind.toLowerCase()} file${sent === 1 ? '' : 's'}. Attach it or remove the tag.`
+      return `${label}: the prompt cites ${tag}, but the request sends ${sent} tagged ${kind.toLowerCase()} file${sent === 1 ? '' : 's'}. Attach it or remove the tag.`
     }
   }
   return null

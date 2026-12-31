@@ -24,7 +24,7 @@ craft.
 | `remove-background` | `slates_mask_subject`: cuts a subject out of footage on the timeline, so a layer can sit behind it. |
 | `timeline --json` | `slates_get_timeline`: tracks, clips, their frames and the frame rate. |
 | `tts` | Slates' default text-to-speech seat, `seed-tts-3` (or `inworld-tts-2` for voice design from words), through `slates_generate_audio` (craft: `slates_get_prompting_guide`, topic `tts`). It spends credits: quote first. |
-| `beats` | A music clip's beat grid: `slates_find_beats` finds it, `slates_get_beat_grid` reads it (and where each beat lands on the cut), `slates_edit_beat_grid` corrects it, `slates_cut_to_beats` lands a lane's cuts on it. All free, on the user's machine. |
+| `beats` | A music clip's beat grid: `slates_find_beats` finds it, `slates_get_beat_grid` reads it (and where each beat lands on the cut), `slates_edit_beat_grid` corrects it, `slates_cut_to_beats` lands a track's cuts on it. All free, on the user's machine. |
 | `transcribe` | `slates_transcribe_asset` (free, on the user's machine), read back with `slates_get_asset_transcript`. Captions from it: `slates_add_captions`. |
 | `doctor` | `slates doctor` in the Slates CLI checks the Slates setup. |
 | `upgrade`, `info`, `docs`, `skills`, `compositions`, `clean`, `benchmark`, `browser` | Not needed: Slates ships one pinned HyperFrames version and these skills with it. |

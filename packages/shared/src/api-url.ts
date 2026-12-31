@@ -8,3 +8,10 @@
  * through the barrel.
  */
 export const SLATES_API_URL = 'https://slates-api.fly.dev'
+
+/**
+ * The allowlisted secondary route to the same production server, proxied through
+ * the website for networks that block `slates-api.fly.dev` (mirrors `slate`'s
+ * `src/main/api/reach.ts`). Exact origin + `/api/slates` prefix only.
+ */
+export const SLATES_API_FALLBACK_URL = 'https://slates.video/api/slates'

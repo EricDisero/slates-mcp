@@ -53,6 +53,7 @@ import { guideCopyProblems } from './brain-prices.mjs'
 import { selfTestServedGuides, servedGuideProblems } from './served-guide-lint.mjs'
 import { brainOrSkip, readAllSkills, readSkillDir } from './brain-source.mjs'
 import { desktopSource } from './desktop-source.mjs'
+import { readAllOperationsSource } from './ops-source.mjs'
 
 const REPO = join(import.meta.dirname, '..')
 export const ROUTER = 'slates-start-here'
@@ -552,9 +553,9 @@ function unnamedOps(ops, text, housekeeping) {
 }
 
 function toolProblems(skills) {
-  const src = readFileSync(join(REPO, 'packages/shared/src/operations/index.ts'), 'utf8')
+  const src = readAllOperationsSource(REPO)
   const ops = [...new Set([...src.matchAll(/^  id: '(slates_[a-z0-9_]+)'/gm)].map((m) => m[1]))]
-  if (ops.length < 200) throw new Error(`found only ${ops.length} tools in operations/index.ts: the pattern no longer matches`)
+  if (ops.length < 200) throw new Error(`found only ${ops.length} tools in packages/shared/src/operations/: the pattern no longer matches`)
   const text = Object.values(skills).join('\n') + readFileSync(join(REPO, 'packages/shared/src/prompts/agent-doctrine.ts'), 'utf8')
   const { housekeeping } = JSON.parse(readFileSync(join(import.meta.dirname, 'brain-unnamed-ops.json'), 'utf8'))
   return unnamedOps(ops, withCurrentNames(text), housekeeping)

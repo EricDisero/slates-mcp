@@ -22,6 +22,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { clientCalls } from './desktop-double.mjs'
+import { readOperationsFiles } from './ops-source.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -33,11 +34,12 @@ if (process.argv.includes('--self-test')) {
   assert.equal(bangLines('assetIds.map((r) => resolved.get(r)!.id)').length, 1, 'self-test: missed resolved.get(r)!.id')
   assert.equal(bangLines('const id = refs.id(input.assetId)').length, 0, 'self-test: flagged refs.id()')
 }
-const opsFile = 'packages/shared/src/operations/index.ts'
-const bang = bangLines(readFileSync(join(root, opsFile), 'utf8'))
-if (bang.length) {
-  console.error(`${opsFile}:${bang.join(',')}: \`.get(ref)!.id\` throws a bare TypeError when the ref is not in the map. Use the resolver's \`.id(ref)\` or \`.row(ref)\`, which throw the teaching error.`)
-  process.exit(1)
+for (const { rel, content } of readOperationsFiles(root)) {
+  const bang = bangLines(content)
+  if (bang.length) {
+    console.error(`${rel}:${bang.join(',')}: \`.get(ref)!.id\` throws a bare TypeError when the ref is not in the map. Use the resolver's \`.id(ref)\` or \`.row(ref)\`, which throw the teaching error.`)
+    process.exit(1)
+  }
 }
 
 const shared = await import(new URL('../packages/shared/dist/index.js', import.meta.url))

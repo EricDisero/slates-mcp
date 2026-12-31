@@ -1,6 +1,6 @@
 export * from './auth.js'
 export { mapClientFamily, setAgentSurface } from './clients/client-family.js'
-export { SlatesCloudClient, DEFAULT_CLOUD_BASE_URL, resolveCloudBaseUrl, type SlatesUserInfo, type CreditsBalance, type ModelRegistryResponse } from './clients/cloud.js'
+export { SlatesCloudClient, DEFAULT_CLOUD_BASE_URL, resolveCloudBaseUrl, isAllowedCloudBaseUrl, neverLeft, resetCloudFailoverState, type SlatesCloudClientOptions, type SlatesCloudRequestOptions, type SlatesUserInfo, type CreditsBalance, type ModelRegistryResponse } from './clients/cloud.js'
 export { SlatesAccount, NoSlatesAccountError } from './clients/account.js'
 export { SlatesDesktopClient, endDesktopSession, setDesktopClientIdentity, type DesktopHealth } from './clients/desktop.js'
 export { BRAIN_SHAPE, SKILLS } from './skills/content.js'
@@ -109,7 +109,7 @@ export { CRAFT_CARDS, CRAFT_CARD_CEILING, craftCard, craftCardOf, describeCraftC
 // Per-model prompting tips — the SSOT for the desktop "See prompting tips"
 // modals. The desktop renders these; it never hand-writes tips content.
 export { PROMPTING_TIPS, getPromptingTips, type PromptingTipsEntry, type PromptingTipCard, type PromptingTipsKey } from './prompts/prompting-tips.js'
-export { SLATES_API_URL } from './api-url.js'
+export { SLATES_API_URL, SLATES_API_FALLBACK_URL } from './api-url.js'
 export { APP_MANUAL, appManualIndex, appManualSections, manualReader } from './manual/index.js'
 // Version handshake: the two published entry points tell the agent and the
 // terminal when a newer package is out. See update-check.ts for the design.
