@@ -388,7 +388,7 @@ console.log('agent-surface-lockstep-check')
     if (!desktop.includes(spine)) fail(CHECK, `desktop doctrine is missing "${spine}".`)
     if (!mcp.includes(spine)) fail(CHECK, `mcp doctrine is missing "${spine}".`)
   }
-  for (const required of ['For HOW/WHERE questions', '6. HAND IT OVER:', "- SAY THE APP'S WORDS.", '- ASSET CODES + STALENESS:', '- A SHOT LIST IS SHOTS:', '- MODEL KINDS:']) {
+  for (const required of ['For HOW/WHERE questions', 'HAND IT OVER:', "- SAY THE APP'S WORDS.", '- ASSET CODES + STALENESS:', '- A SHOT LIST IS SHOTS:', '- MODEL KINDS:']) {
     if (!mcp.includes(required)) fail(CHECK, `fetched working-method is missing every-request rule "${required}" (required when host truncates MCP instructions).`)
   }
   if (!failures.some((f) => f.startsWith(`[${CHECK}]`))) {
