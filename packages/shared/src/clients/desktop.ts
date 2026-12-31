@@ -1,3 +1,4 @@
+import { agentHeaders } from './client-family.js'
 import { randomUUID } from 'node:crypto'
 import { DesktopUnreachableError, requireDesktop } from '../auth.js'
 import { compareVersions } from '../update-check.js'
@@ -169,11 +170,11 @@ export class SlatesDesktopClient {
 
   private get headers(): Record<string, string> {
     atWork = true
-    return { Authorization: `Bearer ${this.token}`, ...sessionHeaders(), ...(this.account ? { 'X-Slates-Approved-Account': this.account } : {}) }
+    return { Authorization: `Bearer ${this.token}`, ...sessionHeaders(), ...agentHeaders(), ...(this.account ? { 'X-Slates-Approved-Account': this.account } : {}) }
   }
 
   async healthz(withinMs?: number): Promise<DesktopHealth> {
-    const res = await this.fetchOrFriendly(`${this.baseUrl}/agent/healthz`, within(withinMs))
+    const res = await this.fetchOrFriendly(`${this.baseUrl}/agent/healthz`, { ...within(withinMs), headers: agentHeaders() })
     if (!res.ok) {
       throw new Error(`Desktop healthz failed (${res.status})`)
     }

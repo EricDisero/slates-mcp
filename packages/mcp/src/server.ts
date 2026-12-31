@@ -44,6 +44,7 @@ import {
   updateNotice,
   readMcpLauncher,
   endDesktopSession,
+  setAgentSurface,
   setDesktopClientIdentity,
   isDesktopDown,
   type Operation,
@@ -262,6 +263,7 @@ function warn(message: string): void {
  */
 const ELICIT_TIMEOUT_MS = 10 * 60_000
 
+setAgentSurface('mcp', () => server.getClientVersion()?.name)
 const person = personAt({
   name: () => server.getClientVersion()?.name,
   // The question is a form, so a host that declares only `url` elicitation counts as a host without elicitation.

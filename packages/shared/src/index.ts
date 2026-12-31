@@ -1,4 +1,5 @@
 export * from './auth.js'
+export { mapClientFamily, setAgentSurface } from './clients/client-family.js'
 export { SlatesCloudClient, DEFAULT_CLOUD_BASE_URL, resolveCloudBaseUrl, type SlatesUserInfo, type CreditsBalance, type ModelRegistryResponse } from './clients/cloud.js'
 export { SlatesAccount, NoSlatesAccountError } from './clients/account.js'
 export { SlatesDesktopClient, endDesktopSession, setDesktopClientIdentity, type DesktopHealth } from './clients/desktop.js'

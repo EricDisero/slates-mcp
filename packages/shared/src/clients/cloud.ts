@@ -64,6 +64,8 @@ export class SlatesCloudHttpError extends Error {
   constructor(message: string, readonly status: number, readonly byGateway = false) { super(message); this.name = 'SlatesCloudHttpError' }
 }
 
+import { agentHeaders } from './client-family.js'
+
 export class SlatesCloudClient {
   constructor(
     private readonly token: string = requireCloudToken(),
@@ -77,7 +79,7 @@ export class SlatesCloudClient {
 
   async get<T>(path: string): Promise<T> {
     const res = await this.fetchOrFriendly(path, `${this.baseUrl}${path}`, {
-      headers: { Authorization: `Bearer ${this.token}` },
+      headers: { ...agentHeaders(), Authorization: `Bearer ${this.token}` },
       signal: AbortSignal.timeout(CLOUD_READ_TIMEOUT_MS),
     })
     return this.handle<T>(path, res)
@@ -87,6 +89,7 @@ export class SlatesCloudClient {
     const res = await this.fetchOrFriendly(path, `${this.baseUrl}${path}`, {
       method: 'POST',
       headers: {
+        ...agentHeaders(),
         'Content-Type': 'application/json',
         Authorization: `Bearer ${this.token}`,
       },
