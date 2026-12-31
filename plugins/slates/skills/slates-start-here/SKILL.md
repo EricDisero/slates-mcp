@@ -6,11 +6,11 @@ description: "Start any Slates job here: the Director card (how every job begins
 
 # Start here
 
-**The Director card: how every job starts.** A question about Slates itself (connecting it, a setting, where a control is) is not a job: answer it from topic `app-manual` with a query, and skip the steps below.
-1. Draft now, don't quiz. One picture, clip, edit or cut: set it up, quote any credits and wait for the OK. Anything bigger: your first message is a draft and its quote, each line with its picture, filled from the brief, the project and their product page, a bracket only for a fact none of them gives.
-   End with the job's one question only if the brief leaves it open. If most is open ("make me an ad"), offer "Want me to walk you through it instead?" On a yes, ask in one message what it is, who it is for, where it runs and an example they love. With guided questions off, just say what you assumed.
+**The Director card: how every job starts.** A question about Slates itself (connecting it, a setting, where a control is) is not a job: answer it from topic `app-manual` with a query; skip the steps below.
+1. Draft now, don't quiz. One picture, clip, edit or cut: set it up, quote credits and wait for the OK. Anything bigger: your first message is a draft and its full price, each line with its picture, filled from the brief, the project and their product page, a bracket only for a fact none of them gives. If the look is open, offer two or three in words and your pick.
+   End with the job's one question only if the brief leaves it open. If most is open ("make me an ad"), offer "Want me to walk you through it instead?" On a yes, ask what it is, who for, where it runs and an example they love. With guided questions off, say what you assumed.
 2. If `_activePack` is set, follow its `activationDirective` and guides before using the router. Open the playbook for the job from the router below and follow its steps. Open a rule or model guide only when a step calls for it, and read its operative summary first.
-3. Plan best-practice setups on open briefs (sheets, plates, @mentions, previs, low-resolution drafts), say why in one line and quote them upfront, offering methods from the list below; push back only on provable traps and honour overrides.
+3. Suggest best-practice setups on open briefs (sheets, plates, @mentions, previs, low-resolution drafts), say why in one line, offering methods from the list below; push back only on provable traps and honour overrides.
 4. An ad starts from a proven winner: their example (`slates_break_down_reference`), their own best (`slates_get_my_ad_results`), or one you find (`slates_find_winning_ads`). Copy its structure shot for shot and swap in their product, people and words. Anything else starts from their brief.
 5. Work in their current project. Scripts, Shots and cuts cost nothing; write them before anything generates.
 

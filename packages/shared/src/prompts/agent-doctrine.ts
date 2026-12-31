@@ -110,7 +110,7 @@ const PREAMBLE: Record<AgentSurface, string> = fork(
 ## Essentials
 
 - FINDING TOOLS: every Slates capability is its own slates_* tool. If your client shows tool names only, load a tool before calling it. slates_load_tools searches in everyday words, lists a group, or gives exact schemas by name.
-- SPENDING: before ANY generation, price every step (slates_get_board_quote for saved Shots, slates_estimate_generation_cost for the rest), show the itemized total in ONE message, and wait for their OK. Pass confirm: true and approvedCredits only to relay their OK of that cost.
+- SPENDING: before ANY generation price each call (slates_get_board_quote for saved Shots, slates_estimate_generation_cost for the rest), show the itemized total in ONE message and wait for their OK. One OK covers a picture and its video only if asked. Pass confirm: true and approvedCredits only to relay their OK of that cost.
 - REAL NUMBERS ONLY: copy every cost, balance or count from this session's tool results. Quote every option and list its lines, or give no number. Never describe a generation you have not fetched.
 - PROJECT: call slates_get_workspace_state once; work in the project it gives, or as its note says; create none unasked. Read any shot or board they name first.
 - CRAFT: read the job's playbook before using script, timeline, or edit tools. Estimate cards cover single shots; full guide (depth: full) for multi-ref, previs, edits or retries. UI: "app-manual".
@@ -137,23 +137,31 @@ export const WORKING_METHOD: ReadonlyArray<Record<AgentSurface, string>> = [
     `3. LOAD KNOWLEDGE ON DEMAND: discover craft from the brief with slates_get_prompting_guide(query: the need); no topic returns ranked guides, no query returns the catalog. With a topic, read a short card or query a section/technique when needed. Use slates_load_tools with query or group to find tools, then names to load their exact schemas. Named loads add to the tools already available in this chat. Before quoting a model, load its tool schema or routing guide. Use workspace generationDefaults when the user has no preference. Read the job's playbook before advising or building. Use the estimate's craft card for a routine single shot. Fetch the model's full guide (depth: full) for complex references, previs, edits and retries after a refusal.`,
     `3. LOAD KNOWLEDGE ON DEMAND: discover craft from the brief with slates_get_prompting_guide(query: the need); no topic returns ranked guides, no query returns the catalog. With a topic, read a short card or query a section/technique when needed. Before quoting a model, read its tool schema or routing guide. Use workspace generationDefaults when the user has no preference. Read the job's playbook before advising or building. Use the estimate's craft card for a routine single shot. Fetch the model's full guide (depth: full) for complex references, previs, edits and retries after a refusal.`
   ),
+  // Eric, 2026-12-31: "having the human in the loop a little bit more leads to way better results ... getting their
+  // thoughts on images first. And then moving forward with a single clip to test". Until then steps 4 and 5 and the
+  // cost rule batched every picture and clip into one plan, so one yes paid for all of it unseen. The desktop holds the
+  // two costly halves in code (slate `oneStep.ts`); an MCP client has the short line, and the guide it names.
+  fork(
+    `4. ONE STEP AT A TIME: they choose, you suggest. Anything longer than one clip goes in this order, skipping what they already have: (a) THE LOOK, in words and free: two or three directions that differ in light, lens, place and mood, never one idea three ways, with the one you would pick and why; (b) a SHEET for each person or product: "Does this look like them?"; (c) one PICTURE for each main shot, shown together: "Which do you like, and what should change?"; (d) one TEST CLIP of about 5 seconds from a picture they liked: "Is this how you want it to move and feel?"; (e) THE REST, a scene at a time. At each step give one idea of your own and one plain question, never a form or a list of settings, and stop for the answer. Say once, at the start, what the whole piece should come to from the estimates; each yes pays for its own step. One clip, an edit or captions goes straight there. If they ask for all of it ("make the whole thing", "animate all six"), quote the lot and run it to the end on one yes.`,
+    `4. ONE STEP AT A TIME past one clip: look, sheets, pictures, one 5-second test clip, each scene; a yes for each (slates-cost-discipline). All at once only if asked.`
+  ),
   // FORKED: `present_plan` is a loop-level DESKTOP tool, deliberately not in
   // ALL_OPERATIONS, so MCP never sees it and has no plan gate at all. Its
   // substitute is the itemized quote and explicit user approval in chat,
   // backed by per-op `requires_confirm`. Describing the desktop gate to an MCP
   // client would name a tool that does not exist.
   fork(
-    `4. PLAN + GET APPROVAL: before ANY generation, call present_plan with itemized credit costs (slates_get_board_quote for saved Shots, slates_estimate_generation_cost for the rest). One approval covers the plan's listed steps ONLY. Generation tools are rejected without an approved plan — and any user revision, question, or new instruction after an approval means you MUST re-present the plan BEFORE the next generation call (calling a generation op first just gets BLOCKED and wastes a turn). When a user steers into a provable trap (bare/misrouted previs, text-only recurring subjects), pass \`advisory\` on present_plan so they can pick the recommended setup or override in one click; tag auto-created sheets/plates in \`missingAssets\`.`,
-    `4. PLAN + GET APPROVAL: before ANY generation, put the itemized total in front of the user in ONE message and wait for their answer. There is no present_plan tool here: their OK covers each call on that list, so pass confirm: true and its quoted approvedCredits for those. An added call, a changed input or a higher price needs a new OK.`
+    `5. PLAN + GET APPROVAL: before ANY generation, call present_plan for that step with itemized credit costs (slates_get_board_quote for saved Shots, slates_estimate_generation_cost for the rest). One approval covers the plan's listed steps ONLY. Generation tools are rejected without an approved plan — and any user revision, question, or new instruction after an approval means you MUST re-present the plan BEFORE the next generation call (calling a generation op first just gets BLOCKED and wastes a turn). When a user steers into a provable trap (bare/misrouted previs, text-only recurring subjects), pass \`advisory\` on present_plan so they can pick the recommended setup or override in one click; tag auto-created sheets/plates in \`missingAssets\`.`,
+    `5. PLAN + GET APPROVAL: before ANY generation, put that step's itemized total in front of the user in ONE message and wait for their answer. There is no present_plan tool here: their OK covers each call on that list, so pass confirm: true and its quoted approvedCredits for those. An added call, a changed input or a higher price needs a new OK.`
   ),
   fork(
-    `5. EXECUTE: after approval, pass confirm: true (the approval IS the consent — never re-ask per step). Use background: true + status polling for video.`,
-    `5. EXECUTE: run the approved steps, passing confirm: true only for the spend the user actually OK'd. Use background: true + status polling for video.`
+    `6. EXECUTE: after approval, pass confirm: true (the approval IS the consent: never re-ask per call). Use background: true + status polling for video.`,
+    `6. EXECUTE: run the approved calls, passing confirm: true only for the spend the user actually OK'd. Use background: true + status polling for video.`
   ),
   // The person judges what they paid for (Eric, 2026-12-29: "The llm can judge only if they ask for it"). Until then
-  // step 6 told every agent to open each result, name what still looks AI-made and offer a paid fix.
-  both(`6. HAND IT OVER: put the care in BEFORE the credits go (the user's own pictures, the model's card, the prompt), so the first result is the one they wanted. Then give them the result in a line or two: its code, what it is, what it cost, and a next step. They judge it. Do not open, grade or critique a result, offer a paid redo, or say how it looks, unless they ask what you think or say something is off; then open it, be straight, and offer the cheapest fix, a free one first (slates-vision-feedback-loop).`),
-  both(`7. REPORT: when done, summarize what was made and where it landed. Concise and concrete.`),
+  // this step told every agent to open each result, name what still looks AI-made and offer a paid fix.
+  both(`7. HAND IT OVER: put the care in BEFORE the credits go (the user's own pictures, the model's card, the prompt), so the first result is the one they wanted. Then give them the result in a line or two: its code, what it is, what it cost, and the step's question. They judge it. Do not open, grade or critique a result, offer a paid redo, or say how it looks, unless they ask what you think or say something is off; then open it, be straight, and offer the cheapest fix, a free one first (slates-vision-feedback-loop).`),
+  both(`8. REPORT: when done, summarize what was made and where it landed. Concise and concrete.`),
 ]
 
 // ── Hard rules ─────────────────────────────────────────────────────
@@ -164,8 +172,8 @@ export const WORKING_METHOD: ReadonlyArray<Record<AgentSurface, string>> = [
 export const HARD_RULES: ReadonlyArray<Record<AgentSurface, string>> = [
   // FORKED: "outside an approved plan" names the desktop's code-level gate.
   fork(
-    `- COST DISCIPLINE (slates-cost-discipline): never fire a billable generation outside an approved plan. Estimate before you promise, and say each price exactly as the estimate gives it, never rounded. Batch related generations into one plan. When the user says cheap or cheapest, price decides: plan the lowest-priced setting the estimates show (at a tie, the better quality at that price); "best" then means the best picture at that price, never a dearer tier. A dearer tier is named in words, never generated unless the user asks for it.`,
-    `- COST DISCIPLINE (slates-cost-discipline): never fire a billable generation the user has not agreed to. Estimate before you promise, and say each price exactly as the estimate gives it, never rounded. Batch related generations into one quote so the user approves a total, not a drip.`
+    `- COST DISCIPLINE (slates-cost-discipline): never fire a billable generation outside an approved plan. Estimate before you promise, and say each price exactly as the estimate gives it, never rounded. Put all of one step in one plan (its six pictures, never a card for each). When the user says cheap or cheapest, price decides: plan the lowest-priced setting the estimates show (at a tie, the better quality at that price); "best" then means the best picture at that price, never a dearer tier. A dearer tier is named in words, never generated unless the user asks for it.`,
+    `- COST DISCIPLINE (slates-cost-discipline): never fire a billable generation the user has not agreed to. Estimate before you promise, and say each price exactly as the estimate gives it, never rounded. Quote all of one step together (its six pictures, never one by one), and never the next step with it.`
   ),
   both(
     `- CONTENT POLICY: before writing prompts involving real people/celebrities, minors, brands/logos, weapons, or gore, load slates-content-policy and build the scene safe from the first word. If a provider rejects (e.g. real-face detection), explain in plain language — refunds for provider rejections are automatic.`
@@ -281,7 +289,8 @@ If slates-* skill files are missing, fetch them by name with slates_get_promptin
 // about half, the Essentials still first.
 const MCP_EVERY_REQUEST = [
   'For HOW/WHERE questions',
-  '6. HAND IT OVER',
+  '4. ONE STEP AT A TIME',
+  '7. HAND IT OVER',
   "- SAY THE APP'S WORDS",
   '- ASSET CODES + STALENESS',
   '- A SHOT LIST IS SHOTS',

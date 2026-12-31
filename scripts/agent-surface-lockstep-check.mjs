@@ -412,6 +412,7 @@ console.log('agent-surface-lockstep-check')
     'UNDERSTAND the outcome',
     'ORIENT: call slates_get_workspace_state',
     'LOAD KNOWLEDGE ON DEMAND',
+    'ONE STEP AT A TIME: they choose',
     'PLAN + GET APPROVAL',
     'HAND IT OVER: put the care in BEFORE',
     'COST DISCIPLINE (slates-cost-discipline)',
