@@ -126,7 +126,7 @@ One-time setup:
 1. A read-only deploy key on `EricDisero/slates-api`, its private half saved in this repo as the Actions secret `SLATES_API_DEPLOY_KEY`. The release checks read that repo.
 2. On npmjs.com, for each of the three packages: Settings, Trusted Publisher, GitHub Actions. Organization or user `EricDisero`, repository `slates-mcp`, workflow filename `publish.yml`, environment name empty. Under Allowed actions, tick `npm publish`, and `npm dist-tag` on shared and mcp-server. A new entry expires unless that package publishes through it within 2 days, so set it up just before a release that bumps all three.
 
-`npm run publish:all` is the older path: it builds and publishes all three from this machine with the npm token in `~/.npmrc`, which expires 2026-12-31.
+All three packages have published this way since 2026-12-30. `npm run publish:all` is the older path, from this machine with an npm token; ours expired 2026-12-31 and is not being replaced.
 
 ## Privacy + security
 
