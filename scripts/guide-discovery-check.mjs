@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { ALL_OPERATIONS, brainFiles, useBrainSource } from '../packages/shared/dist/index.js'
+import { ALL_OPERATIONS, MODEL_FACTS, brainFiles, useBrainSource } from '../packages/shared/dist/index.js'
 import { getPromptingGuide, nearestGuideName, resolveGuideTopic, retiredModelOfTopic } from '../packages/shared/dist/operations/index.js'
+import { discoverGuides, guideCatalog } from '../packages/shared/dist/prompts/guide-discovery.js'
+import { retrieveGuide } from '../packages/shared/dist/prompts/guide-retrieval.js'
+import { RETIRED_SEATS } from '../packages/shared/dist/prompts/model-capabilities.js'
 import { SlatesCloudHttpError } from '../packages/shared/dist/clients/cloud.js'
 import { HYPERFRAMES_FILES, HYPERFRAMES_SKILL_NAMES } from '../packages/shared/dist/skills/hyperframes-content.js'
 import { publicGuideName, whiteLabel } from '../packages/shared/dist/skills/hyperframes.js'
@@ -51,9 +54,10 @@ const everyGuide = Object.keys(SKILLS).length + HYPERFRAMES_SKILL_NAMES.length
 // four layered and matte playbooks joined (2026-11-01), and 16,077 once the pack's two ad playbooks moved into the
 // brain (2026-11-17), and 16,704 once slates-layer-particles, slates-signature-points-of-light and
 // slates-prompting-happywan joined (2026-12-07), and 17,255 once slates-prompting-muse-video-2 joined (2026-12-17),
-// and 17,624 once the two fight playbooks joined (2026-12-25); the ceiling, 17,900, sits a little above it. Raise it only by re-measuring:
+// and 17,624 once the two fight playbooks joined (2026-12-25), and 18,006 once the 23 playbook descriptions gained
+// plain-language job terms (2026-12-31); the ceiling, 18,500, sits a little above it. Raise it only by re-measuring:
 // a HyperFrames guide's line is the first sentence of its upstream description, capped at 160 characters.
-const CATALOG_CEILING = 17_900
+const CATALOG_CEILING = 18_500
 // The engine's name as prose, or the company behind it in any form (the engine's code forms, `npx hyperframes`, stay).
 const VENDOR_NAMES = /\bHyper[Ff]rames\b|[Hh][Ee][Yy][Gg][Ee][Nn]/
 let catalogChars = 0
@@ -96,10 +100,61 @@ for (const [query, expected] of [
 }
 const unfamiliar = await run({ query: 'quux flibbertigibbet' })
 assert(unfamiliar.data.fallback && unfamiliar.data.guides.length === everyGuide, 'an unmatched brief returns the whole catalog')
-// A matched brief still carries every other guide, so the model chooses by meaning, not shared words.
-const diner = await run({ query: 'Make a 30 second movie with two friends at a rainy diner' })
+const BUDGET = JSON.parse(readFileSync(new URL('./surface-budget.json', import.meta.url), 'utf8'))
+const freshCtx = () => ({ cloud: () => { throw Object.assign(new Error('no token'), { code: 'CLOUD_TOKEN_MISSING' }) }, desktop: () => { throw new Error('unexpected desktop call') } })
+// A matched brief on a fresh connection carries every other guide once; a repeat search stays compact with a 1-line pointer.
+const sessionCtx = freshCtx()
+const diner = await run({ query: 'Make a 30 second movie with two friends at a rainy diner' }, sessionCtx)
 assert.equal(diner.data.guides.length + diner.data.rest.length, everyGuide)
 assert(!names(diner).includes('slates-prompting-seedance-2-5'), 'a clip duration is not a guide match')
+const repeat = await run({ query: 'cinematic lighting lens color grade' }, sessionCtx)
+assert.equal(repeat.data.rest.length, 0, 'a repeat search on the same connection omits rest')
+assert(repeat.text.includes("Catalog already shown above; call topic: 'catalog' to view all guides again."), 'a repeat search carries the 1-line catalog pointer')
+const repeatBytes = Buffer.byteLength(repeat.text, 'utf8')
+assert(repeatBytes <= BUDGET.guideDiscovery.repeatSearchBytesCeiling, `repeat search is ${repeatBytes} B, over ceiling ${BUDGET.guideDiscovery.repeatSearchBytesCeiling}`)
+const catalogAgain = await run({ topic: 'catalog' }, sessionCtx)
+assert.equal(catalogAgain.data.guides.length, everyGuide, 'topic: catalog always returns the full catalog')
+const limited = await run({ query: 'cinematic lighting lens color grade', limit: 1 }, freshCtx())
+assert.equal(limited.data.guides.length, 1, 'limit: 1 returns 1 ranked hit')
+assert.equal(limited.data.rest.length, 0, 'explicit limit omits rest on structured output')
+const limit1Bytes = Buffer.byteLength(limited.text, 'utf8')
+assert(limit1Bytes <= BUDGET.guideDiscovery.limit1BytesCeiling, `limit: 1 search is ${limit1Bytes} B, over ceiling ${BUDGET.guideDiscovery.limit1BytesCeiling}`)
+// `depth: 'summary'` on a playbook returns concise card + sections and NEVER marks the guide as read.
+const summaryCtx = { ...freshCtx(), guidesRead: new Set(), guideEvidence: { cards: new Set(), full: new Set(), rejected: new Set() } }
+const pbFull = await run({ topic: 'slates-direct-response-ad' }, freshCtx())
+const pbSummary = await run({ topic: 'slates-direct-response-ad', depth: 'summary' }, summaryCtx)
+assert(pbSummary.data.depth === 'summary' && pbSummary.text.length < pbFull.text.length, 'depth: summary stays concise on playbooks')
+assert.equal(summaryCtx.guidesRead.size, 0, 'depth: summary never marks a guide read in guidesRead')
+assert.equal(summaryCtx.guideEvidence.full.size, 0, 'depth: summary never marks a guide full-read')
+// Session @inject: partial deduplication collapses repeat partials in the same session, while standalone reads,
+// section queries, and repeat full reads of already-read guides stay whole (post-compaction recovery).
+const partialCtx = { ...freshCtx(), guidesRead: new Set(), partialsDelivered: new Set() }
+const firstPartialRead = await run({ topic: 'slates-character-identity', depth: 'full' }, partialCtx)
+const secondPartialRead = await run({ topic: 'slates-cinematic-advertisement', depth: 'full' }, partialCtx)
+assert(partialCtx.partialsDelivered.has('references-read-literally'), 'first read records delivered partial')
+assert(!firstPartialRead.text.includes('[Already delivered above: references-read-literally'), 'first read delivers partial whole')
+assert(secondPartialRead.text.includes('[Already delivered above: references-read-literally — re-read this guide or query this section to load in full]'), 'second read collapses repeated partial with recovery hint')
+// Regression 1: rejected >6,000-char section does NOT pollute partialsDelivered.
+{
+  const oversizePartials = new Set()
+  const oversizeDoc = `---\nname: slates-fixture-oversize\ndescription: Fixture.\n---\n# Oversize\n## Huge section\n<!-- @inject:oversize-partial -->\nUnique partial sentence for recovery.\n<!-- @end:oversize-partial -->\n${'word '.repeat(1300)}`
+  const rejected = retrieveGuide('slates-fixture-oversize', oversizeDoc, 'section', 'Huge section', oversizePartials)
+  assert(rejected.includes('too large for a selective response'), 'oversize section is rejected')
+  assert(!oversizePartials.has('oversize-partial'), 'rejected oversize section must not pollute partialsDelivered')
+  const fullAfter = retrieveGuide('slates-fixture-oversize', oversizeDoc, 'full', undefined, oversizePartials)
+  assert(fullAfter.includes('Unique partial sentence for recovery.') && !fullAfter.includes('[Already delivered above:'), 'subsequent full read gets the partial intact')
+}
+// Regression 2: section query returns the partial whole even after it was already delivered in another guide.
+{
+  const sectionQueryDoc = `---\nname: slates-fixture-section\ndescription: Fixture.\n---\n# Section\n## References\n<!-- @inject:references-read-literally -->\nReferences are read literally in every take.\n<!-- @end:references-read-literally -->`
+  const queried = retrieveGuide('slates-fixture-section', sectionQueryDoc, 'section', 'References', partialCtx.partialsDelivered)
+  assert(queried.includes('References are read literally in every take.') && !queried.includes('[Already delivered above:'), 'section query always returns partials whole')
+}
+// Regression 3: repeat full read of a guide already in guidesRead returns all partials whole.
+const repeatFullRead = await run({ topic: 'slates-cinematic-advertisement', depth: 'full' }, partialCtx)
+assert(!repeatFullRead.text.includes('[Already delivered above:'), 'repeat full read of an already-read guide returns all partials whole')
+const standaloneRead = await run({ topic: 'slates-cinematic-advertisement', depth: 'full' }, freshCtx())
+assert(!standaloneRead.text.includes('[Already delivered above:'), 'standalone read without partialsDelivered stays 100% self-contained')
 assert(!unfamiliar.text.includes('ask the user'))
 assert.equal(resolveGuideTopic('constructor'), null)
 for (const [topic, guide] of [
@@ -275,4 +330,66 @@ const layerPage = (await run({ topic: LAYER, depth: 'section', query: 'The compo
 assert(layerPage.length > 10_000 && layerPage.includes('<!doctype html>'), `${LAYER}: its composition is served by name (${layerPage.length} characters)`)
 assert(layerFull.length < 5_000 && layerFull.includes('query "The composition"'), `${LAYER}: the full guide leaves the code out and says how to ask for it (${layerFull.length} characters)`)
 assert((await run({ topic: LAYER, depth: 'section', query: 'code' })).text.length < 5_000, `${LAYER}: a search does not serve the code`)
-console.log(`Guide discovery: ${found.size} source-matched guides (${HYPERFRAMES_SKILL_NAMES.length} HyperFrames), catalog ${catalogChars} characters (ceiling ${CATALOG_CEILING}), natural briefs, ad ranking, pagination, aliases, near-miss names, sections, manual and private access passed.`)
+// 56-ask real-user playbook discovery ratchet (zero model calls, fixture restored from e803dcc).
+const benchmark = JSON.parse(readFileSync(new URL('./brain-eval/routing-cases-56.json', import.meta.url), 'utf8'))
+let top1 = 0, top3 = 0, top8 = 0
+for (const c of benchmark.cases) {
+  const r = await run({ query: c.ask }, freshCtx())
+  const g = names(r)
+  if (c.expect.includes(g[0])) top1++
+  if (g.slice(0, 3).some(name => c.expect.includes(name))) top3++
+  if (g.slice(0, 8).some(name => c.expect.includes(name))) top8++
+}
+assert(top1 >= BUDGET.guideDiscovery.asks56MinTop1, `56-ask Top-1 is ${top1}/${benchmark.cases.length}, under floor ${BUDGET.guideDiscovery.asks56MinTop1}`)
+assert(top3 >= BUDGET.guideDiscovery.asks56MinTop3, `56-ask Top-3 is ${top3}/${benchmark.cases.length}, under floor ${BUDGET.guideDiscovery.asks56MinTop3}`)
+assert(top8 >= BUDGET.guideDiscovery.asks56MinTop8, `56-ask Top-8 is ${top8}/${benchmark.cases.length}, under floor ${BUDGET.guideDiscovery.asks56MinTop8}`)
+
+// Out-of-fixture real-world regression asks (guarding against overfitted bare phrase triggers).
+{
+  const rankOf = (list, name) => {
+    const i = list.indexOf(name)
+    return i === -1 ? Infinity : i
+  }
+  const rScreenplay = names(await run({ query: "refine my screenplay's second act" }, freshCtx()))
+  assert(rScreenplay.slice(0, 3).includes('slates-script-craft'), `"refine my screenplay's second act": expected slates-script-craft in Top 3, got ${rScreenplay}`)
+  const rCafe = names(await run({ query: 'a woman walks past a cafe in the rain, cinematic' }, freshCtx()))
+  assert(rCafe.slice(0, 3).includes('slates-cinematic-look'), `"a woman walks past a cafe in the rain, cinematic": expected slates-cinematic-look in Top 3, got ${rCafe}`)
+  assert(rankOf(rCafe, 'slates-cinematic-look') < rankOf(rCafe, 'slates-object-wipes'), `"a woman walks past a cafe in the rain, cinematic": expected slates-cinematic-look above slates-object-wipes, got ${rCafe}`)
+  const rEnding = names(await run({ query: 'three versions of the ending for my short film' }, freshCtx()))
+  assert(rankOf(rEnding, 'slates-one-prompt-film') < rankOf(rEnding, 'slates-ad-variants'), `"three versions of the ending for my short film": expected slates-one-prompt-film above slates-ad-variants, got ${rEnding}`)
+  const rNoir = names(await run({ query: 'make a black and white film noir portrait of a detective' }, freshCtx()))
+  assert(rNoir.slice(0, 5).includes('slates-cinematic-look'), `"make a black and white film noir portrait of a detective": expected slates-cinematic-look in Top 5, got ${rNoir}`)
+  assert(rankOf(rNoir, 'slates-cinematic-look') < rankOf(rNoir, 'slates-layered-effects'), `"make a black and white film noir portrait of a detective": expected slates-cinematic-look above slates-layered-effects, got ${rNoir}`)
+}
+
+// 25/25 live model IDs Top-1 on both canonical and alias-inclusive bundles (derived from RETIRED_SEATS).
+const aliasBundle = { ...SKILLS }
+const aliasPairs = {
+  'slates-prompting-lip-sync': 'slates-prompting-seedance-2-5',
+  'slates-prompting-motion-transfer': 'slates-prompting-seedance-2-5',
+  ...Object.fromEntries(
+    Object.values(RETIRED_SEATS)
+      .filter(seat => seat.oldGuide)
+      .map(seat => [seat.oldGuide, resolveGuideTopic(seat.replacement)]),
+  ),
+}
+for (const [oldName, target] of Object.entries(aliasPairs)) {
+  if (SKILLS[target]) aliasBundle[oldName] = SKILLS[target].replace(/^name:\s*.+$/m, `name: ${oldName}`)
+}
+const aliasCatalog = Object.keys(aliasBundle).sort().map(name => {
+  const m = /^description:\s*["']?([^\r\n"']+)/m.exec(aliasBundle[name])
+  return { name, description: m ? m[1] : name, tier: 'free' }
+})
+let canonicalModelHits = 0, aliasModelHits = 0
+for (const fact of MODEL_FACTS) {
+  const expected = resolveGuideTopic(fact.id)
+  const r1 = discoverGuides(guideCatalog(SKILLS), SKILLS, fact.id)
+  const r2 = discoverGuides(aliasCatalog, aliasBundle, fact.id)
+  assert.equal(r1.guides[0]?.name, expected, `canonical model search for ${fact.id}: got ${r1.guides[0]?.name}`)
+  assert.equal(r2.guides[0]?.name, expected, `alias-bundle model search for ${fact.id}: got ${r2.guides[0]?.name}`)
+  canonicalModelHits++
+  aliasModelHits++
+}
+assert(canonicalModelHits >= BUDGET.guideDiscovery.modelIdsTop1Required && aliasModelHits >= BUDGET.guideDiscovery.modelIdsTop1Required)
+
+console.log(`Guide discovery: ${found.size} source-matched guides (${HYPERFRAMES_SKILL_NAMES.length} HyperFrames), catalog ${catalogChars} characters (ceiling ${CATALOG_CEILING}), 56-ask ${top1}/${top3}/${top8} (Top-1/3/8), ${canonicalModelHits}/${MODEL_FACTS.length} live model IDs Top-1 (canonical + alias bundle), repeat ${repeatBytes} B, limit:1 ${limit1Bytes} B passed.`)

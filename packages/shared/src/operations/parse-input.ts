@@ -1,5 +1,5 @@
 import { z } from 'zod/v3'
-import type { Operation, OperationContext, OperationResult } from './index.js'
+import type { Operation, OperationContext, OperationResult } from './op-contract.js'
 import { onItsAccount } from './approved-account.js'
 import { refusingUnknown } from './known-fields.js'
 import { oldView } from './old-names.js'

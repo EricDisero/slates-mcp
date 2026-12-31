@@ -450,7 +450,7 @@ assert.deepEqual(Object.keys(named.data).sort(), ['effects', 'eq', 'transitionKi
 assert.deepEqual([named.data.eq, named.data.transitionKinds], [lists.eq, lists.transitionKinds])
 assert.match(named.data.effects.items.properties.type.description, /reverb: puts the sound in a space/)
 assert.match(JSON.stringify((await timelineOf({ lists: ['grade'] })).data), /lift \(the darks\)/)
-assert.match(parseOperationInput(opOf('get_timeline'), { projectId, lists: ['efects'] }).message, /lists: true, or a list of any of these: effects, grade, transitionKinds/)
+assert.match(parseOperationInput(opOf('get_timeline'), { projectId, lists: ['efects'] }).message, /lists: true, or a list of any of these: effects, grade, panel, delivery, gridBinding, returns, transitionKinds/)
 assert.match(parseOperationInput(opOf('get_timeline'), { projectId, lists: ['effects'], objectWipes: true }).message, /named lists come alone/)
 
 // ── 3. The selection, read from its text ──

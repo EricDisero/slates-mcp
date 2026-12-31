@@ -23,6 +23,8 @@ export interface BrainIndexResponse {
 export interface BrainBundleResponse extends BrainIndexResponse {
   files: Record<string, string>
   locked?: LockedGuide[]
+  /** Optional compact alias map (retired guide name → canonical replacement guide name). */
+  aliases?: Record<string, string>
 }
 
 /**

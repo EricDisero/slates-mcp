@@ -294,6 +294,8 @@ const person = personAt({
 const guidesRead = new Set<string>()
 const guideEvidence = { cards: new Set<string>(), full: new Set<string>(), rejected: new Set<string>() }
 const loadedToolNames = new Set<string>()
+const partialsDelivered = new Set<string>()
+let catalogDelivered = false
 
 server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
   // A name from before a merge calls the tool that replaced it; past here only `op.id` names it.
@@ -354,6 +356,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
         hostCanAsk: person.canAsk(),
         run: (patch) => call.run({
           ...defaultContext(), signal: extra?.signal, guidesRead, guideEvidence: evidenceAtArrival, loadedToolNames,
+          catalogDelivered, onCatalogDelivered: () => { catalogDelivered = true }, partialsDelivered,
           onGenerationGuide: (topic) => topics.add(topic),
         }, patch as never),
         ask: (message) => person.ask(message, extra?.signal),
@@ -384,11 +387,15 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
     // The router rides the first result of a connection that has not opened it (ROUTER_NOTICE says why): as its
     // own text block, so the result's own text still parses as the JSON many ops return, and in structured
     // content, which is all Claude Code shows the model when it is present. Only on an op that spends nothing:
-    // a billable op's result reports a spend, and the router read there comes after the money is gone. A guide
-    // answer counts (an agent that opens a playbook first gets the router with it); the router's own answer
-    // marks it read and carries the user's brain itself.
+    // a billable op's result reports a spend, and the router read there comes after the money is gone. Pure
+    // app-manual lookups also skip it, keeping it pending for the first real production/workspace operation.
+    const isAppManualLookup =
+      (op.id === 'slates_get_prompting_guide' && data?.topic === 'app-manual') ||
+      op.id === 'slates_get_manual_picture' ||
+      op.id === 'slates_search_app_manual' ||
+      op.id === 'slates_get_app_manual'
     let notice: string | null = null
-    if (!op.billable && !guidesRead.has(BRAIN_ROUTER)) {
+    if (!op.billable && !isAppManualLookup && !guidesRead.has(BRAIN_ROUTER)) {
       guidesRead.add(BRAIN_ROUTER)
       // The user's own brain comes before the router, as in Director (plan § My brain), unless this answer was it.
       const mine = op.id === 'slates_get_prompting_guide' && data?.topic === MY_BRAIN_TOPIC ? '' : myBrainPreload()
@@ -418,7 +425,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
       try {
         const guide = await runOperation(operations.getPromptingGuide,
           { topic: err.guide, depth: err.full ? 'full' : 'card' },
-          { ...defaultContext(), guidesRead, guideEvidence, signal: extra?.signal },
+          { ...defaultContext(), guidesRead, guideEvidence, partialsDelivered, signal: extra?.signal },
         )
         if (guidesRead.has(err.guide) || guideEvidence.full.has(err.guide)) {
           return {

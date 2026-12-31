@@ -30,4 +30,20 @@ export default [
       'no-unsafe-finally': 'error',
     },
   },
+  {
+    files: ['packages/shared/src/operations/ops-*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['./ops-*', '../operations/ops-*'],
+              message: 'ops-* modules must not import sibling ops-* modules; place shared contracts or helpers in a non-ops leaf module.',
+            },
+          ],
+        },
+      ],
+    },
+  },
 ];

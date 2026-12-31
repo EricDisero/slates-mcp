@@ -81,4 +81,4 @@ When a want fits, plan it this way; they can switch. <!-- src: Eric, 2026-10-25:
 - **Sensitive content:** `slates-content-policy` for real people, brands, weapons, violence or young characters.
 - **Shots:** `slates-shot-variety` for rhythm across a set, `slates-camera-language` for camera moves, `slates-cinematic-look` for light, lens and grade, `slates-style-prompting` for a visual style, `slates-blocking-to-prompt` for a prompt from a blocking clip.
 - **The edit:** `slates-transitions`, and the presets `slates-layer-title`, `slates-layer-lower-third`, `slates-layer-brand-captions`, `slates-layer-orbit` (3D) and `slates-layer-particles` (style: `slates-signature-points-of-light`). <!-- src: brain read and craft before-run (vague 1.75, questions-off 1.25, dr-plan 0.60), 2026-12-23 -->
-- **Review:** `slates-vision-feedback-loop` on every result.
+- **Review:** `slates-vision-feedback-loop` only when the user asks what you think or says something is off. <!-- src: Eric, 2026-12-29: the person judges what they paid for, synced with agent-doctrine.ts step 6 -->

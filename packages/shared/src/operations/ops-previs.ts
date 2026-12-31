@@ -1,5 +1,5 @@
+import { ok, type Operation } from './op-contract.js'
 import { z } from 'zod/v3'
-import { type Operation, ok } from './ops-core.js'
 
 // ── Built-in 3D previs (slate routes-previs.ts) ─
 // Structured blocking and scripted geometry share one editable PRV- scene and the same VID- bake.
@@ -144,19 +144,16 @@ const previsPatchInput = z.object({
   shotOrder: z.array(previsId).optional().describe('Every shot id in a new order; the time slots stay put.'),
 })
 
-
 type PrevisRecordOut = Record<string, unknown> & { scene?: unknown; scenes?: Record<string, unknown>[] }
 
 const previsSummary = ({ scene: _scene, humanPaths: _paths, look, ...rest }: Record<string, unknown>) =>
   look ? { ...rest, look: { note: (look as { note: unknown }).note } } : rest
-
 
 function previsRef(input: { previsId?: string; code?: string }): string {
   const ref = input.previsId ?? input.code
   if (!ref) throw new Error('Pass previsId (or code): list the project’s scenes with slates_previs_get.')
   return ref
 }
-
 
 export const previsCreate: Operation<{ projectId?: string; name?: string; scene?: unknown; program?: z.infer<typeof previsProgram> }> = {
   id: 'slates_previs_create',
@@ -178,7 +175,6 @@ export const previsCreate: Operation<{ projectId?: string; name?: string; scene?
   },
 }
 
-
 export const previsGet: Operation<{ projectId?: string; previsId?: string; code?: string }> = {
   id: 'slates_previs_get',
   billable: false,
@@ -192,7 +188,6 @@ export const previsGet: Operation<{ projectId?: string; previsId?: string; code?
     return ok(r.scenes ? { scenes: r.scenes.map(previsSummary) } : r)
   },
 }
-
 
 export const previsPatch: Operation<{ projectId?: string; previsId?: string; code?: string; name?: string; patch?: unknown; program?: z.infer<typeof previsProgramChange> | null; overrideHuman?: string[] }> = {
   id: 'slates_previs_patch',
@@ -216,7 +211,6 @@ export const previsPatch: Operation<{ projectId?: string; previsId?: string; cod
     return ok({ id, code, revision, scene, kept, changedShotIds, cutSeconds, colorLegend, look, humanEdits })
   },
 }
-
 
 export const previsBake: Operation<{ projectId?: string; previsId?: string; code?: string }> = {
   id: 'slates_previs_bake',

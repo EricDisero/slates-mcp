@@ -28,7 +28,7 @@ const brain = (account) => ({ version: 'v1', tiers: ['license'], account, files:
 const writeCache = (account, token) => writeFileSync(cacheFile, JSON.stringify({ ...brain(account), token }))
 const cacheTag = () => JSON.parse(readFileSync(cacheFile, 'utf8')).token
 let calls = 0
-const serving = (account, credentialKey) => () => ({ credentialKey, get: async (path) => { calls++; return path === '/brain' ? { version: 'v1', tiers: ['license'], account } : brain(account) } })
+const serving = (account, credentialKey) => () => ({ credentialKey, get: async (path) => { calls++; return path === '/brain' || path.startsWith('/brain?') ? { version: 'v1', tiers: ['license'], account } : brain(account) } })
 const refusing = (credentialKey) => () => ({ credentialKey, get: async () => { calls++; throw Object.assign(new Error('Unauthorized'), { status: 401 }) } })
 const noLogin = () => { throw new MissingCloudTokenError() }
 
@@ -86,7 +86,7 @@ assert.ok(brainFiles() !== before && brainFiles()['slates-guide'] === "u5b's gui
 // cache is the app's (no key's name on it), so a sign-out of the app takes it.
 const { SlatesAccount } = await import('../packages/shared/src/clients/account.ts')
 const app = (answer) => ({ hasCapability: async () => true, get: async (route, { path }) => answer(path) })
-const signedIn = (account) => app((path) => ({ signedIn: true, status: 200, body: path === '/brain' ? { version: 'v1', tiers: ['license'], account } : brain(account) }))
+const signedIn = (account) => app((path) => ({ signedIn: true, status: 200, body: path === '/brain' || path.startsWith('/brain?') ? { version: 'v1', tiers: ['license'], account } : brain(account) }))
 for (const [which, cli, cloud] of [['no key', null, noLogin], ['an ended key', CLI, refusing(cliKey)]]) {
   connect({ cli, desktop: true })
   rmSync(cacheFile, { force: true })
@@ -135,13 +135,13 @@ for (const tag of ['desktop-key', null]) {
 
 // A sign-out during a refresh wins: the old credential still answers, but what it fetched is neither held nor
 // cached, and a refresh after the sign-out is its own, not the one in flight.
-for (const at of ['/brain', '/brain/bundle']) {
+for (const at of ['/brain?summary=1', '/brain/bundle?compact=1']) {
   connect({ desktop: true })
   rmSync(cacheFile, { force: true })
   useBrainSource()
   let release
   const gate = new Promise((resolve) => { release = resolve })
-  const slow = () => ({ credentialKey: 'desktop-key', get: async (path) => { if (path === at) await gate; return path === '/brain' ? { version: 'v9', tiers: ['license'], account: 'u9' } : brain('u9') } })
+  const slow = () => ({ credentialKey: 'desktop-key', get: async (path) => { if (path === at) await gate; return path === '/brain' || path.startsWith('/brain?') ? { version: 'v9', tiers: ['license'], account: 'u9' } : brain('u9') } })
   const racing = refreshServedBrain(slow, { force: true })
   await new Promise((resolve) => setImmediate(resolve))
   clearServedBrain()

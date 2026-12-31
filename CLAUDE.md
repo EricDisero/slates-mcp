@@ -35,6 +35,7 @@ slates-mcp/
 
 ## Hard rules
 
+- **Smarter and lighter together (Eric, 2026-12-31).** A change to what an agent reads must improve a measured result or cut bytes, and worsen neither; `scripts/surface-budget.json` holds the numbers, and they only move the right way.
 - **Never duplicate operation logic.** Both surfaces register the same `ALL_OPERATIONS` array. Adding a new tool = one edit in `packages/shared/src/operations/index.ts`, then both surfaces ship it.
 - **No native deps.** Pure TypeScript packages only: no FFmpeg, no sharp, no canvas. The desktop side handles binary work.
 - **Bearer tokens only flow to their intended hosts.** `slates_sk_` to `slates-api.fly.dev` or this machine; the desktop token to `127.0.0.1:PORT`. The clients enforce this — never bypass.

@@ -81,7 +81,7 @@ if (emptyHome) {
   writeFileSync(join(homedir(), '.slates', 'agent-connection.json'), JSON.stringify({ cloud: { token: 'slates_sk_test' }, desktop: { enabled: false } }))
   writeFileSync(cacheFile, JSON.stringify({ ...cached, token: 'another-login' }))
   assert.equal(useBrainSource().locked.length, 0, 'a cache another login received is not served at start')
-  const answers = (index, bundle) => () => ({ get: async (path) => (path === '/brain' ? index : bundle) })
+  const answers = (index, bundle) => () => ({ get: async (path) => (path === '/brain' || path.startsWith('/brain?') ? index : bundle) })
   const same = await refreshServedBrain(answers({ version: 'test.0', tiers: [], account: 'u1' }, null), { force: true })
   assert.equal(same.locked.length, 1, 'the server naming the same account adopts it without a new download')
   useBrainSource()

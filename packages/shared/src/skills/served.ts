@@ -40,6 +40,8 @@ export interface ServedBrain {
   tiers: readonly string[]
   /** Name → markdown, every file the tiers open. */
   files: Readonly<Record<string, string>>
+  /** Retired guide alias name → canonical replacement guide name, when provided by the server. */
+  aliases?: Readonly<Record<string, string>>
   /** Files past the account's tiers, by name and description only. */
   locked: readonly LockedGuide[]
   source: 'dir' | 'server' | 'cache' | 'none'
@@ -79,11 +81,41 @@ function desktopConnected(): boolean {
   return desktop.enabled && !!desktop.port && !!desktop.token
 }
 
+function expandAliases(
+  files: Readonly<Record<string, string>>,
+  aliases?: Readonly<Record<string, string>>,
+): Record<string, string> {
+  if (!aliases || Object.keys(aliases).length === 0) return { ...files }
+  const out: Record<string, string> = { ...files }
+  for (const [aliasName, targetName] of Object.entries(aliases)) {
+    if (Object.hasOwn(out, aliasName)) continue
+    const body = out[targetName]
+    if (!body) continue
+    const match = /^(---\r?\n)([\s\S]*?)(\r?\n---\r?\n)/.exec(body)
+    if (!match) continue
+    const [, open, fm, close] = match
+    const updatedFm = fm.replace(/^(name:\s*)(["']?)[^\r\n"']+(\2)$/m, `$1$2${aliasName}$3`)
+    out[aliasName] = `${open}${updatedFm}${close}${body.slice(match[0].length)}`
+  }
+  return out
+}
+
 function fromCache(): CachedBrain | null {
   try {
     const c = JSON.parse(readFileSync(BRAIN_CACHE, 'utf8')) as Partial<CachedBrain>
     if (typeof c.version !== 'string' || !c.files || typeof c.files !== 'object') return null
-    return { version: c.version, tiers: c.tiers ?? [], files: c.files, locked: c.locked ?? [], source: 'cache', account: c.account ?? null, entitledPacks: c.entitledPacks, token: c.token ?? null }
+    const aliases = c.aliases && typeof c.aliases === 'object' ? c.aliases : undefined
+    return {
+      version: c.version,
+      tiers: c.tiers ?? [],
+      files: expandAliases(c.files, aliases),
+      ...(aliases ? { aliases } : {}),
+      locked: c.locked ?? [],
+      source: 'cache',
+      account: c.account ?? null,
+      entitledPacks: c.entitledPacks,
+      token: c.token ?? null,
+    }
   } catch {
     return null
   }
@@ -180,7 +212,7 @@ export function refreshServedBrain(cloud: () => CloudGet, { force = false } = {}
       const client = cloud()
       const credential = () => client.credentialKey === undefined ? cliKey() : client.credentialKey
       key = credential()
-      const index = await timeout(client.get<BrainIndexResponse>('/brain'))
+      const index = await timeout(client.get<BrainIndexResponse>('/brain?summary=1'))
       if (stale()) return state
       key = credential()
       const same = (b: ServedBrain) => index.version === b.version && index.tiers.join() === b.tiers.join() &&
@@ -189,10 +221,20 @@ export function refreshServedBrain(cloud: () => CloudGet, { force = false } = {}
       if (held && same(held)) state = { ...held, source: 'server' }
       held = null
       if (force || !same(state)) {
-        const bundle = await timeout(client.get<BrainBundleResponse>('/brain/bundle'))
+        const bundle = await timeout(client.get<BrainBundleResponse>('/brain/bundle?compact=1'))
         if (stale()) return state
         if (!bundle?.files || typeof bundle.files !== 'object') throw new Error('the brain bundle was malformed')
-        state = { version: bundle.version, tiers: bundle.tiers, files: bundle.files, locked: bundle.locked ?? [], source: 'server', account: bundle.account ?? null, entitledPacks: bundle.entitledPacks }
+        const aliases = bundle.aliases && typeof bundle.aliases === 'object' ? bundle.aliases : undefined
+        state = {
+          version: bundle.version,
+          tiers: bundle.tiers,
+          files: expandAliases(bundle.files, aliases),
+          ...(aliases ? { aliases } : {}),
+          locked: bundle.locked ?? [],
+          source: 'server',
+          account: bundle.account ?? null,
+          entitledPacks: bundle.entitledPacks,
+        }
         writeCache(key)
       } else {
         state = { ...state, source: 'server', problem: undefined }

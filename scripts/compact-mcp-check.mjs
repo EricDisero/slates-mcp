@@ -55,7 +55,7 @@ for (const flags of [[], ['--tools=compact'], ['--tools=flat']]) {
     assert.ok(group.structuredContent.matches.every(tool => tool.name && tool.description && !tool.inputSchema))
     assert.equal(group.structuredContent.tools, undefined)
     const groupBytes = Buffer.byteLength(JSON.stringify(group.structuredContent))
-    assert.ok(groupBytes < 40_000, `the timeline catalog uses ${groupBytes} bytes`)
+    assert.ok(groupBytes <= 8_000, `the timeline catalog uses ${groupBytes} bytes, over 8,000`)
     const first = await client.callTool({ name: 'slates_load_tools', arguments: { names: ['slates_generate_image'] } })
     assert.ok(first.structuredContent.tools[0].inputSchema)
     const second = await client.callTool({ name: 'slates_load_tools', arguments: { names: ['slates_generate_video'] } })
@@ -148,6 +148,10 @@ try {
   assert.equal(result.content[0].text, 'Completed fixture generation')
   assert.equal(result.content.length, 1, 'the router does not ride a billable result')
   assert.deepEqual(result.structuredContent, {tool_note: 'Completed fixture generation', status: 'completed', assetId: 'fixture-only'}, 'a line only the text has rides the structured content')
+  // Pure app-manual lookups skip ROUTER_NOTICE, keeping it pending for the first real production/workspace op.
+  const manualLookup = await approvalClient.callTool({name: 'slates_get_prompting_guide', arguments: {topic: 'app-manual', query: 'export mp4'}})
+  assert.equal(manualLookup.content.length, 1, 'pure app-manual lookup does not prepend ROUTER_NOTICE')
+  assert.equal(manualLookup.structuredContent.brain_router, undefined)
   // The first result of an op that spends nothing carries it, once: a guide for a topic other than the router
   // counts, as its own text block (the op's text stays as it was) and in the structured content.
   const playbook = await approvalClient.callTool({name: 'slates_get_prompting_guide', arguments: {topic: 'slates-cuts'}})

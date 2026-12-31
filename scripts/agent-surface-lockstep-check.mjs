@@ -110,19 +110,9 @@ const desktopOpsPath = join(desktopRoot, 'src', 'main', 'studio-agent', 'ops.ts'
  * If you came here to shrink the agent's context, this constant is the small
  * end of the problem.
  */
-const MCP_INSTRUCTIONS_CEILING = 8_000
-// 14,000 → 15,000 (2026-10-18): the guide index lists every non-model skill's first sentence (capped at
-// 180 characters), and the night's four craft skills (slates-transitions, slates-cuts, slates-captions,
-// slates-motion) took it past 14,000. Each entry is one line.
-// 15,000 → 15,350 (2026-10-25): slates-ad-variants (the variant grid and its export) joined the index, its
-// line cut to 86 characters, and the working method measured 15,054 characters; the ceiling sits a little
-// above that. Check 2 prints the size on every build: raise the ceiling only from a fresh measurement.
-// 15,350 → 15,600 (2026-10-25, the Slates brain step 1): the Director card (181 words) opens the method, and
-// the router (slates-start-here) replaced the flat index of first sentences, 446 characters net; the method
-// measured 15,500. It is fetched once a production workflow starts, never sent per request.
-// 15,600 → 13,000 (2026-10-25): the MCP method points at the router instead of carrying it, since ROUTER_NOTICE
-// sends the router once per connection; it measured 12,493.
-const MCP_WORKING_METHOD_CEILING = 13_000
+const SURFACE_BUDGET = JSON.parse(readFileSync(join(here, 'surface-budget.json'), 'utf8'))
+const MCP_INSTRUCTIONS_CEILING = SURFACE_BUDGET.mcpSurface.mcpInstructionsCeiling
+const MCP_WORKING_METHOD_CEILING = SURFACE_BUDGET.mcpSurface.mcpWorkingMethodCeiling
 
 const failures = []
 const warnings = []
@@ -391,14 +381,15 @@ console.log('agent-surface-lockstep-check')
   } catch (error) {
     fail(CHECK, `slates_get_prompting_guide(topic: "${WORKING_METHOD_TOPIC}") failed: ${error.message}`)
   }
-  // Both surfaces must actually carry the shared spine. If a fork ever ate one
-  // of these, the check that "the shared rules are one string" is worthless.
-  // 'MODEL ROUTING' left this list on 2026-08-30: the block moved onto the ops
-  // that make the decision, and asserting a phrase that now lives in an op
-  // description would just re-pin the copy this change deleted.
+  // Both surfaces must carry the full shared spine — including all six every-request rules in
+  // fetched `working-method` because hosts like Claude Code truncate MCP server instructions at
+  // 4,096 chars (2,048 on older builds), cutting off the tail of `buildMcpInstructions()`.
   for (const spine of ['## How you work', '## Hard rules', '## Guide index', 'REAL NUMBERS ONLY', 'MODEL KINDS']) {
     if (!desktop.includes(spine)) fail(CHECK, `desktop doctrine is missing "${spine}".`)
     if (!mcp.includes(spine)) fail(CHECK, `mcp doctrine is missing "${spine}".`)
+  }
+  for (const required of ['For HOW/WHERE questions', '6. HAND IT OVER:', "- SAY THE APP'S WORDS.", '- ASSET CODES + STALENESS:', '- A SHOT LIST IS SHOTS:', '- MODEL KINDS:']) {
+    if (!mcp.includes(required)) fail(CHECK, `fetched working-method is missing every-request rule "${required}" (required when host truncates MCP instructions).`)
   }
   if (!failures.some((f) => f.startsWith(`[${CHECK}]`))) {
     pass(CHECK, `desktop ${desktop.length} chars, mcp instructions ${sent.length} chars (ceiling ${MCP_INSTRUCTIONS_CEILING}), full mcp working method ${mcp.length} chars (ceiling ${MCP_WORKING_METHOD_CEILING})`)
@@ -715,9 +706,16 @@ console.log('agent-surface-lockstep-check')
 // made green, it is a 6-byte margin being made honest.
 {
   const CHECK = '7 surface-budget'
-  const CORE_CEILING = 11_000
-  const PER_OP_CEILING = 14_000
+  const { OPERATION_GROUPS } = shared
+  const budget = SURFACE_BUDGET.mcpSurface
+  const CORE_CEILING = budget.coreBytesCeiling
+  const DEFAULT_PER_TOOL_CEILING = budget.defaultPerToolBytesCeiling
+  const PER_TOOL_OVERRIDES = budget.perToolOverrides ?? {}
+  const TOTAL_CEILING = budget.totalBytesCeiling
+  const GROUP_CATALOG_CEILING = budget.groupCatalogBytesCeiling
+  const MAX_UNGROUPED = budget.maxUngroupedExtendedOps
   const core = toolDefinitions(ALL_OPERATIONS, { surface: 'desktop' })
+  const full = toolDefinitions(ALL_OPERATIONS, { surface: 'mcp' })
   const bytes = (d) => Buffer.byteLength(d.name + d.description + JSON.stringify(d.inputSchema), 'utf8')
   const total = core.reduce((n, d) => n + bytes(d), 0)
   if (total > CORE_CEILING) {
@@ -727,16 +725,51 @@ console.log('agent-surface-lockstep-check')
         `pays for all of it. Cut prose, or defer an op into a slates_load_tools group — see operations/surface.ts.`
     )
   }
-  for (const d of core) {
+  const all = full.reduce((n, d) => n + bytes(d), 0)
+  if (all > TOTAL_CEILING) {
+    fail(
+      CHECK,
+      `the full MCP tool surface is ${all} bytes, over the ${TOTAL_CEILING} ceiling in scripts/surface-budget.json.`
+    )
+  }
+  // Per-tool byte ceiling across ALL tools (zero uncapped extended tools!).
+  for (const d of full) {
     const b = bytes(d)
-    if (b > PER_OP_CEILING) {
-      fail(CHECK, `${d.name} is ${b} bytes, over the ${PER_OP_CEILING} per-op ceiling.`)
+    const ceiling = PER_TOOL_OVERRIDES[d.name] ?? DEFAULT_PER_TOOL_CEILING
+    if (b > ceiling) {
+      fail(CHECK, `${d.name} is ${b} bytes, over its ${ceiling} per-tool ceiling in scripts/surface-budget.json.`)
     }
+  }
+  // Verify slates_generate_video reference-model lists only name live VIDEO_MODELS with the right capability.
+  const genVideo = full.find((d) => d.name === 'slates_generate_video')
+  const vidRefDesc = String(genVideo?.inputSchema?.properties?.videoReferenceAssetIds?.description ?? '')
+  const audRefDesc = String(genVideo?.inputSchema?.properties?.audioReferenceAssetIds?.description ?? '')
+  const audOnlyLine = audRefDesc.split('. ')[1] ?? ''
+  if (audOnlyLine.includes('omni-flash-1-2')) fail(CHECK, 'slates_generate_video.audioReferenceAssetIds falsely lists omni-flash-1-2 (refuses audio refs).')
+  for (const bad of ['muse-video-2-edit', 'muse-video-2-continue', 'seed-audio-1.5']) {
+    if (vidRefDesc.includes(bad) || audRefDesc.includes(bad)) fail(CHECK, `slates_generate_video falsely lists ${bad} in its reference descriptions.`)
+  }
+  // Every deferred op must belong to a group (0 ungrouped!) and every group catalog must stay <= ceiling.
+  const groupedIds = new Set(Object.values(OPERATION_GROUPS).flat())
+  const ungrouped = ALL_OPERATIONS.filter((o) => o.tier === 'extended' && !groupedIds.has(o.id)).map((o) => o.id)
+  if (ungrouped.length > MAX_UNGROUPED) {
+    fail(CHECK, `${ungrouped.length} extended op(s) belong to no OPERATION_GROUPS entry (max ${MAX_UNGROUPED}): ${ungrouped.slice(0, 10).join(', ')}`)
   }
   // Every deferred op must be reachable, or it is simply gone.
   const loader = ALL_OPERATIONS.find((o) => o.id === 'slates_load_tools')
   if (!loader) fail(CHECK, 'slates_load_tools is not in ALL_OPERATIONS — every extended op is unreachable from the desktop.')
   if (loader && loader.tier !== 'core') fail(CHECK, 'slates_load_tools is not itself core — nothing could ever load a group.')
+  let worstGroup = { name: '', bytes: 0 }
+  if (loader) {
+    for (const group of Object.keys(OPERATION_GROUPS)) {
+      const cat = await loader.run({ group }, { loadedToolNames: new Set() })
+      const gb = Buffer.byteLength(JSON.stringify(cat.data), 'utf8')
+      if (gb > worstGroup.bytes) worstGroup = { name: group, bytes: gb }
+      if (gb > GROUP_CATALOG_CEILING) {
+        fail(CHECK, `OPERATION_GROUPS.${group} catalog is ${gb} bytes, over the ${GROUP_CATALOG_CEILING} ceiling in scripts/surface-budget.json.`)
+      }
+    }
+  }
   for (const op of ALL_OPERATIONS) {
     if (op.tier === 'extended') {
       const loaded = await loader.run({ names: [op.id] })
@@ -744,10 +777,10 @@ console.log('agent-surface-lockstep-check')
     }
   }
   if (!failures.some((f) => f.startsWith(`[${CHECK}]`))) {
-    const all = toolDefinitions(ALL_OPERATIONS, { surface: 'mcp' }).reduce((n, d) => n + bytes(d), 0)
     pass(
       CHECK,
-      `core ${core.length} ops / ${total} B (ceiling ${CORE_CEILING}), full surface ${ALL_OPERATIONS.length} ops / ${all} B, ` +
+      `core ${core.length} ops / ${total} B (ceiling ${CORE_CEILING}), full surface ${ALL_OPERATIONS.length} ops / ${all} B (ceiling ${TOTAL_CEILING}), ` +
+        `worst group ${worstGroup.name} ${worstGroup.bytes} B (ceiling ${GROUP_CATALOG_CEILING}), 0 ungrouped extended ops, ` +
         `desktop per-turn ≈ ${total + Buffer.byteLength(buildAgentDoctrine({ surface: 'desktop' }), 'utf8')} B`
     )
   }

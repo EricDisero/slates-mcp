@@ -58,6 +58,7 @@ import { readAllOperationsSource } from './ops-source.mjs'
 const REPO = join(import.meta.dirname, '..')
 export const ROUTER = 'slates-start-here'
 export const SHAPE = JSON.parse(readFileSync(join(import.meta.dirname, 'brain-shape.json'), 'utf8'))
+export const SURFACE_BUDGET = JSON.parse(readFileSync(join(import.meta.dirname, 'surface-budget.json'), 'utf8'))
 export const CAPS = { directorWords: 300, routerWords: SHAPE.caps.fileWords.router, operativeChars: 1200, bulletsMin: 2, bulletsMax: 7 }
 // The word count, the passage runs and the My brain checks, shared with the package (a dependency-free leaf, read
 // from source so the lint needs no build).
@@ -167,12 +168,18 @@ export function lintBrain(skills, { shape = SHAPE, added = null } = {}) {
   const router = skills[ROUTER]
   if (!router) return [`${ROUTER}.md is missing: the router is the brain's front door`]
 
-  // 1. The Director card and the router, each under its cap.
+  // 1. The Director card and the router, each under its cap, plus router policy sync.
   const card = DIRECTOR_RE.exec(router)
   if (!card) fail.push(`${ROUTER}: no <!-- @director:start --> block (the Director card, L0)`)
   else if (words(card[1]) > CAPS.directorWords) fail.push(`${ROUTER}: the Director card is ${words(card[1])} words, over ${CAPS.directorWords}`)
   const routerBody = router.replace(DIRECTOR_RE, '')
   if (words(routerBody) > CAPS.routerWords) fail.push(`${ROUTER}: the router is ${words(routerBody)} words without the card, over ${CAPS.routerWords}`)
+  const routerProse = prose(router).toLowerCase()
+  for (const banned of SURFACE_BUDGET.brain?.routerBannedPhrases ?? []) {
+    if (routerProse.includes(banned.toLowerCase())) {
+      fail.push(`${ROUTER}: contains policy-contradicting phrase "${banned}" (banned in scripts/surface-budget.json)`)
+    }
+  }
 
   // 2. What the router names exists, and it has both layers.
   const playbooks = sectionNames(router, 'Playbooks')
@@ -414,6 +421,7 @@ function selfTest(skills) {
     ['no Director card', (s) => { s[ROUTER] = s[ROUTER].replace(DIRECTOR_RE, '') }, /no <!-- @director:start -->/],
     ['a long Director card', (s) => { s[ROUTER] = s[ROUTER].replace('<!-- @director:end -->', `${' word'.repeat(CAPS.directorWords)}\n<!-- @director:end -->`) }, /Director card is \d+ words/],
     ['a long router', (s) => { s[ROUTER] += ' word'.repeat(CAPS.routerWords) }, /the router is \d+ words/],
+    ['router policy contradiction', (s) => { s[ROUTER] += '\n- Review: `slates-vision-feedback-loop` on every result.\n' }, /policy-contradicting phrase "on every result"/],
     ['a router naming a missing guide', (s) => { s[ROUTER] += '\n`slates-no-such-guide`\n' }, /not a skill/],
     ['an unreachable skill', (s) => { s['slates-orphan'] = s[anOperative] }, /slates-orphan: nothing the router names links it/],
     ['a missing summary', (s) => { s[anOperative] = s[anOperative].replace(OPERATIVE_RE, '') }, /no <!-- @operative:start -->/],
@@ -616,7 +624,26 @@ function measure(skills) {
   console.log(JSON.stringify({ layerWords: totals, overlaps: pairs }, null, 2))
 }
 
-function main() {
+/** Cross-layer 9-word overlap guard: brain guides vs MCP tool descriptions and agent doctrine. */
+async function crossLayerProblems(skills) {
+  const distIndex = join(REPO, 'packages', 'shared', 'dist', 'index.js')
+  if (!existsSync(distIndex)) return []
+  const shared = await import(pathToFileURL(distIndex).href)
+  const toolText = shared.ALL_OPERATIONS.map((op) => `${op.id}: ${op.description}`).join('\n')
+  const doctrineText = `${shared.buildMcpInstructions()}\n\n${shared.buildAgentDoctrine({ surface: 'desktop' })}`
+  // Exclude the router itself since doctrine embeds DIRECTOR_CARD and ROUTER_BODY by design.
+  const withoutRouter = Object.fromEntries(Object.entries(skills).filter(([name]) => name !== ROUTER))
+  const failAt = SURFACE_BUDGET.brain?.crossLayerOverlapFailAt ?? SHAPE.duplicates.failAt
+  const known = SURFACE_BUDGET.brain?.crossLayerKnown ?? {}
+  return duplicateFailures(
+    { ...withoutRouter, __tools__: toolText, __doctrine__: doctrineText },
+    known,
+    failAt,
+    (a, b) => (a === '__tools__' || a === '__doctrine__' || b === '__tools__' || b === '__doctrine__') && !(a.startsWith('__') && b.startsWith('__')),
+  )
+}
+
+async function main() {
   const rootArg = process.argv.indexOf('--root')
   if (rootArg > 0) {
     const dir = resolve(process.argv[rootArg + 1] ?? '')
@@ -629,7 +656,7 @@ function main() {
   const skills = readSkills()
   if (process.argv.includes('--measure')) return measure(skills)
   const added = addedSinceBoth(skills)
-  const failures = [...lintBrain(skills, { added }), ...toolProblems(skills), ...tooNewProblems()]
+  const failures = [...lintBrain(skills, { added }), ...toolProblems(skills), ...tooNewProblems(), ...(await crossLayerProblems(skills))]
   for (const warning of pinWarnings(skills)) console.warn(`brain lint warning: ${warning}`)
   if (failures.length) {
     console.error(`brain lint: ${failures.length} problem(s):\n  ${failures.join('\n  ')}`)
@@ -647,4 +674,4 @@ function main() {
 }
 
 // Run as a script, not when another check imports the parser.
-if (import.meta.url === pathToFileURL(resolve(process.argv[1] ?? '')).href) main()
+if (import.meta.url === pathToFileURL(resolve(process.argv[1] ?? '')).href) await main()

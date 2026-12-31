@@ -2,15 +2,16 @@ import { SlatesAccount } from '../clients/account.js'
 import { SlatesCloudHttpError } from '../clients/cloud.js'
 import { appManualIndex, appManualSections } from '../manual/index.js'
 import { BRAIN_ROUTER, MY_BRAIN_TOPIC } from '../prompts/brain.js'
-import { type GuideCatalogEntry, discoverGuides, guideCatalog } from '../prompts/guide-discovery.js'
+import { discoverGuides, guideCatalog, type GuideCatalogEntry, RETIRED_GUIDE_ALIAS_NAMES } from '../prompts/guide-discovery.js'
 import { type GuideDepth, retrieveGuide, servedDepth } from '../prompts/guide-retrieval.js'
 import { MODEL_CAPABILITIES, RETIRED_MODELS } from '../prompts/model-capabilities.js'
-import { HYPERFRAMES_MAPPING, findHyperframesGuide, hyperframesCard, hyperframesCatalog, hyperframesFilesOf, hyperframesGuideHeader, hyperframesSkillBodies, loadHyperframes } from '../skills/hyperframes.js'
+import { findHyperframesGuide, HYPERFRAMES_MAPPING, hyperframesCard, hyperframesCatalog, hyperframesFilesOf, hyperframesGuideHeader, hyperframesSkillBodies, isMotionGuideTopic, loadHyperframes } from '../skills/hyperframes.js'
 import { remember } from '../skills/my-brain-write.js'
 import { brainSkills, myBrainDir, myBrainPreload, noteUsed } from '../skills/my-brain.js'
 import { brainFiles, refreshServedBrain, servedBrain } from '../skills/served.js'
+import { resolveGuideTopic } from './guide-topics.js'
+import { CONNECT_FOR_BRAIN, type Operation, type OperationContext } from './op-contract.js'
 import { z } from 'zod/v3'
-import { CONNECT_FOR_BRAIN, type Operation, type OperationContext, resolveGuideTopic } from './ops-core.js'
 
 /** Edits between two names: insert, delete, substitute or swap two neighbours (optimal string alignment). */
 function editDistance(a: string, b: string): number {
@@ -24,7 +25,6 @@ function editDistance(a: string, b: string): number {
   }
   return d[a.length][b.length]
 }
-
 
 /**
  * The seat that replaced a retired model a topic names, or null. The topic is a model id or a guide name
@@ -52,7 +52,6 @@ export function retiredModelOfTopic(topic: string): { retired: string; replaceme
   if (stem && (core === stem || core.startsWith(`${stem}-`))) return null
   return { retired: core, replacement }
 }
-
 
 /**
  * The one guide a near-miss name means: the name without its `slates-` prefix, or a typo of one name
@@ -84,7 +83,6 @@ export function nearestGuideName(topic: string, names: readonly string[]): { nam
   return closest.length === 1 ? { name: closest[0] } : { tied: closest.sort() }
 }
 
-
 // Discovery is the first call of most briefs: a slow or unentitled member check
 // must not cost every call a round trip, or hang free craft behind a 30s read.
 const MEMBER_CATALOG_TTL_MS = 60_000
@@ -92,7 +90,6 @@ const MEMBER_CATALOG_TTL_MS = 60_000
 const MEMBER_CATALOG_TIMEOUT_MS = 5_000
 
 const memberCatalogCache = new WeakMap<OperationContext['cloud'], { at: number; value: Promise<{ entries: GuideCatalogEntry[]; access: string }> }>()
-
 
 /** Private bodies stay on the entitled member feed, never in public packages. */
 function memberGuideCatalog(ctx: OperationContext): Promise<{ entries: GuideCatalogEntry[]; access: string }> {
@@ -102,7 +99,6 @@ function memberGuideCatalog(ctx: OperationContext): Promise<{ entries: GuideCata
   memberCatalogCache.set(ctx.cloud, { at: Date.now(), value })
   return value
 }
-
 
 async function fetchMemberGuideCatalog(ctx: OperationContext): Promise<{ entries: GuideCatalogEntry[]; access: string }> {
   try {
@@ -125,18 +121,18 @@ async function fetchMemberGuideCatalog(ctx: OperationContext): Promise<{ entries
   }
 }
 
-
 /** The guide topic that serves the full MCP working method (agent-doctrine.ts, buildMcpInstructions). */
 export const WORKING_METHOD_TOPIC = 'working-method'
 
+const CATALOG_ALREADY_SHOWN = "Catalog already shown above; call topic: 'catalog' to view all guides again."
 
 export const getPromptingGuide: Operation<{ topic?: string; depth?: GuideDepth; query?: string; limit?: number; offset?: number }> = {
   id: 'slates_get_prompting_guide',
-  description: 'Find production craft from the user vision: pass query alone with the brief (for example "two friends talking in a rainy diner") for keyword-ranked guides with matching sections, followed by every other guide\'s description so you choose by judgment. Omit topic and query, or use topic "catalog", for the whole catalog. Then request a guide name, model id or style name with card/index/section/full depth. Cards are short; query with a topic selects one section or cinematic technique; full returns worked examples, failure modes and sources. Reuse current guidance already in context. Entitled member playbooks are fetched privately through the connected Slates account. The motion engine\'s own skills (motion-*) are in the catalog too, for HTML motion layers and editing craft; a topic can name one of their files by path. For exact buttons and UI paths use topic "app-manual" with relevant question keywords; no query returns its surface map. Users supply the vision; you find the guides.',
+  description: 'Find production craft from the user vision: pass query alone with the brief (for example "two friends talking in a rainy diner") for keyword-ranked guides with matching sections, followed once per connection by every other guide\'s description (unless limit is set) so you choose by judgment. Omit topic and query, or use topic "catalog", for the whole catalog. Then request a guide name, model id or style name with card/summary/index/section/full depth. Cards are short; summary returns a playbook\'s operative card + sections without marking it full-read; query with a topic selects one section or cinematic technique; full returns worked examples, failure modes and sources. Reuse current guidance already in context. Entitled member playbooks are fetched privately through the connected Slates account. The motion engine\'s own skills (motion-*) are in the catalog too, for HTML motion layers and editing craft; a topic can name one of their files by path. For exact buttons and UI paths use topic "app-manual" with relevant question keywords; no query returns its surface map. Users supply the vision; you find the guides.',
   input: z.object({
     query: z.string().min(1).max(1000).optional().describe('Without topic: creative brief or craft need to discover guides. With topic: section keywords, heading or technique ID.'),
     topic: z.string().min(1).optional().describe(`Optional guide name, model id, style name, catalog, app-manual, or ${WORKING_METHOD_TOPIC} (the full working method and hard rules for an MCP client; the app's Slates Director has its own). Omit to search by intent or browse.`),
-    depth: z.enum(['card', 'index', 'section', 'full']).optional().describe('Default: playbooks whole, other guides as a card; index lists sections; query picks one; full is the whole guide.'),
+    depth: z.enum(['card', 'summary', 'index', 'section', 'full']).optional().describe('Default: playbooks whole, other guides as a card; summary gives a playbook\'s card + sections; index lists sections; query picks one; full is the whole guide.'),
     limit: z.number().int().min(1).max(20).optional().describe('Page size for a search (default 8) or a catalog listing (default: the whole catalog); continue with offset from nextOffset. Does not change guide bodies.'),
     offset: z.number().int().min(0).optional().describe('Catalog/search offset from nextOffset in the preceding result.'),
   }),
@@ -161,11 +157,11 @@ export const getPromptingGuide: Operation<{ topic?: string; depth?: GuideDepth; 
       const content = myBrainPreload() || `The user's own brain (My brain) is empty: no files in ${myBrainDir()}. Each file there is a markdown guide in the shared skills' shape (frontmatter, then an operative summary); a file named like a shared guide adds their rules to it, a new name adds a guide, and profile.md is read first.`
       return { text: content, data: { topic: MY_BRAIN_TOPIC, bytes: Buffer.byteLength(content, 'utf8'), guide: content } }
     }
-    const hyperframes = await loadHyperframes()
     // The playbooks, rules and model guides come from the account's tier (skills/served.ts): checked against the
     // server at most every ten minutes, the cache when it cannot be reached.
     if (ctx) await refreshServedBrain(() => new SlatesAccount(ctx))
     const served = servedBrain()
+    const retiredAliases = new Set<string>([...RETIRED_GUIDE_ALIAS_NAMES, ...Object.keys(served.aliases ?? {})])
     // A playbook past the account's tier: the job still runs, on the general rules, and the user hears once where
     // the playbook lives (the server's own words).
     const locked = topic ? served.locked.find(entry => entry.name === topic || entry.name === `slates-${topic}`) : undefined
@@ -178,22 +174,26 @@ export const getPromptingGuide: Operation<{ topic?: string; depth?: GuideDepth; 
     }
     // The shared brain with the user's My brain laid over it; theirs wins on a conflict (skills/my-brain.ts).
     const brain = brainSkills()
-    // A motion skill or file by its exact name wins over an alias (`motion-audio` is not `audio`).
-    const hf = topic && !Object.hasOwn(brain.skills, topic) ? findHyperframesGuide(hyperframes, topic) : null
-    if (hf) {
-      const depth = input.depth ?? 'card'
-      const body = depth === 'card' && !input.query?.trim() ? hyperframesCard(hf.content) : retrieveGuide(hf.key, hf.content, depth, input.query)
-      const others = (depth === 'card' || depth === 'index') && !input.query ? hyperframesFilesOf(hyperframes, hf.key) : []
-      const guide = `${hyperframesGuideHeader(hf.key)}${body}${others.length ? `\n\nIts other files (request each as a topic): ${others.join(', ')}` : ''}`
-      return { text: guide, data: { topic: hf.key, tier: 'free', source: 'motion', depth, bytes: Buffer.byteLength(guide, 'utf8'), guide } }
+    // Defer loading the 3.21 MB motion corpus until a topic explicitly names a motion guide or native lookup misses.
+    let loadedHyperframes: Awaited<ReturnType<typeof loadHyperframes>> | undefined
+    const getHyperframes = async () => (loadedHyperframes ??= await loadHyperframes())
+    if (topic && !Object.hasOwn(brain.skills, topic) && isMotionGuideTopic(topic)) {
+      const hf = findHyperframesGuide(await getHyperframes(), topic)
+      if (hf) {
+        const depth = input.depth ?? 'card'
+        const body = (depth === 'card' || depth === 'summary') && !input.query?.trim() ? hyperframesCard(hf.content) : retrieveGuide(hf.key, hf.content, depth, input.query, ctx?.partialsDelivered)
+        const others = (depth === 'card' || depth === 'summary' || depth === 'index') && !input.query ? hyperframesFilesOf(await getHyperframes(), hf.key) : []
+        const guide = `${hyperframesGuideHeader(hf.key)}${body}${others.length ? `\n\nIts other files (request each as a topic): ${others.join(', ')}` : ''}`
+        return { text: guide, data: { topic: hf.key, tier: 'free', source: 'motion', depth, bytes: Buffer.byteLength(guide, 'utf8'), guide } }
+      }
     }
-    // A retired model serves its replacement's guide, said first (retiredModelOfTopic).
-    const retiredTopic = topic && !Object.hasOwn(brain.skills, topic) ? retiredModelOfTopic(topic) : null
+    // A retired model serves its replacement's guide, said first (retiredModelOfTopic), even on alias-inclusive bundles.
+    const retiredTopic = topic && (!Object.hasOwn(brain.skills, topic) || retiredAliases.has(topic)) ? retiredModelOfTopic(topic) : null
     const replacementGuide = retiredTopic ? resolveGuideTopic(retiredTopic.replacement) : null
     // Never back to the topic asked: a replacement guide that is the asked topic falls through to it.
     if (retiredTopic && replacementGuide && replacementGuide !== topic) {
-      const served = await getPromptingGuide.run({ ...input, topic: replacementGuide }, ctx)
-      return { ...served, text: `${retiredTopic.retired} is retired and ${retiredTopic.replacement} replaced it: served ${replacementGuide}.\n\n${served.text}` }
+      const replaced = await getPromptingGuide.run({ ...input, topic: replacementGuide }, ctx)
+      return { ...replaced, text: `${retiredTopic.retired} is retired and ${retiredTopic.replacement} replaced it: served ${replacementGuide}.\n\n${replaced.text}` }
     }
     // The user's file by its exact name wins over an alias (their `flux-portraits` is theirs, not the FLUX guide);
     // the router's names are reserved in the loader, so none of them reaches here as a local file. A name missing
@@ -217,6 +217,7 @@ export const getPromptingGuide: Operation<{ topic?: string; depth?: GuideDepth; 
     }
     if (resolved) {
       const depth = input.depth ?? 'card'
+      const deliveredDepth = servedDepth(resolved, depth, input.query)
       const mine = brain.mine.has(resolved)
       if (mine) noteUsed(resolved)
       // A file laid over a shared guide says so itself (prompts/brain.ts, overlayGuide); a new name needs the line.
@@ -224,11 +225,24 @@ export const getPromptingGuide: Operation<{ topic?: string; depth?: GuideDepth; 
       // The router's answer carries the user's brain in front, as Director's prompt does: the MCP server sends the
       // router with the preload only to a connection that has not opened it, so this answer is the agent's one copy.
       const preload = resolved === BRAIN_ROUTER ? myBrainPreload() : ''
-      const guide = `${preload ? `${preload}\n\n` : ''}${own}${retrieveGuide(resolved, brain.skills[resolved], depth, input.query)}`
-      const deliveredDepth = servedDepth(resolved, depth, input.query)
+      // Repeat full reads of an already-read guide (and any section query) bypass partial dedup so compacted
+      // sessions or subagents can always recover the self-contained body in full.
+      const partialsForRead = deliveredDepth === 'full' && ctx?.guidesRead?.has(resolved) ? undefined : ctx?.partialsDelivered
+      const guide = `${preload ? `${preload}\n\n` : ''}${own}${retrieveGuide(resolved, brain.skills[resolved], depth, input.query, partialsForRead)}`
+      // `summary` NEVER satisfies the full-guide or card guide gate.
       if (deliveredDepth === 'full' || (deliveredDepth === 'card' && !input.query?.trim())) ctx?.guidesRead?.add(resolved)
       if (deliveredDepth === 'full') ctx?.guideEvidence?.full.add(resolved)
       return { text: guide, data: { topic: resolved, tier: 'free', ...(mine ? { source: 'my-brain' } : {}), depth: deliveredDepth, bytes: Buffer.byteLength(guide, 'utf8'), guide } }
+    }
+    // Native brain + aliases missed: now load the motion corpus to check exact motion names (e.g. non-prefixed paths) or build the catalog.
+    const hyperframes = await getHyperframes()
+    const hf = topic ? findHyperframesGuide(hyperframes, topic) : null
+    if (hf) {
+      const depth = input.depth ?? 'card'
+      const body = (depth === 'card' || depth === 'summary') && !input.query?.trim() ? hyperframesCard(hf.content) : retrieveGuide(hf.key, hf.content, depth, input.query, ctx?.partialsDelivered)
+      const others = (depth === 'card' || depth === 'summary' || depth === 'index') && !input.query ? hyperframesFilesOf(hyperframes, hf.key) : []
+      const guide = `${hyperframesGuideHeader(hf.key)}${body}${others.length ? `\n\nIts other files (request each as a topic): ${others.join(', ')}` : ''}`
+      return { text: guide, data: { topic: hf.key, tier: 'free', source: 'motion', depth, bytes: Buffer.byteLength(guide, 'utf8'), guide } }
     }
     const member = await memberGuideCatalog(ctx)
     const privateEntry = member.entries.find(entry => entry.name === topic)
@@ -241,33 +255,53 @@ export const getPromptingGuide: Operation<{ topic?: string; depth?: GuideDepth; 
       })
       if (typeof result?.markdown !== 'string') throw new Error('Invalid member guide body')
       const depth = input.depth ?? 'card'
-      const guide = retrieveGuide(privateEntry.name, result.markdown, depth, input.query)
-      if (depth === 'full' || (depth === 'card' && !input.query)) ctx?.guidesRead?.add(privateEntry.name)
-      if (depth === 'full') ctx?.guideEvidence?.full.add(privateEntry.name)
-      return { text: guide, data: { topic: privateEntry.name, tier: 'paid', depth, bytes: Buffer.byteLength(guide, 'utf8'), guide } }
+      const deliveredDepth = servedDepth(privateEntry.name, depth, input.query)
+      const partialsForRead = deliveredDepth === 'full' && ctx?.guidesRead?.has(privateEntry.name) ? undefined : ctx?.partialsDelivered
+      const guide = retrieveGuide(privateEntry.name, result.markdown, depth, input.query, partialsForRead)
+      if (deliveredDepth === 'full' || (deliveredDepth === 'card' && !input.query?.trim())) ctx?.guidesRead?.add(privateEntry.name)
+      if (deliveredDepth === 'full') ctx?.guideEvidence?.full.add(privateEntry.name)
+      return { text: guide, data: { topic: privateEntry.name, tier: 'paid', depth: deliveredDepth, bytes: Buffer.byteLength(guide, 'utf8'), guide } }
     }
     // Slates' guides first, then HyperFrames' (they carry the craft for HTML layers and editing).
     const own = guideCatalog(brain.skills).map(entry => (brain.mine.has(entry.name) ? { ...entry, source: 'my-brain' as const } : entry))
     // Locked playbooks stay listed, so an agent can tell the user where one lives.
-    const lockedEntries = served.locked.map(entry => ({ name: entry.name, description: `(not open to this account) ${entry.description}`, tier: 'paid' as const }))
+    const lockedEntries = served.locked.filter(entry => !retiredAliases.has(entry.name)).map(entry => ({ name: entry.name, description: `(not open to this account) ${entry.description}`, tier: 'paid' as const }))
     const catalog = [...[...own, ...member.entries, ...lockedEntries].sort((a, b) => a.name.localeCompare(b.name)), ...hyperframesCatalog(hyperframes)]
     // A typo of one guide's name serves that guide; a name as close to two is answered with both, never a guess.
     const near = topic && topic !== 'catalog' && topic !== 'index' ? nearestGuideName(topic, catalog.map(entry => entry.name)) : null
     if (near && 'name' in near) {
-      const served = await getPromptingGuide.run({ ...input, topic: near.name }, ctx)
+      const replaced = await getPromptingGuide.run({ ...input, topic: near.name }, ctx)
       // Said first, so the agent sees the substitution and learns the real name.
-      return { ...served, text: `Served ${near.name} for "${input.topic}", the closest guide name.\n\n${served.text}` }
+      return { ...replaced, text: `Served ${near.name} for "${input.topic}", the closest guide name.\n\n${replaced.text}` }
     }
     const tied = near && 'tied' in near ? near.tied : []
-    const result = discoverGuides(catalog, { ...brain.skills, ...hyperframesSkillBodies(hyperframes) }, input.query ?? (topic && topic !== 'catalog' && topic !== 'index' ? input.topic : undefined), input.limit, input.offset)
+    const searchQuery = input.query ?? (topic && topic !== 'catalog' && topic !== 'index' ? input.topic : undefined)
+    const isCatalogBrowse = !searchQuery
+    const explicitLimit = input.limit !== undefined
+    const alreadyDelivered = Boolean(ctx?.catalogDelivered)
+    const includeRest = !explicitLimit && !alreadyDelivered
+    const result = discoverGuides(
+      catalog,
+      { ...brain.skills, ...hyperframesSkillBodies(hyperframes) },
+      searchQuery,
+      input.limit,
+      input.offset,
+      { includeRest, excludeNames: retiredAliases },
+    )
+    const deliveredFullCatalog = (isCatalogBrowse && !explicitLimit && (input.offset ?? 0) === 0) || result.rest.length > 0 || (result.fallback && !explicitLimit && (input.offset ?? 0) === 0)
+    if (deliveredFullCatalog && ctx) {
+      ctx.catalogDelivered = true
+      ctx.onCatalogDelivered?.()
+    }
     const label = (entry: GuideCatalogEntry) => (entry.source === 'motion' ? 'motion' : entry.source === 'my-brain' ? 'yours' : entry.tier)
     const guide = result.guides.map(entry => `${entry.name} (${label(entry)}): ${entry.description}${entry.sections.length ? `\n  Matching sections: ${entry.sections.join('; ')}` : ''}`).join('\n\n')
-    const rest = result.rest.length ? `\n\nEvery other guide (keyword hints above only see shared words; choose by the brief):\n${result.rest.map(entry => `- ${entry.name} (${label(entry)}): ${entry.description}`).join('\n')}` : ''
+    const rest = result.rest.length
+      ? `\n\nEvery other guide (keyword hints above only see shared words; choose by the brief):\n${result.rest.map(entry => `- ${entry.name} (${label(entry)}): ${entry.description}`).join('\n')}`
+      : (searchQuery && !result.fallback && !explicitLimit && alreadyDelivered && (input.offset ?? 0) === 0 ? `\n\n${CATALOG_ALREADY_SHOWN}` : '')
     const text = `${tied.length ? `"${input.topic}" is equally close to ${tied.join(' and ')}; request one of them by name.\n\n` : ''}${result.fallback ? 'No keyword match; choose relevant craft from the catalog.\n\n' : ''}${guide}${rest}\n\n${result.total} ${result.query && !result.fallback ? 'keyword matches' : 'guides'}; nextOffset: ${result.nextOffset ?? 'none'}. Member guides: ${member.access}. Retrieve a name with depth card/index or query for a section. Motion guides are the motion engine's own; topic motion/${HYPERFRAMES_MAPPING} maps their CLI and Studio onto Slates. The user does not need to choose guides.`
     return { text, data: { ...result, ...(tied.length ? { tied } : {}), memberAccess: member.access, bytes: Buffer.byteLength(text, 'utf8') } }
   },
 }
-
 
 export const rememberInMyBrain: Operation<{ lesson?: string; file?: string; source?: string; replaces?: string }> = {
   id: 'slates_remember',

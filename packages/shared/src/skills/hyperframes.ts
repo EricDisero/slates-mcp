@@ -152,6 +152,12 @@ function dropVendorService(text: string): string {
   return `${header}${kept.flatMap((block) => block.lines).join('\n')}`
 }
 
+/** True when a topic explicitly asks for a motion-engine guide so lazy loading triggers before native aliases. */
+export function isMotionGuideTopic(topic: string): boolean {
+  const t = topic.trim().toLowerCase().replace(/\\/g, '/')
+  return t.startsWith('motion-') || t.startsWith('motion/') || t.startsWith(OVERVIEW) || MAPPING_ALIASES.has(t) || t === HYPERFRAMES_MAPPING.toLowerCase() || t.startsWith('remotion-to-') || t.includes('/')
+}
+
 /** About 3 MB of markdown, so it loads on the first guide call rather than with the package. */
 export function loadHyperframes(): Promise<HyperframesCorpus> {
   corpus ??= import('./hyperframes-content.js').then((m) => ({ skills: m.HYPERFRAMES_SKILL_NAMES, files: m.HYPERFRAMES_FILES }))

@@ -1,6 +1,6 @@
 import { SlatesAccount } from '../clients/account.js'
 import type { ModelRegistryResponse } from '../clients/cloud.js'
-import type { OperationContext } from './index.js'
+import type { OperationContext } from './op-contract.js'
 
 // The one answer to "what does this cost", for every op that names a price.
 
@@ -40,4 +40,19 @@ export async function priceOf(ctx: OperationContext, costKey: string, { inProjec
   const row = registry.models.find((m) => m.model === costKey)
   if (!row || creditCost(row) <= 0) throw Object.assign(new Error(`Model not in registry: ${costKey}`), { reason: 'internal' }) // our price list lacks a key we built
   return { credits: creditCost(row), list: listCredits(row) }
+}
+
+/** Fetch a dynamic cloud cost key for the standalone generation estimate. */
+export async function loadDynamicPrice(
+  account: SlatesAccount,
+  byKey: Map<string, number>,
+  key: string | null,
+  byListKey?: Map<string, number>,
+): Promise<void> {
+  if (!key || byKey.has(key)) return
+  const response = await account.get<ModelRegistryResponse>(`/api/agent/models?costKey=${encodeURIComponent(key)}`)
+  for (const row of response.models) {
+    byKey.set(row.model, creditCost(row))
+    byListKey?.set(row.model, listCredits(row))
+  }
 }

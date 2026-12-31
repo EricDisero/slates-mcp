@@ -1,0 +1,37 @@
+{
+  "about": "Smarter and lighter together (Eric, 2026-12-31). Hard build ratchets for the MCP tool surface, guide discovery quality and payload size, and brain cross-layer hygiene. Numbers here only move the right way.",
+  "mcpSurface": {
+    "coreBytesCeiling": 11000,
+    "totalBytesCeiling": 482000,
+    "defaultPerToolBytesCeiling": 12500,
+    "perToolOverrides": {
+      "slates_generate_video": 16000,
+      "slates_update_clip": 13100
+    },
+    "groupCatalogBytesCeiling": 8000,
+    "maxUngroupedExtendedOps": 0,
+    "mcpInstructionsCeiling": 8000,
+    "mcpWorkingMethodCeiling": 9500
+  },
+  "guideDiscovery": {
+    "asks56MinTop1": 36,
+    "asks56MinTop3": 46,
+    "asks56MinTop8": 52,
+    "modelIdsTop1Required": 25,
+    "repeatSearchBytesCeiling": 3500,
+    "limit1BytesCeiling": 1500
+  },
+  "brain": {
+    "maxRenderedJobTokens": 15000,
+    "routerBannedPhrases": [
+      "on every result"
+    ],
+    "crossLayerOverlapFailAt": 12,
+    "crossLayerKnown": {
+      "__tools__ + slates-object-wipes": 14
+    }
+  },
+  "operations": {
+    "maxFileLines": 900
+  }
+}

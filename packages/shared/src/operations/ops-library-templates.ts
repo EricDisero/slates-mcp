@@ -1,7 +1,11 @@
 import { SlatesDesktopClient } from '../clients/desktop.js'
+import { resolveAssetRefs } from './asset-refs.js'
+import { desktopModelId } from './image-keys.js'
 import { oldViewOf } from './old-names.js'
+import { ASSET_UUID_ONLY, localFile, MEDIA_EXTENSIONS, ok, okWith, type Operation, type OperationResult, type ProjectRow, requireProjectIds, SHOT_PROJECT_DESCRIBE, STYLE_DESCRIBE, TEMPLATE_EXTENSIONS, UUID_RE } from './op-contract.js'
+import { shotReader, type ShotSummary } from './shot-helpers.js'
+import { WINNING_ADS } from './timeline-inputs.js'
 import { z } from 'zod/v3'
-import { ASSET_UUID_ONLY, MEDIA_EXTENSIONS, type Operation, type OperationResult, type ProjectRow, SHOT_PROJECT_DESCRIBE, STYLE_DESCRIBE, type ShotSummary, TEMPLATE_EXTENSIONS, UUID_RE, WINNING_ADS, desktopModelId, localFile, ok, okWith, requireProjectIds, resolveAssetRefs, shotReader } from './ops-core.js'
 
 async function requireLibraryRefs(desktop: SlatesDesktopClient, projectId: string | undefined, itemIds: string[], categoryIds: string[] = []): Promise<void> {
   if (!projectId || !(itemIds.length || categoryIds.length)) return
@@ -9,7 +13,6 @@ async function requireLibraryRefs(desktop: SlatesDesktopClient, projectId: strin
   if (itemIds.length) requireProjectIds(projectId, 'Library item', itemIds, items)
   if (categoryIds.length) requireProjectIds(projectId, 'Library category', categoryIds, categories)
 }
-
 
 export const listLibrary: Operation<{ projectId: string }> = {
   id: 'slates_list_library',
@@ -24,7 +27,6 @@ export const listLibrary: Operation<{ projectId: string }> = {
     return ok(await ctx.desktop().get(route, { projectId: input.projectId }))
   },
 }
-
 
 export const createLibraryItem: Operation<{
   projectId: string
@@ -70,7 +72,6 @@ export const createLibraryItem: Operation<{
   },
 }
 
-
 // These routes check the kind at the write itself, even with no open project,
 // and return the same typed row as the old list.
 async function updateTypedItem(desktop: SlatesDesktopClient, view: ReturnType<typeof oldViewOf>, id: string, change: {
@@ -84,7 +85,6 @@ async function updateTypedItem(desktop: SlatesDesktopClient, view: ReturnType<ty
     id, data: { name, description, style, identityAssetId: imageAssetId, expressionAssetId: sheetAssetId, voiceAssetId },
   }))
 }
-
 
 export const updateLibraryItem: Operation<{
   projectId?: string
@@ -159,7 +159,6 @@ export const updateLibraryItem: Operation<{
   },
 }
 
-
 export const deleteLibraryItem: Operation<{ itemId: string; kind?: 'thing' | 'look' }> = {
   id: 'slates_delete_library_item',
   description: 'Delete a Library item. Saved Shots that mention it stop attaching it, so tell the user how many. Its images and voice clip stay in the project as ordinary assets.',
@@ -176,7 +175,6 @@ export const deleteLibraryItem: Operation<{ itemId: string; kind?: 'thing' | 'lo
     return ok(await ctx.desktop().post('/agent/library/items/delete', named))
   },
 }
-
 
 export const manageLibraryCategory: Operation<{
   action: 'create' | 'rename' | 'set-behaviour' | 'reorder' | 'delete'
@@ -220,7 +218,6 @@ export const manageLibraryCategory: Operation<{
   },
 }
 
-
 export const copyLibraryItemToProject: Operation<{ itemId: string; targetProjectId: string }> = {
   id: 'slates_copy_library_item_to_project',
   description:
@@ -231,7 +228,6 @@ export const copyLibraryItemToProject: Operation<{ itemId: string; targetProject
     return ok(await ctx.desktop().post('/agent/library/items/copy-to-project', { id: input.itemId, targetProjectId: input.targetProjectId }))
   },
 }
-
 
 // ── Templates ───────────────────────────────────────────────────────────
 // A `.slatestemplate` file is a portable storyboard, scene or single Shot: the
@@ -249,7 +245,6 @@ export const getTemplate: Operation<{ path?: string }> = {
     return ok(await ctx.desktop().get('/agent/templates/inspect', { path: input.path }))
   },
 }
-
 
 export const exportTemplate: Operation<{
   projectId: string
@@ -279,7 +274,6 @@ export const exportTemplate: Operation<{
     return ok(await ctx.desktop().post('/agent/templates/export', input))
   },
 }
-
 
 export const importTemplate: Operation<{
   projectId: string
@@ -316,7 +310,6 @@ export const importTemplate: Operation<{
   },
 }
 
-
 // ── Start from a reference ad ───────────────────────────────────────────
 // A finished ad becomes an ordinary board: one Shot per cut, each postered with
 // its keyframe, the heard words on the Script page. Local and free, and the
@@ -340,14 +333,12 @@ export const getReferenceBreakdown: Operation<{ projectId: string; assetId: stri
   },
 }
 
-
 interface BreakdownRun {
   breakdown: { segments: unknown[]; sourceCode?: string | null }
   board: { storyboardId: string; shotCodes: string[]; timing: string[]; warnings: string[] } | null
   reused: boolean
   source: { url: string; kind: string; videoUrl: string } | null
 }
-
 
 export const breakDownReference: Operation<{
   projectId?: string
@@ -453,7 +444,6 @@ export const breakDownReference: Operation<{
   },
 }
 
-
 // ── Product intake ──────────────────────────────────────────────────────
 // A product page becomes Library items a remade ad's roles can use: the product
 // (a thing, with its pictures) and its brand (a look, with its logo and colours).
@@ -473,7 +463,6 @@ export const getProductPage: Operation<{ url: string }> = {
     return ok(await ctx.desktop().get('/agent/library/intake', { url: input.url }))
   },
 }
-
 
 export const importProduct: Operation<{
   projectId: string
@@ -529,7 +518,6 @@ export const importProduct: Operation<{
   },
 }
 
-
 export const updateStoryboard: Operation<{
   storyboardId: string
   name?: string
@@ -552,7 +540,6 @@ export const updateStoryboard: Operation<{
   },
 }
 
-
 export const deleteStoryboard: Operation<{ storyboardId: string }> = {
   id: 'slates_delete_storyboard',
   description: 'Delete a board with all its scenes and Shots; the media they made stays, and a Shot that also sits on another board survives. The app cannot undo this, so confirm with the user first.',
@@ -561,7 +548,6 @@ export const deleteStoryboard: Operation<{ storyboardId: string }> = {
     return ok(await ctx.desktop().post('/agent/storyboards/delete', { id: input.storyboardId }))
   },
 }
-
 
 export const updateScene: Operation<{ sceneId: string; name?: string; position?: number }> = {
   id: 'slates_update_scene',
@@ -581,7 +567,6 @@ export const updateScene: Operation<{ sceneId: string; name?: string; position?:
   },
 }
 
-
 export const deleteScene: Operation<{ sceneId: string }> = {
   id: 'slates_delete_scene',
   description: 'Delete a scene and every Shot in it; the pictures and clips they made stay in Media. The app cannot undo this, so confirm with the user first. To drop only the scene break and keep its Shots, use slates_merge_scene.',
@@ -590,7 +575,6 @@ export const deleteScene: Operation<{ sceneId: string }> = {
     return ok(await ctx.desktop().post('/agent/scenes/delete', { id: input.sceneId }))
   },
 }
-
 
 export const reorderScenes: Operation<{ storyboardId: string; sceneIds: string[] }> = {
   id: 'slates_reorder_scenes',
@@ -604,7 +588,6 @@ export const reorderScenes: Operation<{ storyboardId: string; sceneIds: string[]
     return ok(await ctx.desktop().post('/agent/scenes/reorder', input))
   },
 }
-
 
 export const updateFrame: Operation<{
   frameId: string
@@ -649,7 +632,6 @@ export const updateFrame: Operation<{
     )
   },
 }
-
 
 /**
  * Batch form of `slates_update_frame`.
@@ -714,14 +696,12 @@ export const batchUpdateFrames: Operation<{
   },
 }
 
-
 /** Every slot on a project's boards. An exploration slot holds no Shot to ask about, so its project is known only this way. */
 async function slotsOf(desktop: SlatesDesktopClient, projectId: string): Promise<Set<string>> {
   const { storyboards } = await desktop.get<{ storyboards: Array<{ id: string }> }>('/agent/storyboards', { projectId })
   const boards = await Promise.all(storyboards.map(({ id }) => desktop.get<{ scenes: Array<{ frames?: Array<{ id: string }> }> }>('/agent/scenes/full', { storyboardId: id })))
   return new Set(boards.flatMap(({ scenes }) => scenes.flatMap(({ frames = [] }) => frames.map(({ id }) => id))))
 }
-
 
 export const deleteShot: Operation<{ shotId?: string; frameId?: string; projectId?: string }> = {
   id: 'slates_delete_shot',

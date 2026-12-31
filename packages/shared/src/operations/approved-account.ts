@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { z } from 'zod/v3'
 import { SlatesAccount } from '../clients/account.js'
 import type { SlatesUserInfo } from '../clients/cloud.js'
-import type { Operation, OperationContext, OperationResult } from './index.js'
+import type { Operation, OperationContext, OperationResult } from './op-contract.js'
 
 /**
  * WHOSE PRICE THE YES WAS FOR. A yes carries credits, and two accounts can pay different credits for the same call (the

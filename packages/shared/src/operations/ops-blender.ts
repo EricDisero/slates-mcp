@@ -1,7 +1,7 @@
 import { BLENDER_SETUP_HINT, BlenderBridgeClient, RENDER_TIMEOUT_MS } from '../clients/blender.js'
 import { truncateText } from '../truncate-text.js'
+import { ok, type Operation } from './op-contract.js'
 import { z } from 'zod/v3'
-import { type Operation, ok } from './ops-core.js'
 
 // ── Blender previs ──────────────────────────────────────────────
 //
@@ -19,7 +19,6 @@ import { type Operation, ok } from './ops-core.js'
 // The setup sentence and the download URL live in `clients/blender.ts`, beside
 // the port range they belong to — one home, so a moved page is one edit.
 const BLENDER_UNAVAILABLE_HINT = `Blender previs needs the Slates Blender add-on running. ${BLENDER_SETUP_HINT}`
-
 
 // A .blend can come from anywhere, and object and marker names reach the model as tool results, beside
 // a tool that runs Python. So names arrive capped, on one line, and labelled for what they are.
@@ -42,7 +41,6 @@ function blendData(value: unknown): unknown {
   return value
 }
 
-
 export const blenderStatus: Operation<Record<string, never>> = {
   id: 'slates_blender_status',
   description:
@@ -56,7 +54,6 @@ export const blenderStatus: Operation<Record<string, never>> = {
     return ok({ note: BLEND_NAMES_NOTE, connected: true, scene: blendData(await client.call('result = _mod("scene").summary()')) })
   },
 }
-
 
 export const blenderExecute: Operation<{ code: string; timeoutSeconds?: number }> = {
   id: 'slates_blender_execute',
@@ -84,7 +81,6 @@ export const blenderExecute: Operation<{ code: string; timeoutSeconds?: number }
   },
 }
 
-
 export const blenderScene: Operation<Record<string, never>> = {
   id: 'slates_blender_scene',
   description:
@@ -94,7 +90,6 @@ export const blenderScene: Operation<Record<string, never>> = {
     return ok({ note: BLEND_NAMES_NOTE, ...(blendData(await new BlenderBridgeClient().call('result = _mod("scene").summary()')) as object) })
   },
 }
-
 
 export const blenderDocs: Operation<{ identifier?: string; query?: string; scope?: 'api' | 'manual'; maxResults?: number }> = {
   id: 'slates_blender_docs',
@@ -118,7 +113,6 @@ export const blenderDocs: Operation<{ identifier?: string; query?: string; scope
     return ok(await client.call(`result = _mod("docs").search(${args})`))
   },
 }
-
 
 export const blenderRenderBlocking: Operation<{
   projectId?: string

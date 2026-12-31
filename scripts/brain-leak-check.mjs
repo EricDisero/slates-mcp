@@ -89,10 +89,10 @@ function readings(text) {
 // Code that owns its words and renders them into the brain, so the brain holds the copy: the capability partials
 // (numbers from model-capabilities).
 const SOURCES = new Set(['packages/shared/scripts/render-capability-partials.mjs'])
-const BINARY = /\.(png|jpe?g|gif|webp|ico|mcpb|woff2?|ttf|mp4|mp3|wav|gz)$/i
-// A skill archive is a zip: its entries are read, since a compressed line never matches.
-const ARCHIVE = /\.(zip|skill)$/i
-const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean)
+const BINARY = /\.(png|jpe?g|gif|webp|ico|woff2?|ttf|mp4|mp3|wav|gz)$/i
+// A skill archive or MCP bundle is a zip: its entries are read, since a compressed line never matches.
+const ARCHIVE = /\.(zip|skill|mcpb)$/i
+const tracked = [...new Set(execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean))]
 const leaks = []
 const pinsUsed = new Set()
 for (const path of tracked) {
@@ -102,8 +102,9 @@ for (const path of tracked) {
     text = ARCHIVE.test(path)
       ? Object.values(unzipSync(readFileSync(join(root, path)))).map((entry) => strFromU8(entry)).join(String.fromCharCode(10))
       : readFileSync(join(root, path), 'utf8')
-  } catch {
-    continue // listed but deleted in the working tree
+  } catch (err) {
+    if (err?.code === 'ENOENT') continue // listed in git index but deleted in the working tree
+    throw err
   }
   const allowed = new Set(pins[path] ?? [])
   scan: for (const reading of readings(text)) {
