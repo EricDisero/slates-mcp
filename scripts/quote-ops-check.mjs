@@ -850,7 +850,7 @@ try {
       [upscaleRoute]: () => ({ asset }),
       [imageRoute]: () => ({ success: true, assets: [asset, { id: id(51), code: 'IMG-C2' }] }),
       [editRoute]: () => ({ success: true, asset }),
-      'POST /agent/generation/edit-image-quote': () => ({ aspectRatio: '16:9', costKey: 'nano-banana-3-2k' }),
+      'POST /agent/generation/edit-image-quote': ({ request }) => ({ aspectRatio: '16:9', costKey: 'nano-banana-3-2k', ...(request.resolution === '8k' ? { resolution: '1k' } : {}) }),
       [antigravityRoute]: () => ({ success: true, asset }),
       'POST /agent/app-settings': value => value,
     }, { withCaps: ['image-models-v7', 'nb3-studio-v1', 'antigravity-images-v1'] })
@@ -921,6 +921,13 @@ try {
     await assert.rejects(generateImage.run({ ...video, model: 'flux-3', videoReferenceAssetId: 'VID-V1' }, ctx), /requires Nano Banana 3/)
     await editImage.run({ projectId, sourceAssetId: id(1), maskImageAssetId: 'IMG-B0', prompt: 'Make it blue.', confirm: true, approvedCredits: 24 }, ctx)
     assert.equal(d.sent(editRoute).at(-1).maskImageAssetId, id(100))
+    // A masked edit runs at the source's own size: the quote and the result name it when another was asked for.
+    const masked8k = { projectId, sourceAssetId: id(1), maskImageAssetId: 'IMG-B0', prompt: 'Make it blue.', resolution: '8k' }
+    const maskedSize = /keeps the picture's own size, so this runs at 1K, not 8K\./
+    assert.match((await editImage.run(masked8k, ctx)).data.message, maskedSize)
+    const maskedResult = await editImage.run({ ...masked8k, confirm: true, approvedCredits: 24 }, ctx)
+    assert.match(maskedResult.text, maskedSize)
+    assert.equal(maskedResult.data.resolution, '1k')
     await generateAntigravityImage.run({ projectId, prompt: 'A lighthouse.', referenceAssetIds: ['IMG-A1'], requestId: id(9) }, ctx)
     assert.deepEqual(d.sent(antigravityRoute).at(-1).referenceAssetIds, [id(1)])
     assert.equal(d.sent(antigravityRoute).at(-1).requestId, id(9))

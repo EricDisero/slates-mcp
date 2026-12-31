@@ -6007,7 +6007,7 @@ export const editImage: Operation<{
     prompt: z.string().min(1).describe('The change, not the whole image. @name and #look words attach nothing here: pass those pictures in referenceAssetIds.'),
     editModel: zEnum(IMAGE_MODELS).optional(),
     referenceAssetIds: z.array(z.string().uuid().describe(ASSET_UUID_ONLY)).max(Math.max(...IMAGE_MODELS.map(editReferenceCap))).optional().describe(`Images beside the source, which is image 1. Each model's own cap: ${IMAGE_MODELS.map((m) => `${m} ${editReferenceCap(m)}`).join(', ')}.`),
-    maskImageAssetId: z.string().min(1).optional().describe('Nano Banana 3 white-on-black mask.'),
+    maskImageAssetId: z.string().min(1).optional().describe("Nano Banana 3 white-on-black mask. The result keeps the source's size, whatever resolution says."),
     resolution: z.enum(IMAGE_RESOLUTIONS).optional().describe(`Omit for the model default. Sizes: ${IMAGE_MODELS.map((m) => `${m} ${(MODEL_CAPABILITIES[m]?.imageResolutions ?? []).join('/')}`).join(', ')}.`),
     quality: z.enum(GPT_QUALITY_TIERS).optional().describe(`GPT Image tier; default ${DEFAULT_GPT_QUALITY}.`),
     backgroundMode: z.enum(GPT_BACKGROUNDS).optional().describe('Nano Banana 3, GPT Image, Seedream 5.5. transparent = PNG with alpha.'),
@@ -6071,9 +6071,12 @@ export const editImage: Operation<{
     // shape, and on GPT Image the ratio is part of the key, so only the desktop knows which key bills.
     // A desktop before 'edit-image-quote' prices a missing ratio at the 16:9 key, as this op did.
     const quote = await desktop.hasCapability('edit-image-quote')
-      ? await desktop.post<{ costKey: string; credits: number; aspectRatio?: string }>('/agent/generation/edit-image-quote', { request })
+      ? await desktop.post<{ costKey: string; credits: number; aspectRatio?: string; resolution?: ImageResolution }>('/agent/generation/edit-image-quote', { request })
       : null
     const aspectRatio = quote?.aspectRatio ?? input.aspectRatio
+    // A masked edit runs at the source's own size, which the desktop measures and an older one never names.
+    const ranAt = (input.maskImageAssetId !== undefined && quote?.resolution) || resolution
+    const sizeNote = ranAt === resolution ? '' : `A masked edit keeps the picture's own size, so this runs at ${ranAt.toUpperCase()}, not ${resolution.toUpperCase()}.`
     // The older desktop's key. Nano Banana and GPT Image edits charge the same key as gen; FLUX routes
     // to a dedicated edit endpoint priced under an '-edit' key; Seedream 5.5 bills every input image,
     // the source included. Mirrors `editCreditKey` in the desktop's src/shared/imageEdit.ts.
@@ -6098,6 +6101,7 @@ export const editImage: Operation<{
         message:
           `Cost: ${fmtCredits(totalCents)} to edit ${sourceRef} with ${editModel} (${costKey})` +
           (aspectRatio && !input.aspectRatio ? `, at ${aspectRatio}, the ratio nearest the picture's shape. ` : '. ') +
+          (sizeNote ? `${sizeNote} ` : '') +
           `Re-call with confirm=true, approvedCredits=${listQuote} after the user explicitly OKs the spend. ` +
           `When discussing with the user, refer to the source by its code (matches the gallery badge).`,
       })
@@ -6137,7 +6141,7 @@ export const editImage: Operation<{
         cost_credits: totalCents,
         ...(result.note ? { note: result.note } : {}),
         ...(substitution ? { ranOn: sentModel } : {}),
-      }, [result.note ? `${result.note}.` : '', substitution, maskEcho].filter(Boolean).join(' ') || undefined)
+      }, [result.note ? `${result.note}.` : '', substitution, sizeNote, maskEcho].filter(Boolean).join(' ') || undefined)
     }
 
     // Inline the edited result so the LLM sees whether the surgery landed —
@@ -6162,6 +6166,7 @@ export const editImage: Operation<{
         `Edit: "${truncateText(input.prompt, 60)}${input.prompt.length > 60 ? '...' : ''}"` +
         (result.note ? ` ${result.note}.` : '') +
         (substitution ? ` ${substitution}` : '') +
+        (sizeNote ? ` ${sizeNote}` : '') +
         (maskEcho ? ` ${maskEcho}` : ''),
       images,
       data: {
@@ -6170,7 +6175,7 @@ export const editImage: Operation<{
         variant: costKey,
         projectId: input.projectId,
         sourceAssetId: input.sourceAssetId,
-        resolution,
+        resolution: ranAt,
         ...(aspectRatio ? { aspectRatio } : {}),
         cost_cents: totalCents,
         cost_credits: totalCents,
