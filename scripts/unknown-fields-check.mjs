@@ -242,6 +242,16 @@ for (const op of ALL_OPERATIONS) {
 assert.deepEqual([...homed].sort(), Object.keys(HOMED).sort(), 'every field with a home was found')
 assert.deepEqual(missing.slice(0, 10), [], 'the listed schema is the tool’s own, less the two lines')
 
+// A list or an object sent as text is read as what it says, one inside the other too; what could mean several things is refused.
+{
+  const op = ALL_OPERATIONS.find(({ id }) => id === 'slates_update_shot'), call = (refs) => parseOperationInput(op, { shotId: 'SHOT-A', projectId: PROJECT, refs })
+  for (const refs of [{ reference: 'IMG-A8' }, '{"reference":["IMG-A8"]}', '{"reference":"IMG-A8"}', { reference: '["IMG-A8"]' }]) {
+    assert.deepEqual(call(refs).input?.refs, { reference: ['IMG-A8'] }, JSON.stringify(refs))
+  }
+  for (const refs of [{ reference: 'IMG-A8, IMG-A9' }, { reference: 'the car; the man' }, { reference: 'the car and the man' }, { reference: '' }, { reference: '["IMG-A8"' }, 'IMG-A8', '{"image":["IMG-A8"]}']) assert.equal(call(refs).ok, false, JSON.stringify(refs))
+  assert.match(call(['IMG-A8']).message, /refs: Expected object, received array\. It is an object of: reference, subject, /)
+}
+
 // The same misspelt calls, made for real by the MCP server and the CLI: at the top, deep inside, and on a free read.
 const wrong = [
   ['slates_generate_image', { ...image, ingredientAssetIds: ['IMG-A1'] }, /no `ingredientAssetIds` field\. Did you mean `referenceAssetIds`/],

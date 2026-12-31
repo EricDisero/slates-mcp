@@ -130,6 +130,7 @@ try {
 
   const images = buildOpInput(op('slates_generate_image'), ['--prompt', 'a, b', '--referenceAssetIds', 'IMG-A1,IMG-A2'], () => null)
   assert.deepEqual([images.prompt, images.referenceAssetIds], ['a, b', ['IMG-A1', 'IMG-A2']], 'a list flag splits on commas; a string flag never does')
+  assert.deepEqual(run('slates_generate_image', ['--prompt', 'a, b', '--referenceAssetIds', '["IMG-A1","IMG-A2"]']).call?.input.referenceAssetIds, ['IMG-A1', 'IMG-A2'], 'a list flag takes its JSON too')
 
   // ── 3. Exit codes ──
   const revoked = new SlatesCloudHttpError(

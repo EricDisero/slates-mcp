@@ -54,7 +54,7 @@ function shapeMeant(branches: z.ZodError[], depth: number): z.ZodError {
 /** A decimal number as a model or a shell types it: '5', '.5', '-.5', '5.', '+5', '1e3'. Never '', 'Infinity' or '0x10'. */
 const NUMERIC = /^\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?\s*$/
 
-/** Every issue that names a wrong scalar type, with the type the schema wanted; a union's branches included. */
+/** Every issue that names a wrong type, with the type the schema wanted; a union's branches included. */
 function* scalarIssues(err: z.ZodError): Generator<{ path: (string | number)[]; expected: string }> {
   for (const issue of err.issues) {
     if (issue.code === 'invalid_union') for (const branch of issue.unionErrors) yield* scalarIssues(branch)
@@ -68,7 +68,10 @@ function* scalarIssues(err: z.ZodError): Generator<{ path: (string | number)[]; 
  * A model or a shell sends `"5"` or `"true"` where the schema wants a number or
  * a boolean. The intent is unambiguous, so it is repaired at the exact path Zod
  * named and nowhere else. Only `"true"` and `"false"` are booleans: `"on"` or
- * `"yes"` stays a string and fails the schema by name. Returns a repaired copy,
+ * `"yes"` stays a string and fails the schema by name. A list or an object sent
+ * as its JSON text is read as what it says, and one word where a list goes is a
+ * list of one (`refs: { reference: "IMG-A8" }`, refused over and over, December
+ * 2026); several words may be several things, so they are refused. Returns a repaired copy,
  * or null when nothing was repairable.
  *
  * This is the only scalar coercion any host has. The CLI once ran its own
@@ -95,9 +98,24 @@ function repairScalars(value: unknown, err: z.ZodError): unknown | null {
     } else if (issue.expected === 'boolean' && (current === 'true' || current === 'false')) {
       holder[key] = current === 'true'
       changed = true
+    } else if (issue.expected === 'array' || issue.expected === 'object') {
+      const meant = fromJsonText(current, issue.expected) ?? (issue.expected === 'array' && /^[^\s,;[\]{}]+$/.test(current) ? [current] : null)
+      if (meant === null) continue
+      holder[key] = meant
+      changed = true
     }
   }
   return changed ? copy : null
+}
+
+/** A list or an object written out as JSON text, or null when the text is not one. */
+function fromJsonText(text: string, expected: 'array' | 'object'): unknown {
+  if (!text.trim().startsWith(expected === 'array' ? '[' : '{')) return null
+  try {
+    return JSON.parse(text)
+  } catch {
+    return null
+  }
 }
 
 /** The fields a schema names at its top, under any refinement. */
@@ -147,7 +165,7 @@ function withoutStrangers(value: unknown, err: z.ZodError): unknown {
 }
 
 /**
- * Parse raw arguments against the op's schema, repairing stringified scalars once. A field the op does not have is
+ * Parse raw arguments against the op's schema, repairing values sent as text. A field the op does not have is
  * refused where the call spends, changes, uploads or deletes. A free read (`readOnlyHint`, off the op's own
  * annotations) runs without it and names it: an older app or a saved agent call may carry one that never did harm.
  */
@@ -156,8 +174,15 @@ export function parseOperationInput<I>(op: Operation<I>, raw: unknown): ParsedIn
   const schema = refusingUnknown(op.input)
   const first = schema.safeParse(asked)
   if (first.success) return { ok: true, input: first.data }
-  const repaired = repairScalars(asked, first.error)
-  const second = repaired ? schema.safeParse(repaired) : first
+  let repaired: unknown = null
+  let second: ReturnType<typeof schema.safeParse> = first
+  // Again for what a repair uncovers: an object sent as text can hold a word where a list goes.
+  for (let round = 0; round < 3 && !second.success; round++) {
+    const next = repairScalars(repaired ?? asked, second.error)
+    if (!next) break
+    repaired = next
+    second = schema.safeParse(repaired)
+  }
   if (second.success) return { ok: true, input: second.data }
   const { issues } = second.error
   if (op.annotations?.readOnlyHint && !op.billable && issues.every(hasStranger)) {

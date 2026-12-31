@@ -28,6 +28,9 @@ export function refusingUnknown<T>(schema: z.ZodType<T>): z.ZodType<T> {
     const errorMap: z.ZodErrorMap = (issue, ctx) =>
       issue.code === 'unrecognized_keys'
         ? { message: noSuchFields(issue.keys, fields, Object.keys(ctx.data ?? {})) }
+        // "Expected object, received array" left an agent guessing what goes in it.
+        : issue.code === 'invalid_type' && issue.expected === 'object' && issue.received !== 'undefined' && !own
+        ? { message: `${ctx.defaultError}. It is an object of: ${Object.keys(fields).join(', ')}` }
         : own?.(issue, ctx) ?? { message: ctx.defaultError }
     Object.assign(def, { unknownKeys: 'strict', errorMap })
   }, strictCopies)

@@ -356,7 +356,8 @@ export function buildOpInput(
   for (const [key, value] of Object.entries(asOp(parseArgs(rawArgs).flags) as Record<string, unknown>)) {
     const types = typesOf(properties[key])
     if (value === 'null' && types.includes('null')) input[key] = null
-    else if (types.includes('array') && !types.includes('string') && !Array.isArray(value)) {
+    // A list written as JSON goes on as it is: `prepareOperation` reads it.
+    else if (types.includes('array') && !types.includes('string') && !Array.isArray(value) && !(typeof value === 'string' && value.trim().startsWith('['))) {
       input[key] = typeof value === 'string' ? value.split(',').map((part) => part.trim()).filter((part) => part.length > 0) : [value]
     } else input[key] = value
   }
