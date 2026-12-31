@@ -57,7 +57,7 @@ export const PURCHASE_REQUIRED = ['value', 'currency', 'payment_intent_id', 'eve
 export const PURCHASE_CARRIED = [
   'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term',
   'ft_utm_source', 'ft_utm_medium', 'ft_utm_campaign', 'ft_utm_content', 'ft_utm_term',
-  'lp_theme', 'lp_variant', 'offer_key', 'initial_pi',
+  'lp_theme', 'lp_variant', 'from_inapp', 'offer_key', 'initial_pi',
   '_fbc', '_fbp', '_ttp', 'gclid', 'partner_slug', 'endorsely_referral',
   '$ip', '$raw_user_agent',
 ] as const;
@@ -100,9 +100,11 @@ export const ANALYTICS_EVENTS: readonly AnalyticsEvent[] = [
   { name: 'checkout_exit_intent_shown', senders: WEB, kind: 'funnel', what: 'The checkout exit prompt shown' },
   { name: 'checkout_exit_intent_kept', senders: WEB, kind: 'funnel', what: 'The buyer stayed at the exit prompt' },
   { name: 'checkout_exit_intent_dismissed', senders: WEB, kind: 'funnel', what: 'The buyer left at the exit prompt' },
-  { name: 'checkout_pay_mode', senders: WEB, kind: 'funnel', what: 'The checkout settled its pay area: wallet first or the card form (late when the wallet answered after the 6 s wait); carries wallet and currency' },
+  { name: 'checkout_pay_mode', senders: WEB, kind: 'funnel', what: 'The checkout settled its pay area: wallet first or the card form (late when the wallet answered after the 6 s wait); carries wallet and currency, and card_open when the card form stands open under the wallet' },
   { name: 'checkout_pay_with_card', senders: WEB, kind: 'funnel', what: "The buyer tapped Pay with card under the wallet button; carries wallet and currency" },
   { name: 'checkout_use_wallet', senders: WEB, kind: 'funnel', what: 'The buyer went back from the card form to the wallet button; carries wallet and currency' },
+  { name: 'inapp_escape_shown', senders: WEB, kind: 'funnel', what: "The checkout inside Facebook's, Instagram's or TikTok's own browser on Android showed the button to Chrome; carries in_app_browser" },
+  { name: 'inapp_escape_clicked', senders: WEB, kind: 'funnel', what: 'The buyer pressed the button to Chrome; carries in_app_browser. The visit it opens carries from_inapp, its payment too' },
   { name: 'wallet_clicked', senders: WEB, kind: 'funnel', what: 'The buyer tapped an Express Checkout wallet button (apple_pay, google_pay, link)' },
   { name: 'wallet_canceled', senders: WEB, kind: 'funnel', what: 'The buyer closed the Express Checkout wallet sheet without confirming' },
   { name: 'wallet_confirmed', senders: WEB, kind: 'funnel', what: 'Express Checkout wallet confirmation returned a settled or processing PaymentIntent' },
