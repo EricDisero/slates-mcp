@@ -171,7 +171,7 @@ export async function refusePastedSpeed(desktop: Desktop, input: { projectId?: s
   await refuseHeardSpeed(desktop, { projectId: input.projectId, clipIds: all.map((p) => p.clip.id), change })
 }
 
-/** Refuses to turn a lane's sound back on where that would play a voice at a changed speed: slow it silent, then unmute it, is the same thing. */
+/** Refuses to turn a track's sound back on where that would play a voice at a changed speed: slow it silent, then unmute it, is the same thing. */
 export async function refuseWakingLane(desktop: Desktop, input: { projectId?: string; trackId: string }): Promise<void> {
   for await (const timeline of timelinesOf(desktop, input.projectId)) {
     const track = timeline.tracks.find((t) => t.id === input.trackId)

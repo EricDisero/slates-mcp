@@ -10,8 +10,8 @@ export const CUT_AIR_SEC = 0.15
 const BED_GAIN = 0.1
 /** And so is one this far under the voice it plays with: 14 dB. Music sits 16 to 20 dB under (slates-cuts). */
 const UNDER_GAIN = 0.2
-/** A lane named for its music holds music. */
-const MUSIC_LANE = /\b(?:music|songs?|score|soundtrack)\b/i
+/** A track named for its music holds music. */
+const MUSIC_TRACK = /\b(?:music|songs?|score|soundtrack)\b/i
 
 export interface SpeechFinding {
   kind: 'inside-word' | 'ending-clipped' | 'unfinished-sentence' | 'two-voices' | 'changed-speed'
@@ -148,7 +148,7 @@ export function speechFindings(voices: readonly Voice[]): SpeechFinding[] {
 }
 
 /**
- * Every join of the cut in the order it is heard, whichever lanes the voices are on: where one clip's talking hands
+ * Every join of the cut in the order it is heard, whichever tracks the voices are on: where one clip's talking hands
  * over to another's, with the words either side. A word cut in half is shown with '…' at the cut.
  */
 export function speechJoins(voices: readonly Voice[]): SpeechJoin[] {
@@ -204,7 +204,7 @@ export async function checkSpeech(desktop: Desktop, timeline: CutTimeline, only?
     const [asset, stored] = await Promise.all([speech.asset(clip.assetId!), speech.words(clip.assetId!)])
     const name = nameOf(asset, clip.assetId)
     // Music is not dialogue: its words are sung, and every cut on the beat lands in one.
-    if (isEffect(asset) || saidToBe(asset) === 'song' || (!saidToBe(asset) && MUSIC_LANE.test(track.name ?? ''))) return
+    if (isEffect(asset) || saidToBe(asset) === 'song' || (!saidToBe(asset) && MUSIC_TRACK.test(track.name ?? ''))) return
     if (!stored) { if (!(await speech.hasBeat(clip.assetId!, timeline.projectId))) { unheard.add(name); unreadClips.add(clip) } return }
     const { from, to } = spanSec(clip)
     if (!spokenWords(stored.words).some((w) => w.end > from && w.start < to)) return
@@ -226,11 +226,11 @@ export async function checkSpeech(desktop: Desktop, timeline: CutTimeline, only?
   const findings = [...changed, ...speechFindings(voices)]
     .filter((f) => !only || f.clipIds.some((id) => only.has(id))).sort((a, b) => a.atSec - b.atSec)
   const joins = speechJoins(voices).filter((j) => !only || j.clipIds.some((id) => id !== null && only.has(id)))
-  // Every edge of a clip nobody has transcribed, beside whatever sounds next to it on its lane.
+  // Every edge of a clip nobody has transcribed, beside whatever sounds next to it on its track.
   const unread = only ? [] : timeline.tracks.flatMap((track) => {
-    const lane = heard.filter((h) => h.track === track).map((h) => h.clip).sort((a, b) => a.startFrame - b.startFrame)
-    return [null, ...lane].flatMap((a, i): SpeechJoin[] => {
-      const b = lane[i] ?? null
+    const trackClips = heard.filter((h) => h.track === track).map((h) => h.clip).sort((a, b) => a.startFrame - b.startFrame)
+    return [null, ...trackClips].flatMap((a, i): SpeechJoin[] => {
+      const b = trackClips[i] ?? null
       if (!(a && unreadClips.has(a)) && !(b && unreadClips.has(b))) return []
       const out = a && endSec(a, fps), next = b && startSec(b, fps)
       if (a && b && a.assetId === b.assetId && Math.abs(next! - out!) <= 0.06 && Math.abs(spanSec(b).from - spanSec(a).to) <= 0.06) return []

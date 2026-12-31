@@ -38,6 +38,7 @@ import { createServer } from 'node:http'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { accountRead, connection, noKey } from './desktop-double.mjs'
 import { desktopSource } from './desktop-source.mjs'
+import { readAllOperationsSource, readOperationsFiles } from './ops-source.mjs'
 import { SlatesCloudHttpError } from '../packages/shared/dist/clients/cloud.js'
 import { SlatesDesktopClient, MAX_GET_URL_LENGTH } from '../packages/shared/dist/clients/desktop.js'
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js'
@@ -102,7 +103,7 @@ function unheldSends(source) {
   assert.deepEqual(unheldSends(op("    await desktop.post('/agent/generation/x', {})")), ['x → /agent/generation/x'], 'self-test: a send with no approvedSpend')
   assert.deepEqual(unheldSends(op("    approvedSpend(ctx)\n    await desktop.requireCapability('y', 'y')\n    await desktop.post('/agent/generation/x', {})")).length, 1, 'self-test: an await between the check and the send')
   assert.deepEqual(unheldSends(op("    const q = await desktop.post('/agent/generation/x-quote', {})\n    const approved = approvedSpend(ctx, input)\n    const r = await ctx.desktop().post<{ a: 1 }>('/agent/generation/x', {})")), [], 'self-test: a quote post, then a held send')
-  const unheld = unheldSends(readFileSync(new URL('../packages/shared/src/operations/index.ts', import.meta.url), 'utf8'))
+  const unheld = readOperationsFiles().flatMap((f) => unheldSends(f.content))
   assert.deepEqual(unheld, [], `A billable op sends without checking the host's approval right before it:\n  ${unheld.join('\n  ')}\nCall approvedSpend(ctx) immediately before the paid send, after the op's last await, so a withdrawn plan sends nothing.`)
 }
 
@@ -246,7 +247,7 @@ try {
 
     // The client's own guard, on any GET.
     await assert.rejects(current.client.get('/agent/assets', { projectId: 'x'.repeat(MAX_GET_URL_LENGTH) }), /too long to send/)
-    const opsSrc = readFileSync(new URL('../packages/shared/src/operations/index.ts', import.meta.url), 'utf8')
+    const opsSrc = readAllOperationsSource()
     assert.doesNotMatch(opsSrc, /\.get(?:<[^(]*>)?\(\s*'[^']*quote'[^)]*JSON\.stringify/, 'no op sends a quote request as JSON in a query string')
     assert.doesNotMatch(opsSrc, /QUOTE_CHUNK/, 'and none splits a board to fit a URL')
     console.log('quote-ops: a 400-Shot board is quoted in one body; an older desktop reads a short query and a long one is refused in words')
@@ -292,8 +293,9 @@ try {
     }
     answer = { success: false, error: 'The model refused it' }
     await assert.rejects(editVideo.run({ ...call, background: false, confirm: true, approvedCredits: 60 }, ctx), /The model refused it/)
-    const thrown = readFileSync(new URL('../packages/shared/src/operations/index.ts', import.meta.url), 'utf8').split(/\r?\n/)
-      .flatMap((line, i, lines) => /throw new (?:GenerationFailed)?Error\(result\.error \?\?/.test(line) ? [lines.slice(Math.max(0, i - 5), i).join('\n')] : [])
+    const thrown = readOperationsFiles().flatMap((f) =>
+      f.content.split(/\r?\n/).flatMap((line, i, lines) => /throw new (?:GenerationFailed)?Error\(result\.error \?\?/.test(line) ? [lines.slice(Math.max(0, i - 5), i).join('\n')] : [])
+    )
     assert.deepEqual([thrown.length, thrown.filter((before) => !/stillArriving\(/.test(before)).length], [6, 0], 'image, edit image, grid cells, video, audio and edit video each read it before they call the run failed')
     console.log('quote-ops: a paid result still being fetched is told as one to wait for')
   }

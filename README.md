@@ -132,7 +132,7 @@ All three packages have published this way since 2026-12-30. `npm run publish:al
 
 - The desktop server is bound to `127.0.0.1` only. It rejects any non-loopback connection at the OS level.
 - Every request is rejected if it carries a cross-origin `Origin` header (kills browser-fetch attacks) or a non-loopback `Host` header (kills DNS rebinding), before the bearer token is even read.
-- The `slates_sk_` token is sent only to `slates-api.fly.dev`. `SLATES_CLOUD_BASE_URL` can point it at a local API on this machine for development; any other host is ignored, so the token can't be exfiltrated or sent in cleartext.
+- The `slates_sk_` token is sent only to `slates-api.fly.dev` or its allowlisted secondary route `https://slates.video/api/slates` (used automatically when `slates-api.fly.dev` cannot be reached). `SLATES_CLOUD_BASE_URL` can point it at a local API on this machine or `https://slates.video/api/slates`; any other host or path is ignored, so the token can't be exfiltrated or sent in cleartext.
 - Disconnect (Slates desktop → Settings → AI tools) revokes the `slates_sk_` token server-side and clears it locally. Once revoked, that token's hash never authenticates again — so a leaked copy stops working too.
 
 ## License

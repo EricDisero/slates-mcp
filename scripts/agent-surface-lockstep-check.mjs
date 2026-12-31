@@ -72,6 +72,7 @@ import { fileURLToPath } from 'node:url'
 import { pathToFileURL } from 'node:url'
 import { desktopSource } from './desktop-source.mjs'
 import { brainDir } from './brain-source.mjs'
+import { readAllOperationsSource, readOperationsFiles } from './ops-source.mjs'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 
@@ -592,16 +593,19 @@ console.log('agent-surface-lockstep-check')
 {
   const CHECK = '6 annotations'
   const HINTS = ['readOnlyHint', 'destructiveHint', 'idempotentHint', 'openWorldHint']
-  const opsSrc = readFileSync(join(sharedRoot, 'src', 'operations', 'index.ts'), 'utf8')
+  const opsFiles = readOperationsFiles(repoRoot)
 
-  /** The `run` body of one op, by source slicing between `id: '<id>'` and the
-   *  next top-level `export const`. Crude on purpose: a parser here would be a
-   *  second implementation of TypeScript to check four booleans. */
+  /** The `run` body of one op, by source slicing inside its owning file between
+   *  `id: '<id>'` and the next top-level `export const`. Crude on purpose: a
+   *  parser here would be a second implementation of TypeScript to check four booleans. */
   const bodyOf = (id) => {
-    const start = opsSrc.indexOf(`id: '${id}'`)
-    if (start === -1) return null
-    const next = opsSrc.indexOf('\nexport const ', start)
-    return opsSrc.slice(start, next === -1 ? opsSrc.length : next)
+    for (const { content } of opsFiles) {
+      const start = content.indexOf(`id: '${id}'`)
+      if (start === -1) continue
+      const next = content.indexOf('\nexport const ', start)
+      return content.slice(start, next === -1 ? content.length : next)
+    }
+    return null
   }
 
   /**
@@ -804,7 +808,7 @@ console.log('agent-surface-lockstep-check')
   }
   // …and the card must actually REACH an agent. It rides the estimate result;
   // an estimate op that stopped attaching it would silently undo all of this.
-  const estimateSrc = readFileSync(join(sharedRoot, 'src', 'operations', 'index.ts'), 'utf8')
+  const estimateSrc = readAllOperationsSource(repoRoot)
   // The second argument is the skill as the user's brain serves it, so their My brain card rides (my-brain-check).
   if (!/craft_card: card/.test(estimateSrc) || !/describeCraftCard\(skill[,)]/.test(estimateSrc)) {
     fail(CHECK, `slates_estimate_generation_cost no longer attaches the craft card to its result — the positive half reaches nobody again.`)
@@ -956,16 +960,21 @@ function zodDescriptions(op) {
     }
     if (oldCaps.size === 0 || oldRoutes.size === 0) fail(CHECK, `could not read ${released}'s capabilities or routes; the parser is stale`)
 
-    // Top-level declarations of the ops index: an op object, or a helper an op calls.
-    const opsSrc = readFileSync(join(sharedRoot, 'src', 'operations', 'index.ts'), 'utf8')
-    const lines = opsSrc.split(/\r?\n/)
+    // Top-level declarations across all operations modules: an op object, or a helper an op calls.
+    const opsFiles = readOperationsFiles(repoRoot)
+    const opsSrc = opsFiles.map((f) => f.content).join('\n')
     const decl = /^(?:export )?(?:async )?(?:function\s+(\w+)|const\s+(\w+))/
     const blocks = []
-    for (let i = 0; i < lines.length; i++) {
-      const m = decl.exec(lines[i])
-      if (m) blocks.push({ name: m[1] ?? m[2], start: i })
+    for (const { content } of opsFiles) {
+      const lines = content.split(/\r?\n/)
+      const fileBlocks = []
+      for (let i = 0; i < lines.length; i++) {
+        const m = decl.exec(lines[i])
+        if (m) fileBlocks.push({ name: m[1] ?? m[2], start: i })
+      }
+      fileBlocks.forEach((b, k) => { b.body = lines.slice(b.start, fileBlocks[k + 1]?.start ?? lines.length).join('\n') })
+      blocks.push(...fileBlocks)
     }
-    blocks.forEach((b, k) => { b.body = lines.slice(b.start, blocks[k + 1]?.start ?? lines.length).join('\n') })
     const callRe = /desktop(?:\(\))?\s*\.\s*(?:get|post|put|delete|request|quote)\s*(?:<[^(]*?>)?\s*\(\s*['"`]([^'"`]+)['"`]/gs
     const byName = new Map(blocks.map((b) => [b.name, b]))
     // `hasCapability` gates too: the op asks for the token and takes an older route, or none, without it.
@@ -1028,7 +1037,7 @@ function zodDescriptions(op) {
     warn(`${CHECK}: slate not on disk beside slates-mcp; skipped`)
   } else {
     const view = readFileSync(viewFile, 'utf8')
-    const opsSrc = readFileSync(join(sharedRoot, 'src', 'operations', 'index.ts'), 'utf8')
+    const opsSrc = readAllOperationsSource(repoRoot)
     const list = (src, name) => {
       const m = new RegExp(`const ${name}\\b[^=]*=\\s*\\[([^\\]]*)\\]`).exec(src)
       return m ? [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1]).join(',') : null
@@ -1094,9 +1103,9 @@ function zodDescriptions(op) {
     const transitionsSrc = read('src', 'shared', 'transitions.ts')
     const bitrateSrc = read('src', 'shared', 'audioBitrate.ts')
     const keyframesSrc = read('src', 'shared', 'keyframes.ts')
-    const gradeMaskRanges = /^const GRADE_MASK_KEY_RANGES = \{([\s\S]*?)^\}/m.exec(opsSrc)?.[1] ?? ''
+    const gradeMaskRanges = /^(?:export )?const GRADE_MASK_KEY_RANGES = \{([\s\S]*?)^\}/m.exec(opsSrc)?.[1] ?? ''
     if (!gradeMaskRanges) drift.push('GRADE_MASK_KEY_RANGES not found')
-    const effectRanges = /^const PICTURE_EFFECT_KEY_RANGES = \{([\s\S]*?)^\}/m.exec(opsSrc)?.[1] ?? ''
+    const effectRanges = /^(?:export )?const PICTURE_EFFECT_KEY_RANGES = \{([\s\S]*?)^\}/m.exec(opsSrc)?.[1] ?? ''
     if (!effectRanges) drift.push('PICTURE_EFFECT_KEY_RANGES not found')
     const values = [
       ['TextStyleId', union(styles, 'TextStyleId'), 'TEXT_STYLE_IDS', list(opsSrc, 'TEXT_STYLE_IDS')],
@@ -1184,7 +1193,7 @@ function zodDescriptions(op) {
     warn(`${CHECK}: slate not on disk beside slates-mcp; skipped`)
   } else {
     const desk = readFileSync(file, 'utf8')
-    const opsSrc = readFileSync(join(sharedRoot, 'src', 'operations', 'index.ts'), 'utf8')
+    const opsSrc = readAllOperationsSource(repoRoot)
     const num = (src, name) => Number(new RegExp(`const ${name}\\s*=\\s*(\\d+)`).exec(src)?.[1] ?? NaN)
     const pairs = [['MAX_ASSET_LABEL', 'ASSET_LABEL_MAX'], ['MAX_ASSET_NOTE', 'ASSET_NOTE_MAX']]
     const drift = pairs.flatMap(([d, m]) => {
@@ -1398,7 +1407,7 @@ function zodDescriptions(op) {
     warn(`${CHECK}: slate not on disk beside slates-mcp; skipped`)
   } else {
     const desk = readFileSync(file, 'utf8')
-    const opsSrc = readFileSync(join(sharedRoot, 'src', 'operations', 'index.ts'), 'utf8')
+    const opsSrc = readAllOperationsSource(repoRoot)
     const list = (src, name) => {
       const m = new RegExp(`const ${name}\\b[^=]*=\\s*\\[([^\\]]*)\\]`).exec(src)
       return m ? [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1]).join(',') : null
