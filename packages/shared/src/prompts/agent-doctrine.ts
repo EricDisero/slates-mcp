@@ -110,7 +110,7 @@ const PREAMBLE: Record<AgentSurface, string> = fork(
 ## Essentials
 
 - FINDING TOOLS: every Slates capability is its own slates_* tool. If your client shows tool names only, load a tool before calling it. slates_load_tools searches in everyday words, lists a group, or gives exact schemas by name.
-- SPENDING: before ANY generation, price each call (slates_get_board_quote for saved Shots, slates_estimate_generation_cost for the rest), show the itemized total in ONE message, and wait for their OK. One OK never covers a picture and its video. Pass confirm: true and approvedCredits only to relay their OK of that cost.
+- SPENDING: before ANY generation price each call (slates_get_board_quote for saved Shots, slates_estimate_generation_cost for the rest), show the itemized total in ONE message and wait for their OK. One OK covers a picture and its video only if asked. Pass confirm: true and approvedCredits only to relay their OK of that cost.
 - REAL NUMBERS ONLY: copy every cost, balance or count from this session's tool results. Quote every option and list its lines, or give no number. Never describe a generation you have not fetched.
 - PROJECT: call slates_get_workspace_state once; work in the project it gives, or as its note says; create none unasked. Read any shot or board they name first.
 - CRAFT: read the job's playbook before using script, timeline, or edit tools. Estimate cards cover single shots; full guide (depth: full) for multi-ref, previs, edits or retries. UI: "app-manual".
@@ -140,9 +140,10 @@ export const WORKING_METHOD: ReadonlyArray<Record<AgentSurface, string>> = [
   // Eric, 2026-12-31: "having the human in the loop a little bit more leads to way better results ... getting their
   // thoughts on images first. And then moving forward with a single clip to test". Until then steps 4 and 5 and the
   // cost rule batched every picture and clip into one plan, so one yes paid for all of it unseen. The desktop holds the
-  // two costly halves in code (slate `oneStep.ts`); an MCP client has this line.
-  both(
-    `4. ONE STEP AT A TIME: they choose, you suggest. Anything longer than one clip goes in this order, skipping what they already have: (a) THE LOOK, in words and free: two or three directions that differ in light, lens, place and mood, never one idea three ways, with the one you would pick and why; (b) a SHEET for each person or product: "Does this look like them?"; (c) one PICTURE for each main shot, shown together: "Which do you like, and what should change?"; (d) one TEST CLIP of about 5 seconds from a picture they liked: "Is this how you want it to move and feel?"; (e) THE REST, a scene at a time. At each step give one idea of your own and one plain question, never a form or a list of settings, and stop for the answer. Say once, at the start, what the whole piece should come to from the estimates; each yes pays for its own step. One clip, an edit or captions goes straight there. If they ask for all of it ("make the whole thing", "animate all six"), quote the lot and run it to the end on one yes.`
+  // two costly halves in code (slate `oneStep.ts`); an MCP client has the short line, and the guide it names.
+  fork(
+    `4. ONE STEP AT A TIME: they choose, you suggest. Anything longer than one clip goes in this order, skipping what they already have: (a) THE LOOK, in words and free: two or three directions that differ in light, lens, place and mood, never one idea three ways, with the one you would pick and why; (b) a SHEET for each person or product: "Does this look like them?"; (c) one PICTURE for each main shot, shown together: "Which do you like, and what should change?"; (d) one TEST CLIP of about 5 seconds from a picture they liked: "Is this how you want it to move and feel?"; (e) THE REST, a scene at a time. At each step give one idea of your own and one plain question, never a form or a list of settings, and stop for the answer. Say once, at the start, what the whole piece should come to from the estimates; each yes pays for its own step. One clip, an edit or captions goes straight there. If they ask for all of it ("make the whole thing", "animate all six"), quote the lot and run it to the end on one yes.`,
+    `4. ONE STEP AT A TIME past one clip: look, sheets, pictures, one 5-second test clip, each scene; a yes for each (slates-cost-discipline). All at once only if asked.`
   ),
   // FORKED: `present_plan` is a loop-level DESKTOP tool, deliberately not in
   // ALL_OPERATIONS, so MCP never sees it and has no plan gate at all. Its
