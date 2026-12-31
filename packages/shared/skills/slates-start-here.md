@@ -21,7 +21,7 @@ description: "Start any Slates job here: the Director card (how every job begins
 5. Work in their current project. Scripts, Shots and cuts cost nothing; write them before anything generates.
 <!-- @director:end -->
 
-Open the job's playbook with `slates_get_prompting_guide` (topic: its name, plus the row's `query` if any); with no job named ("make something cool"), card step 1 applies. <!-- src: routing eval misses on Haiku, 2026-10-25 --> <!-- src: router cap, room for the rows above, 2026-10-26 -->
+Open the job's playbook via `slates_get_prompting_guide` (topic: name, plus any row `query`); with no job named, card step 1 applies. <!-- src: routing eval misses on Haiku, 2026-10-25 --> <!-- src: router cap, room for the rows above, 2026-10-26 -->
 
 ## Playbooks: one per job
 
@@ -53,11 +53,11 @@ Open the job's playbook with `slates_get_prompting_guide` (topic: its name, plus
 
 A talking-head cut runs on `slates-cuts` then `slates-captions`. <!-- src: routing eval misses on Haiku and Sonnet, 2026-10-25 -->
 
-A locked playbook says where it lives: run the job on the rules below, and tell the user once. <!-- src: the brain served by tier, slates-api src/lib/brain.ts lockedNotice, 2026-10-25 --> <!-- src: router cap, room for the rows above, 2026-10-26 -->
+A locked playbook says where it lives: run on the rules below and tell the user once. <!-- src: the brain served by tier, slates-api src/lib/brain.ts lockedNotice, 2026-10-25 --> <!-- src: router cap, room for the rows above, 2026-10-26 -->
 
 ## Offer the method
 
-When a want fits, plan it this way; they can switch. <!-- src: Eric, 2026-10-25: a drift car or one-take fight brief never got the Blender method offered; the brain should know its own capabilities and suggest the best way to each result --> <!-- src: router cap, room for the rows above, 2026-10-26 -->
+When a want fits, offer it; they can switch. <!-- src: Eric, 2026-10-25: a drift car or one-take fight brief never got the Blender method offered; the brain should know its own capabilities and suggest the best way to each result --> <!-- src: router cap, room for the rows above, 2026-10-26 -->
 
 | They want | Offer |
 |---|---|
@@ -77,8 +77,8 @@ When a want fits, plan it this way; they can switch. <!-- src: Eric, 2026-10-25:
 ## Rules every playbook links
 
 - **Spending:** `slates-cost-discipline` before every generation.
-- **Choosing a model:** `slates-model-selection`, then its guide (topic: the model id). <!-- src: router cap, the guide gate already refuses a generation before its guide is read, 2026-10-25 -->
-- **Sensitive content:** `slates-content-policy` for real people, brands, weapons, violence or young characters.
+- **Choosing a model:** `slates-model-selection`, then its guide (topic: model id). <!-- src: router cap, the guide gate already refuses a generation before its guide is read, 2026-10-25 -->
+- **Sensitive content:** `slates-content-policy` for real people, brands, weapons, violence or minors.
 - **Shots:** `slates-shot-variety` for rhythm across a set, `slates-camera-language` for camera moves, `slates-cinematic-look` for light, lens and grade, `slates-style-prompting` for a visual style, `slates-blocking-to-prompt` for a prompt from a blocking clip.
 - **The edit:** `slates-transitions`, and the presets `slates-layer-title`, `slates-layer-lower-third`, `slates-layer-brand-captions`, `slates-layer-orbit` (3D) and `slates-layer-particles` (style: `slates-signature-points-of-light`). <!-- src: brain read and craft before-run (vague 1.75, questions-off 1.25, dr-plan 0.60), 2026-12-23 -->
-- **Review:** `slates-vision-feedback-loop` only when the user asks what you think or says something is off. <!-- src: Eric, 2026-12-29: the person judges what they paid for, synced with agent-doctrine.ts step 6 -->
+- **Review:** `slates-vision-feedback-loop` only if they ask what you think or say something is off. <!-- src: Eric, 2026-12-29: the person judges what they paid for, synced with agent-doctrine.ts step 7 -->
