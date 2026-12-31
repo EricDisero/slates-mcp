@@ -194,6 +194,7 @@ export const ANALYTICS_EVENTS: readonly AnalyticsEvent[] = [
 
   // ── Failures (second-brain plans/2026-10-25-slates-bug-capture.md): crashes as `$exception`, and the failures that throw nothing ──
   { name: '$exception', senders: APP_API, kind: 'ops', what: 'An error: posthog-js exception capture in the app, captureException in main and slates-api', library: true },
+  { name: 'sign_in_link_rerouted', senders: APP, kind: 'ops', what: "A sign-in link asked for on a network where the server does not answer as it is: the route that worked (own settings, website, or both)" },
   { name: 'generation_failed', senders: APP, kind: 'ops', what: 'A generation turned failed: its model, error class and provider status, never the prompt' },
   { name: 'export_failed', senders: APP, kind: 'ops', what: 'An export failed: its format (mp4, xml, or batch for several timelines at once), error class, reason and the line of our code it was thrown at' },
   { name: 'agent_op_failed', senders: APP, kind: 'ops', what: "An outside agent's /agent request failed (reason: missing_id, unknown_id, invalid_input, auth, upstream or internal), or a Studio Agent tool call threw; thrown_at is our own function and code line, refused_fields the tool's inputs that were wrong, never the message" },
