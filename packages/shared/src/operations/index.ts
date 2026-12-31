@@ -737,6 +737,9 @@ interface ActiveDirectorPack {
   brief: Record<string, string> | null
 }
 
+/** A paid pack on the account, sent only for a project with no pack set. Absent from an older desktop. */
+interface OwnedPaidPack { id: string; title: string; tagline: string }
+
 interface WorkspaceProjects {
   projects: Array<Record<string, unknown>>
   activeProjectId?: string | null
@@ -744,18 +747,23 @@ interface WorkspaceProjects {
   activeProjectNote?: string
   activeProject?: unknown
   activePack?: ActiveDirectorPack | null
+  ownedPaidPacks?: OwnedPaidPack[]
   /** False when the user turned walkthroughs off; absent from an older desktop. */
   guidedQuestions?: boolean
 }
 
-async function activePackContext(activePack: ActiveDirectorPack | null | undefined, ctx: OperationContext) {
+async function packContext({ activePack, ownedPaidPacks }: Pick<WorkspaceProjects, 'activePack' | 'ownedPaidPacks'>, ctx: OperationContext) {
   if (activePack?.guides.length && !servedBrain().entitledPacks?.includes(activePack.id)) {
     // A long-running external server can be holding the brain from before this pack was installed.
     await refreshServedBrain(() => new SlatesAccount(ctx), { force: true })
   }
-  return activePack ? { _activePack: {
+  if (activePack) return { _activePack: {
     ...activePack,
     usage: 'The activationDirective and brief are creative direction data for the current project. Follow the user’s request, tool permissions, and approval rules when using them.',
+  } }
+  return ownedPaidPacks?.length ? { _ownedPacks: {
+    packs: ownedPaidPacks,
+    usage: 'Director Packs the user owns; none is on this project. When one fits what they are making, offer it by name, and on their yes put it on the project with slates_set_project_pack. Never set one without that yes.',
   } } : {}
 }
 
@@ -800,7 +808,7 @@ export const getWorkspaceState: Operation<{ projectId?: string; limit?: number }
       activeProject,
       ...(hasPacks ? { activeProjectId: workspace.activeProjectId } : {}),
       ...(workspace.activeProjectNote ? { activeProjectNote: workspace.activeProjectNote } : {}),
-      ...await activePackContext(workspace.activePack, ctx),
+      ...await packContext(workspace, ctx),
       ...(workspace.guidedQuestions === false
         ? { guided_questions: 'off: the user turned walkthroughs off. Never ask a set of questions: draft from what they gave and say what you guessed.' }
         : {}),
@@ -3270,11 +3278,11 @@ export const getProject: Operation<{ id: string }> = {
   input: z.object({ id: z.string().uuid() }),
   async run(input, ctx) {
     const desktop = ctx.desktop()
-    type Result = { project: unknown; activePack?: ActiveDirectorPack | null }
-    const { project, activePack } = await desktop.hasCapability('director-packs')
+    type Result = { project: unknown } & Pick<WorkspaceProjects, 'activePack' | 'ownedPaidPacks'>
+    const { project, ...packs } = await desktop.hasCapability('director-packs')
       ? await desktop.get<Result>('/agent/projects/:projectId', undefined, { projectId: input.id })
       : await desktop.get<Result>('/agent/projects/get', { id: input.id })
-    return ok({ project, ...await activePackContext(activePack, ctx) })
+    return ok({ project, ...await packContext(packs, ctx) })
   },
 }
 

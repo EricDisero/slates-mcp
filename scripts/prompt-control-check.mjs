@@ -131,6 +131,24 @@ assert.equal(cleanPrompt('Keep  spacing\n\n#fff @unresolved.'), 'Keep  spacing\n
   assert.deepEqual(composeReferences('Copy the camera move of @Video1.', clip, tags).unresolvedTokens, [], 'a typed tag is a citation, not an unknown mention')
 }
 
+// The paid packs an account owns reach the agent beside a project with no pack set, from the workspace and project reads alike.
+{
+  const id = '11111111-1111-4111-8111-111111111111'
+  const ownedPaidPacks = [{ id: 'glass', title: 'Glass', tagline: 'Fluid glass titles.' }]
+  const activePack = { id: 'glass', title: 'Glass', activationDirective: null, guides: [], brief: null }
+  const read = (packs, name, input) => call(name, input, { desktop: () => ({
+    ...clientCalls, hasCapability: async () => true, get: async () => ({ projects: [], project: { id }, activeProjectId: id, ...packs }),
+  }) })
+  for (const [name, input] of [['get_workspace_state', {}], ['get_project', { id }]]) {
+    const { _ownedPacks } = (await read({ activePack: null, ownedPaidPacks }, name, input)).data
+    assert.deepEqual(_ownedPacks.packs, ownedPaidPacks)
+    assert.match(_ownedPacks.usage, /offer it by name, and on their yes .*slates_set_project_pack/)
+    for (const packs of [{ activePack, ownedPaidPacks }, { activePack: null }, {}]) {
+      assert.equal('_ownedPacks' in (await read(packs, name, input)).data, false, `${name}: a pack in use, none owned or an older desktop says nothing`)
+    }
+  }
+}
+
 const guide = await call('get_prompting_guide', { topic: 'cinematic' })
 assert.equal(guide.text, guide.data.guide)
 assert.ok(guide.data.bytes < 4000, `default cinematic guide is ${guide.data.bytes} bytes`)
