@@ -1,17 +1,17 @@
 {
   "about": "The approved brain's slates-mcp commit, slates-api commit and brain hash. brain-review.mjs --approve moves both repos' pins once the free checks pass, --back returns them to `previous`.",
-  "approvedCommit": "6a249c7",
-  "approvedBrainHash": "2f4e86b9e2d1e7da",
-  "approvedApiCommit": "c6f669ec07610663cbcb926eaf27b7373d5eb549",
-  "approvedOn": "2026-12-30",
+  "approvedCommit": "429c4b4",
+  "approvedBrainHash": "640f3b1fd76d3483",
+  "approvedApiCommit": "aa8b0432f803b8f9cb41a819a24d3e8ae2917eb6",
+  "approvedOn": "2026-12-31",
   "lastApproval": {
-    "from": "77e5680",
-    "why": "Buyers forensics 2026-12-30: never name violent sounds in Seed Audio, Muse held notes, face from one picture and clothes from another"
+    "from": "6a249c7",
+    "why": "One step at a time: the look in words, then pictures, then one test clip, with a yes for each, so nobody pays for a video they never saw a picture of"
   },
   "previous": {
-    "approvedCommit": "77e5680",
-    "approvedBrainHash": "355ad120cacd5ef5",
-    "approvedApiCommit": "8d5d3a541e8e04d083ea38476ece1371fea57e44",
+    "approvedCommit": "6a249c7",
+    "approvedBrainHash": "2f4e86b9e2d1e7da",
+    "approvedApiCommit": "c6f669ec07610663cbcb926eaf27b7373d5eb549",
     "approvedOn": "2026-12-30"
   }
 }
