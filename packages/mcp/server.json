@@ -9,12 +9,12 @@
     "source": "github",
     "subfolder": "packages/mcp"
   },
-  "version": "0.6.36",
+  "version": "0.6.37",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "@slatesvideo/mcp-server",
-      "version": "0.6.36",
+      "version": "0.6.37",
       "transport": {
         "type": "stdio"
       }
