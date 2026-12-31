@@ -225,6 +225,22 @@ const MEDIA_TAG_RE = /^(?:Image|Video|Audio)\d+$/
  */
 const TOKEN_RE = /(?<![\w.@#])([@#])([\w-]+(?:\.[\w-]+)*)/g
 
+/** Spoken lines and on-screen words, in straight or curly quotes. They are the person's own: never judged, never changed. */
+export const QUOTED_WORDS = /"[^"]*"|“[^”]*”|(?<!\w)['‘](?=\S)[^\n]*?\S['’](?!\w)/g
+
+/** "1" / "1 and 2" / "1, 2 and 3". */
+const NUMBERS = String.raw`\d+(?:\s*(?:,\s*(?:(?:and|&)\s*)?|(?:and|&)\s*)\d+)*`
+
+/**
+ * A citation as people type it: `@image1`, `@Image 1`, `Image 1`, `images 1 and 2`. The tail keeps
+ * a measure ("image 1:1", "video 2 seconds in", "image 1,024 px") and a range ("images 2 to 5") out of it. Then the mention grammar, so one walk reads both
+ * and what a mention writes is never read back as a citation.
+ */
+const BODY_RE = new RegExp(
+  String.raw`(?<![\w.@#-])(@?)(image|video|audio)(s?)([^\S\r\n]*)(?!\d{1,3},\d{3}(?!\d))(${NUMBERS})(?![\w%]|[-.]\w|[:/]\d|\s*(?:,|and|&|to|through|[-–—])\s*(?:and\s*)?\d|\s*(?:secs?|seconds?|mins?|minutes?|times|frames?|beats?|bars?|steps?|degrees?|px|percent)\b)|${TOKEN_RE.source}`,
+  'gi'
+)
+
 export function hasReferenceMention(prompt: string): boolean {
   return prompt.search(TOKEN_RE) !== -1
 }
@@ -386,13 +402,13 @@ export function composeReferences(
     unresolvedTokens.push(`${sigil}${tok}`)
   }
 
-  const body = rawPrompt.replace(TOKEN_RE, (_full, _sigil: string, tok: string) => {
-    const key = normToken(`${_sigil}${tok}`)
+  const mention = (sigil: string, tok: string): string => {
+    const key = normToken(`${sigil}${tok}`)
     const g = byNorm.get(key)
     if (!g) {
       // Not a mention — see TOKEN_RE. Reported, returned byte-identical.
-      noteUnresolved(_sigil, tok)
-      return _full
+      noteUnresolved(sigil, tok)
+      return `${sigil}${tok}`
     }
     matchedInPrompt.add(key)
     if (g.kind === 'style') return g.imageNums.length ? citeImages(g.imageNums, notation) : g.name
@@ -426,12 +442,38 @@ export function composeReferences(
       return cites.length > 0 ? `${g.name} (${cites.join(', ')})` : g.name
     }
     return g.name
+  }
+
+  // A typed citation in the row's own notation, or null to leave it as typed: a number past what is sent
+  // (so the refusals and warnings still name it), a saved item with that name, or quoted words.
+  const sent = { image: imageNum, video: videoNum, audio: audioNum }
+  const quotes = [...rawPrompt.matchAll(QUOTED_WORDS)].map((m) => [m.index, m.index + m[0].length])
+  const typedCitation = (at: string, noun: string, gap: string, numbers: string, offset: number): string | null => {
+    // Bare "image 1" is already the words notation, and "image1" is a file name as often as a citation.
+    if (at ? [noun, `${noun}${parseInt(numbers, 10)}`].some((name) => byNorm.has(normToken(`@${name}`))) : !tags || !gap) return null
+    const kind = noun.replace(/s$/, '') as CitedMedia
+    // "image 1 and 2" could be two images or one image and two dancers: the model reads it as typed.
+    if (!at && noun === kind && /\D/.test(numbers)) return null
+    const cited = noun === kind ? /\d+/ : /\d+/g
+    if (numbers.match(cited)?.some((n) => Number(n) < 1 || Number(n) > sent[kind])) return null
+    if (quotes.some(([start, end]) => offset >= start && offset < end)) return null
+    return tags ? numbers.replace(cited, (n) => cite(kind, [Number(n)], notation)) : `${noun} ${numbers}`
+  }
+
+  const body = rawPrompt.replace(BODY_RE, (
+    full: string, at: string, noun: string | undefined, plural: string, gap: string, numbers: string, sigil: string, tok: string, offset: number
+  ) => {
+    if (!noun) return mention(sigil, tok)
+    const cited = typedCitation(at, `${noun}${plural}`.toLowerCase(), gap, numbers, offset)
+    if (cited !== null || !at) return cited ?? full
+    const name = full.slice(1).match(/^\w+/)![0]
+    return mention(at, name) + full.slice(1 + name.length)
   })
 
   // Literal citations are authored bindings too. Do not add a competing role
   // sentence when the user already describes what that image supplies.
   const citedImages = new Set<number>()
-  for (const match of body.matchAll(/\bimages?\s+(\d+(?:\s*(?:,\s*(?:(?:and|&)\s*)?|(?:and|&)\s*)\d+)*)\b/gi)) {
+  for (const match of body.matchAll(new RegExp(String.raw`\bimages?\s+(${NUMBERS})\b`, 'gi'))) {
     for (const n of match[1].match(/\d+/g) ?? []) citedImages.add(Number(n))
   }
   if (tags) for (const match of body.matchAll(/@Image(\d+)\b/g)) citedImages.add(Number(match[1]))
