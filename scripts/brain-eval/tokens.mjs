@@ -18,6 +18,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { ROUTER, SHAPE, readSkills } from '../brain-lint.mjs'
+import { score } from '../scorecard.mjs'
 
 const SURFACE_BUDGET = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'surface-budget.json'), 'utf8'))
 export const TARGET_TOKENS = SURFACE_BUDGET.brain?.maxRenderedJobTokens ?? 15_000
@@ -120,5 +121,6 @@ if (import.meta.url === pathToFileURL(resolve(process.argv[1] ?? '')).href) {
     for (const f of depth) console.error(`✗ ${f}`)
     process.exit(1)
   }
+  score({ worstJobTokens: worst.path, worstJob: worst.playbook })
   console.log(`✓ brain tokens: ${rows.length - 1} jobs, each under ${TARGET_TOKENS} rendered (primary playbook full + linked playbooks summary + rules/model card + section indexes), every playbook served whole at default depth and concise at summary, every rule and model guide at card; the largest ${worst.playbook} at ${worst.path} (every linked guide whole: ${worst.ceiling})`)
 }

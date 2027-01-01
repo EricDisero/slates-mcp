@@ -73,6 +73,7 @@ import { pathToFileURL } from 'node:url'
 import { desktopSource } from './desktop-source.mjs'
 import { brainDir } from './brain-source.mjs'
 import { readAllOperationsSource, readOperationsFiles } from './ops-source.mjs'
+import { score } from './scorecard.mjs'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 
@@ -777,12 +778,14 @@ console.log('agent-surface-lockstep-check')
       if (!loaded.data?.tools?.some((t) => t.name === op.id)) fail(CHECK, `${op.id} cannot be loaded by name`)
     }
   }
+  const perTurn = total + Buffer.byteLength(buildAgentDoctrine({ surface: 'desktop' }), 'utf8')
+  score({ tools: full.length, coreToolBytes: total, allToolBytes: all, largestToolBytes: Math.max(...full.map(bytes)), worstGroupBytes: worstGroup.bytes, directorTurnBytes: perTurn })
   if (!failures.some((f) => f.startsWith(`[${CHECK}]`))) {
     pass(
       CHECK,
       `core ${core.length} ops / ${total} B (ceiling ${CORE_CEILING}), full surface ${ALL_OPERATIONS.length} ops / ${all} B (ceiling ${TOTAL_CEILING}), ` +
         `worst group ${worstGroup.name} ${worstGroup.bytes} B (ceiling ${GROUP_CATALOG_CEILING}), 0 ungrouped extended ops, ` +
-        `desktop per-turn ≈ ${total + Buffer.byteLength(buildAgentDoctrine({ surface: 'desktop' }), 'utf8')} B`
+        `desktop per-turn ≈ ${perTurn} B`
     )
   }
 }

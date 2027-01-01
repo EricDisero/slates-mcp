@@ -5,7 +5,11 @@
 //   2. Every `.ts` file has `<= surface-budget.json.operations.maxFileLines` (900) lines.
 //   3. Zero static ES import cycles across `operations/*.ts` (both value and type imports).
 //   4. Zero `ops-*.ts -> ./ops-*` sibling imports (shared helpers/contracts belong in non-`ops-*` leaf modules).
-import { readdirSync, readFileSync } from 'node:fs'
+//   5. Agent docs here and in the sibling Slates repos that say "`name()` in `operations/x.ts`" are right. The
+//      2026-12-31 split moved four such functions and left the docs pointing at a file that no longer held them; the
+//      file still existed, so the path check stayed green.
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { score } from './scorecard.mjs'
 import { join, dirname, resolve, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
@@ -94,9 +98,31 @@ for (const file of tsFiles) {
   if (color.get(file) === WHITE) dfs(file)
 }
 
+// 5. A function a doc places in an operations file is declared there.
+const PLACED = [/`(?<name>\w+)(?:\(\))?`\s*(?:in (?:shared )?|\()`?(?:[\w./-]*\/)?operations\/(?<file>[\w-]+\.ts)/g, /operations\/(?<file>[\w-]+\.ts)`\s+`(?<name>\w+)\(\)`/g]
+const declares = (file, name) => fileSet.has(file) && new RegExp(`\\b(?:function|const|class|type|interface)\\s+${name}\\b`).test(readFileSync(join(opsDir, file), 'utf8'))
+const misplaced = (text) => PLACED.flatMap((re) => [...text.matchAll(re)]).map((m) => m.groups).filter(({ name, file }) => !declares(file, name))
+for (const bad of ['`videoCostKey()` in `operations/index.ts`', '`resolveGuideTopic()` (operations/index.ts)', '`a/b/operations/index.ts` `videoCostKey()`']) {
+  if (misplaced(bad).length !== 1) failures.push(`self-test: a wrong pointer passed: ${bad}`)
+}
+if (misplaced('`videoCostKey()` in `operations/video-keys.ts`').length) failures.push('self-test: a right pointer was refused')
+let docs = 0
+for (const repo of ['.', '../slate', '../slates-api', '../slates-web']) {
+  const at = (...parts) => join(repoRoot, repo, ...parts)
+  const nested = existsSync(at('.claude')) ? readdirSync(at('.claude'), { recursive: true }).map((f) => join('.claude', f)).filter((f) => f.endsWith('.md') && !f.includes('worktrees')) : []
+  for (const doc of ['CLAUDE.md', 'README.md', ...nested].filter((f) => existsSync(at(f)))) {
+    docs++
+    for (const { name, file } of misplaced(readFileSync(at(doc), 'utf8'))) {
+      const home = tsFiles.find((f) => f !== 'index.ts' && declares(f, name))
+      failures.push(`${join(repo, doc)} places \`${name}\` in operations/${file}; ${home ? `it is in operations/${home}` : 'no operations file declares it'}`)
+    }
+  }
+}
+
 if (failures.length) {
   console.error('ops-file-size-check FAILED:')
   for (const f of failures) console.error(`  ✗ ${f}`)
   process.exit(1)
 }
-console.log(`✓ ops-file-size: ${tsFiles.length} flat files in operations/, max ${maxLines} lines (${largestFile}, ceiling ${maxFileLines}), 0 cycles, 0 ops-* cross-imports`)
+score({ largestOpsFileLines: maxLines })
+console.log(`✓ ops-file-size: ${tsFiles.length} flat files in operations/, max ${maxLines} lines (${largestFile}, ceiling ${maxFileLines}), 0 cycles, 0 ops-* cross-imports, every function ${docs} agent docs place in operations/ is there`)

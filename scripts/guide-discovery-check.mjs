@@ -9,6 +9,8 @@ import { SlatesCloudHttpError } from '../packages/shared/dist/clients/cloud.js'
 import { HYPERFRAMES_FILES, HYPERFRAMES_SKILL_NAMES } from '../packages/shared/dist/skills/hyperframes-content.js'
 import { publicGuideName, whiteLabel } from '../packages/shared/dist/skills/hyperframes.js'
 import { PUBLIC_SKILLS_DIR, brainOrSkip } from './brain-source.mjs'
+import { scoreAsks } from './brain-eval/score-asks.mjs'
+import { score } from './scorecard.mjs'
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -332,14 +334,7 @@ assert(layerFull.length < 5_000 && layerFull.includes('query "The composition"')
 assert((await run({ topic: LAYER, depth: 'section', query: 'code' })).text.length < 5_000, `${LAYER}: a search does not serve the code`)
 // 56-ask real-user playbook discovery ratchet (zero model calls, fixture restored from e803dcc).
 const benchmark = JSON.parse(readFileSync(new URL('./brain-eval/routing-cases-56.json', import.meta.url), 'utf8'))
-let top1 = 0, top3 = 0, top8 = 0
-for (const c of benchmark.cases) {
-  const r = await run({ query: c.ask }, freshCtx())
-  const g = names(r)
-  if (c.expect.includes(g[0])) top1++
-  if (g.slice(0, 3).some(name => c.expect.includes(name))) top3++
-  if (g.slice(0, 8).some(name => c.expect.includes(name))) top8++
-}
+const { top1, top3, top8, misses } = await scoreAsks(benchmark.cases, async ask => names(await run({ query: ask }, freshCtx())))
 assert(top1 >= BUDGET.guideDiscovery.asks56MinTop1, `56-ask Top-1 is ${top1}/${benchmark.cases.length}, under floor ${BUDGET.guideDiscovery.asks56MinTop1}`)
 assert(top3 >= BUDGET.guideDiscovery.asks56MinTop3, `56-ask Top-3 is ${top3}/${benchmark.cases.length}, under floor ${BUDGET.guideDiscovery.asks56MinTop3}`)
 assert(top8 >= BUDGET.guideDiscovery.asks56MinTop8, `56-ask Top-8 is ${top8}/${benchmark.cases.length}, under floor ${BUDGET.guideDiscovery.asks56MinTop8}`)
@@ -392,4 +387,5 @@ for (const fact of MODEL_FACTS) {
 }
 assert(canonicalModelHits >= BUDGET.guideDiscovery.modelIdsTop1Required && aliasModelHits >= BUDGET.guideDiscovery.modelIdsTop1Required)
 
+score({ asks56Top1: top1, asks56Top3: top3, asks56Top8: top8, modelIdsTop1: canonicalModelHits, catalogChars, repeatSearchBytes: repeatBytes, limit1Bytes, misses })
 console.log(`Guide discovery: ${found.size} source-matched guides (${HYPERFRAMES_SKILL_NAMES.length} HyperFrames), catalog ${catalogChars} characters (ceiling ${CATALOG_CEILING}), 56-ask ${top1}/${top3}/${top8} (Top-1/3/8), ${canonicalModelHits}/${MODEL_FACTS.length} live model IDs Top-1 (canonical + alias bundle), repeat ${repeatBytes} B, limit:1 ${limit1Bytes} B passed.`)

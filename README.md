@@ -91,7 +91,7 @@ The <!-- gen:skill-count -->65<!-- /gen:skill-count --> skills that come with a 
         └── desktop.{port,token}         ← carried in Authorization headers to 127.0.0.1:PORT
 
 @slatesvideo/shared
-    operations/index.ts                  ← single tool surface
+    operations/                          ← single tool surface
     clients/cloud.ts                     ← https://slates-api.fly.dev
     clients/desktop.ts                   ← http://127.0.0.1:PORT
     auth.ts                              ← read/write connection file

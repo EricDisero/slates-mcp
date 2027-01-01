@@ -19,7 +19,7 @@ slates-mcp/
     │     clients/cloud.ts      ← slates-api HTTP client
     │     clients/desktop.ts    ← 127.0.0.1:PORT HTTP client (+ healthz capability handshake)
     │     clients/blender.ts    ← 127.0.0.1:9876-9879 TCP bridge into the slates-blender add-on
-    │     operations/index.ts   ← single source of truth for the tool surface
+    │     operations/           ← the tools, one ops-*.ts per area; index.ts lists them
     │     prompts/shot-spec.ts  ← ShotSpec + THE attachment-role list + the script layer (mirrored into slate)
     │     prompts/shot-grammar.ts ← framing buckets + the MEASURED speech rate (leaf subpath)
     │     skills/content.ts     ← GENERATED — embedded SKILLS record, do not edit
@@ -36,13 +36,13 @@ slates-mcp/
 ## Hard rules
 
 - **Smarter and lighter together (Eric, 2026-12-31).** A change to what an agent reads must improve a measured result or cut bytes, and worsen neither; `scripts/surface-budget.json` holds the numbers, and they only move the right way.
-- **Never duplicate operation logic.** Both surfaces register the same `ALL_OPERATIONS` array. Adding a new tool = one edit in `packages/shared/src/operations/index.ts`, then both surfaces ship it.
+- **Never duplicate operation logic.** Both surfaces register the same `ALL_OPERATIONS` array. A tool is defined once, so both ship it.
 - **No native deps.** Pure TypeScript packages only: no FFmpeg, no sharp, no canvas. The desktop side handles binary work.
 - **Bearer tokens only flow to their intended hosts.** `slates_sk_` to `slates-api.fly.dev` or this machine; the desktop token to `127.0.0.1:PORT`. The clients enforce this — never bypass.
 - **One sign-in, one price.** Work in a project is priced and paid on the app's signed-in account (`clients/account.ts`); the cloud key is for calls with no project. An op that names a price calls `priceOf` (`operations/price.ts`), never the registry.
 - **Connection file is the single source of truth.** Don't add a second format or file. `SLATES_AGENT_DIR` (with `SLATES_DEV=1`) names the folder it sits in, for a second copy of Slates on one computer (vault `rules/made-in-slates.md` § Several Slates at once); unset, `~/.slates`. The CLI's `slates login` writes it, the desktop app writes the desktop side, both surfaces read it. The CLI's own `slates use` default lives in `~/.slates/cli.json` (`CLI_STATE_FILE`), since the desktop rewrites the connection file whole.
-- **Cost-key builders must byte-match the desktop's.** `videoCostKey()` in `operations/index.ts` mirrors `klingCreditKey`/`seedanceCreditKey` in `slate/src/shared/pricing.ts` — every key dimension (resolution incl 4K, face/realface, audio) must be reflected here or agent pre-flight quotes diverge from what's billed (the Kling-4K quote gap shipped exactly this way, caught 2026-07-02). Any key-shape change in either repo updates both in the same pass. Full contract: `slate/.claude/pricing.md`.
-- **Everything below `operations/index.ts` and `prompts/` is SSOT for something downstream.**
+- **Cost-key builders must byte-match the desktop's.** `videoCostKey()` in `operations/video-keys.ts` mirrors `klingCreditKey`/`seedanceCreditKey` in `slate/src/shared/pricing.ts` — every key dimension (resolution incl 4K, face/realface, audio) must be reflected here or agent pre-flight quotes diverge from what's billed. Any key-shape change in either repo updates both in the same pass. Full contract: `slate/.claude/pricing.md`.
+- **Everything in `operations/` and `prompts/` is SSOT for something downstream.**
   Prompting tips, model facts and routing, model capabilities, the agent doctrine, banned tokens,
   the shot spec and its attachment-role union, the framing grammar and the measured speech rate,
   the variety counts and `Operation.billable` all live in this package and are consumed by the
@@ -98,10 +98,10 @@ structured content and a validation error back off the real stdio server.
 
 ## Adding a new operation
 
-1. Open `packages/shared/src/operations/index.ts`.
-2. Define a `const newThing: Operation<{...}>` with id, description, Zod input schema, and `run`.
-3. Add to `ALL_OPERATIONS`.
-4. Rebuild. Both MCP and CLI now expose it.
+1. In the matching `packages/shared/src/operations/ops-*.ts`, export a
+   `const newThing: Operation<{...}>` with id, description, Zod input schema, and `run`.
+2. Add it to `ALL_OPERATIONS` in `operations/index.ts`, and to a group in `operations/surface.ts` unless it is core.
+3. Rebuild. Both MCP and CLI now expose it.
 
 ## Adding a new skill
 

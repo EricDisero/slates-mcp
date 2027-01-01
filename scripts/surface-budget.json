@@ -14,15 +14,15 @@
     "mcpWorkingMethodCeiling": 9500
   },
   "guideDiscovery": {
-    "asks56MinTop1": 36,
-    "asks56MinTop3": 46,
-    "asks56MinTop8": 52,
+    "asks56MinTop1": 49,
+    "asks56MinTop3": 54,
+    "asks56MinTop8": 55,
     "modelIdsTop1Required": 25,
-    "repeatSearchBytesCeiling": 3500,
-    "limit1BytesCeiling": 1500
+    "repeatSearchBytesCeiling": 2900,
+    "limit1BytesCeiling": 900
   },
   "brain": {
-    "maxRenderedJobTokens": 15000,
+    "maxRenderedJobTokens": 10500,
     "routerBannedPhrases": [
       "on every result"
     ],
