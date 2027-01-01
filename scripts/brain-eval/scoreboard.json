@@ -1,17 +1,17 @@
 {
   "about": "The approved brain's slates-mcp commit, slates-api commit and brain hash. brain-review.mjs --approve moves both repos' pins once the free checks pass, --back returns them to `previous`.",
-  "approvedCommit": "8d29944",
-  "approvedBrainHash": "4868e7193cc42335",
-  "approvedApiCommit": "93f595bbf9708c879c545e4feb793399e1a23a3e",
+  "approvedCommit": "1851225",
+  "approvedBrainHash": "d7a2305aa1e9a31d",
+  "approvedApiCommit": "b4f4f87835dcb0fe90525da483dc20fa64ef045d",
   "approvedOn": "2027-01-01",
   "lastApproval": {
-    "from": "d921795",
-    "why": "Eric, 2026-12-31: the three new packs (Movie Maker, Music Video Maker, Business Promo Maker) each open their own guide; the playbook layer cap rises for them. Also HappyWan off the lip sync seat, and the user judges sheets and clips."
+    "from": "8d29944",
+    "why": "HappyWan speaks a line with the mouth matching; only a finished recording or exact motion goes to Seedance or Muse Video (Eric, 2027-01-01)"
   },
   "previous": {
-    "approvedCommit": "d921795",
-    "approvedBrainHash": "e4e9193ba5d05dea",
-    "approvedApiCommit": "32ba745fc4b52ba06fe813546b51487da6ffcba0",
-    "approvedOn": "2026-12-31"
+    "approvedCommit": "8d29944",
+    "approvedBrainHash": "4868e7193cc42335",
+    "approvedApiCommit": "93f595bbf9708c879c545e4feb793399e1a23a3e",
+    "approvedOn": "2027-01-01"
   }
 }
