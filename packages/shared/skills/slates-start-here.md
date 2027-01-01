@@ -30,7 +30,10 @@ Open the job's playbook via `slates_get_prompting_guide` (topic: name, plus any 
 | A product ad, or a copy of one they found: demonstration, proof, offer | `slates-direct-response-ad` | What are you selling, and which ad to copy? | <!-- src: routing eval misses on Haiku, 2026-10-25 --> <!-- src: router cap, room for the rows above, 2026-10-26 -->
 | A creator or UGC ad: one person talking to camera | `slates-ugc-influencer-ad` | Who is the creator, and which ad to copy? | <!-- src: router cap, room for the rows above, 2026-10-26 -->
 | Many versions of one ad: hooks, bodies, end cards, formats | `slates-ad-variants` | Which cut is the body, and which hooks? |
-| A finished film, short, trailer or music video from a brief | `slates-one-prompt-film` | What is it, how long, and playing where? |
+| Any other finished film from a brief | `slates-one-prompt-film` | What is it, how long, and playing where? | <!-- src: pack plan, Movie Maker, 2026-12-31 -->
+| A story from an idea: a short film, series episode, movie or book trailer, action scene | `slates-movie-maker`, with `slates-one-prompt-film` | Who is it about? | <!-- src: pack plan, Movie Maker, 2026-12-31 -->
+| A video for their song: sung on camera, story, worship, lyric, visualizer | `slates-music-video` | Which song, and who sings? | <!-- src: pack plan, Music Video Maker, 2026-12-31 -->
+| A promo for a local shop, trade, event or service, with one big scene | `slates-business-promo` | Photos, and what are you known for? | <!-- src: Eric, big scenes for an ordinary business, 2026-12-31 -->
 | A storyboard from a script, or a remake of a reference ad | `slates-storyboard-from-script` | Paste the script, or share the ad. |
 | Words: write or tighten a script, dialogue or hooks | `slates-script-craft` | Who speaks, to whom, for how long? <!-- src: routing eval misses on Haiku and Sonnet, 2026-10-25 --> |
 | A character who stays the same across shots | `slates-character-identity` | A picture of them, or a description? |

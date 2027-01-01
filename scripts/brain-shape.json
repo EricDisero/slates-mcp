@@ -5,6 +5,9 @@
       "slates-start-here"
     ],
     "playbook": [
+      "slates-business-promo",
+      "slates-movie-maker",
+      "slates-music-video",
       "slates-ad-variants",
       "slates-captions",
       "slates-character-identity",
@@ -83,7 +86,7 @@
       "model": 6500
     },
     "layerWords": {
-      "playbook": 32600,
+      "playbook": 38622,
       "rule": 29000,
       "model": 41900
     },
