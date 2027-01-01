@@ -119,10 +119,10 @@ for (const repo of ['.', '../slate', '../slates-api', '../slates-web']) {
   }
 }
 
+score({ largestOpsFileLines: maxLines })
 if (failures.length) {
   console.error('ops-file-size-check FAILED:')
   for (const f of failures) console.error(`  ✗ ${f}`)
   process.exit(1)
 }
-score({ largestOpsFileLines: maxLines })
 console.log(`✓ ops-file-size: ${tsFiles.length} flat files in operations/, max ${maxLines} lines (${largestFile}, ceiling ${maxFileLines}), 0 cycles, 0 ops-* cross-imports, every function ${docs} agent docs place in operations/ is there`)

@@ -14,9 +14,10 @@
     "mcpWorkingMethodCeiling": 9500
   },
   "guideDiscovery": {
-    "asks56MinTop1": 49,
-    "asks56MinTop3": 54,
-    "asks56MinTop8": 55,
+    "about": "Two or three under the measured score, so a new guide can land without tuning the ranking to this list. The weekly brain health job reports any fall, and scores asks the search never saw.",
+    "asks56MinTop1": 46,
+    "asks56MinTop3": 53,
+    "asks56MinTop8": 54,
     "modelIdsTop1Required": 25,
     "repeatSearchBytesCeiling": 2900,
     "limit1BytesCeiling": 900

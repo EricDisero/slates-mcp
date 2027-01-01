@@ -335,6 +335,8 @@ assert((await run({ topic: LAYER, depth: 'section', query: 'code' })).text.lengt
 // 56-ask real-user playbook discovery ratchet (zero model calls, fixture restored from e803dcc).
 const benchmark = JSON.parse(readFileSync(new URL('./brain-eval/routing-cases-56.json', import.meta.url), 'utf8'))
 const { top1, top3, top8, misses } = await scoreAsks(benchmark.cases, async ask => names(await run({ query: ask }, freshCtx())))
+// Before the floors below, so a week that fails one still reports its numbers.
+score({ asks56Top1: top1, asks56Top3: top3, asks56Top8: top8, catalogChars, repeatSearchBytes: repeatBytes, limit1Bytes, misses })
 assert(top1 >= BUDGET.guideDiscovery.asks56MinTop1, `56-ask Top-1 is ${top1}/${benchmark.cases.length}, under floor ${BUDGET.guideDiscovery.asks56MinTop1}`)
 assert(top3 >= BUDGET.guideDiscovery.asks56MinTop3, `56-ask Top-3 is ${top3}/${benchmark.cases.length}, under floor ${BUDGET.guideDiscovery.asks56MinTop3}`)
 assert(top8 >= BUDGET.guideDiscovery.asks56MinTop8, `56-ask Top-8 is ${top8}/${benchmark.cases.length}, under floor ${BUDGET.guideDiscovery.asks56MinTop8}`)
@@ -387,5 +389,4 @@ for (const fact of MODEL_FACTS) {
 }
 assert(canonicalModelHits >= BUDGET.guideDiscovery.modelIdsTop1Required && aliasModelHits >= BUDGET.guideDiscovery.modelIdsTop1Required)
 
-score({ asks56Top1: top1, asks56Top3: top3, asks56Top8: top8, modelIdsTop1: canonicalModelHits, catalogChars, repeatSearchBytes: repeatBytes, limit1Bytes, misses })
 console.log(`Guide discovery: ${found.size} source-matched guides (${HYPERFRAMES_SKILL_NAMES.length} HyperFrames), catalog ${catalogChars} characters (ceiling ${CATALOG_CEILING}), 56-ask ${top1}/${top3}/${top8} (Top-1/3/8), ${canonicalModelHits}/${MODEL_FACTS.length} live model IDs Top-1 (canonical + alias bundle), repeat ${repeatBytes} B, limit:1 ${limit1Bytes} B passed.`)

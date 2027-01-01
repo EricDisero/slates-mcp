@@ -115,12 +115,12 @@ if (import.meta.url === pathToFileURL(resolve(process.argv[1] ?? '')).href) {
   if (process.argv.includes('--json')) console.log(JSON.stringify(rows, null, 2))
   const over = rows.filter((r) => r.path > TARGET_TOKENS)
   const worst = rows.reduce((a, b) => (b.path > a.path ? b : a))
+  score({ worstJobTokens: worst.path, worstJob: worst.playbook })
   const depth = depthFailures(skills, retrieval)
   if (over.length || depth.length) {
     for (const r of over) console.error(`✗ ${r.playbook}: ${r.path} tokens rendered, over ${TARGET_TOKENS}`)
     for (const f of depth) console.error(`✗ ${f}`)
     process.exit(1)
   }
-  score({ worstJobTokens: worst.path, worstJob: worst.playbook })
   console.log(`✓ brain tokens: ${rows.length - 1} jobs, each under ${TARGET_TOKENS} rendered (primary playbook full + linked playbooks summary + rules/model card + section indexes), every playbook served whole at default depth and concise at summary, every rule and model guide at card; the largest ${worst.playbook} at ${worst.path} (every linked guide whole: ${worst.ceiling})`)
 }

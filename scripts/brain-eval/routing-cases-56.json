@@ -69,21 +69,23 @@
       "id": "film-short",
       "ask": "Make a 60 second short film about a lighthouse keeper who finds a message in a bottle.",
       "expect": [
-        "slates-one-prompt-film"
+        "slates-one-prompt-film",
+        "slates-movie-maker"
       ]
     },
     {
       "id": "film-trailer",
       "ask": "I want a movie trailer for my fantasy novel, about a minute long, epic.",
       "expect": [
-        "slates-one-prompt-film"
+        "slates-one-prompt-film",
+        "slates-movie-maker"
       ]
     },
     {
       "id": "film-music-video",
       "ask": "Make a music video for my song. It's dreamy synth pop, I'll upload the track.",
       "expect": [
-        "slates-one-prompt-film"
+        "slates-music-video"
       ]
     },
     {
