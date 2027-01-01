@@ -146,6 +146,8 @@ export const ANALYTICS_EVENTS: readonly AnalyticsEvent[] = [
   { name: 'packs_loop_watch_100', senders: WEB, kind: 'funnel', what: 'The /offer/packs showcase loop watched to the end (PostHog only; never forwarded to Meta)' },
   { name: 'partner_invite_opened', senders: WEB, kind: 'funnel', what: "A personal partner invite (/affiliates?invite=) opened in a browser; carries invite_slug, never the person's name" },
   { name: 'partner_invite_joined', senders: API, kind: 'funnel', what: 'A personal partner invite claimed by an apply or join (slates-api partner_invite.claimed_at); carries invite_slug and claimed_by (token or email)' },
+  { name: 'partner_link_made', senders: WEB, kind: 'funnel', what: 'A buyer made their own partner link in one press on /purchase/success' },
+  { name: 'partner_link_shared', senders: WEB, kind: 'funnel', what: 'A buyer shared or copied the ready message with their partner link on /purchase/success; carries how (share or copy)' },
   { name: 'web_login_link_sent', senders: WEB, kind: 'account', what: 'A web sign-in link sent' },
   { name: 'web_login_google_started', senders: WEB, kind: 'account', what: 'A web Google sign-in started' },
   { name: 'web_login_completed', senders: WEB, kind: 'account', what: 'A web sign-in finished' },
