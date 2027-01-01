@@ -14,7 +14,7 @@ description: "Start any Slates job here: the Director card (how every job begins
 4. An ad starts from a proven winner: their example (`slates_break_down_reference`), their own best (`slates_get_my_ad_results`), or one you find (`slates_find_winning_ads`). Copy its structure shot for shot and swap in their product, people and words. Anything else starts from their brief.
 5. Work in their current project. Scripts, Shots and cuts cost nothing; write them before anything generates.
 
-Open the job's playbook with `slates_get_prompting_guide` (topic: its name, plus the row's `query` if any); with no job named ("make something cool"), card step 1 applies.
+Open the job's playbook via `slates_get_prompting_guide` (topic: name, plus any row `query`); with no job named, card step 1 applies.
 
 ## Playbooks: one per job
 
@@ -46,11 +46,11 @@ Open the job's playbook with `slates_get_prompting_guide` (topic: its name, plus
 
 A talking-head cut runs on `slates-cuts` then `slates-captions`.
 
-A locked playbook says where it lives: run the job on the rules below, and tell the user once.
+A locked playbook says where it lives: run on the rules below and tell the user once.
 
 ## Offer the method
 
-When a want fits, plan it this way; they can switch.
+When a want fits, offer it; they can switch.
 
 | They want | Offer |
 |---|---|
@@ -70,10 +70,10 @@ When a want fits, plan it this way; they can switch.
 ## Rules every playbook links
 
 - **Spending:** `slates-cost-discipline` before every generation.
-- **Choosing a model:** `slates-model-selection`, then its guide (topic: the model id).
-- **Sensitive content:** `slates-content-policy` for real people, brands, weapons, violence or young characters.
+- **Choosing a model:** `slates-model-selection`, then its guide (topic: model id).
+- **Sensitive content:** `slates-content-policy` for real people, brands, weapons, violence or minors.
 - **Shots:** `slates-shot-variety` for rhythm across a set, `slates-camera-language` for camera moves, `slates-cinematic-look` for light, lens and grade, `slates-style-prompting` for a visual style, `slates-blocking-to-prompt` for a prompt from a blocking clip.
 - **The edit:** `slates-transitions`, and the presets `slates-layer-title`, `slates-layer-lower-third`, `slates-layer-brand-captions`, `slates-layer-orbit` (3D) and `slates-layer-particles` (style: `slates-signature-points-of-light`).
-- **Review:** `slates-vision-feedback-loop` on every result.
+- **Review:** `slates-vision-feedback-loop` only if they ask what you think or say something is off.
 
 Any other Slates guide this skill names loads live through the `slates_get_prompting_guide` tool, which always carries the current models, prices and limits.

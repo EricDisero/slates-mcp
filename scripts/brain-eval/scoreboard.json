@@ -1,17 +1,17 @@
 {
   "about": "The approved brain's slates-mcp commit, slates-api commit and brain hash. brain-review.mjs --approve moves both repos' pins once the free checks pass, --back returns them to `previous`.",
-  "approvedCommit": "429c4b4",
-  "approvedBrainHash": "640f3b1fd76d3483",
-  "approvedApiCommit": "aa8b0432f803b8f9cb41a819a24d3e8ae2917eb6",
+  "approvedCommit": "d921795",
+  "approvedBrainHash": "e4e9193ba5d05dea",
+  "approvedApiCommit": "32ba745fc4b52ba06fe813546b51487da6ffcba0",
   "approvedOn": "2026-12-31",
   "lastApproval": {
-    "from": "6a249c7",
-    "why": "One step at a time: the look in words, then pictures, then one test clip, with a yes for each, so nobody pays for a video they never saw a picture of"
+    "from": "429c4b4",
+    "why": "Creative Director works like the founder: looks first, one test clip, a yes for each paid step; free-brain guide edits from the Gemini work (split film guide, trimmed Seedance guide); free checks pass here and on slates-api"
   },
   "previous": {
-    "approvedCommit": "6a249c7",
-    "approvedBrainHash": "2f4e86b9e2d1e7da",
-    "approvedApiCommit": "c6f669ec07610663cbcb926eaf27b7373d5eb549",
-    "approvedOn": "2026-12-30"
+    "approvedCommit": "429c4b4",
+    "approvedBrainHash": "640f3b1fd76d3483",
+    "approvedApiCommit": "aa8b0432f803b8f9cb41a819a24d3e8ae2917eb6",
+    "approvedOn": "2026-12-31"
   }
 }
