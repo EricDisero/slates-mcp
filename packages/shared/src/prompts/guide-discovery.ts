@@ -63,8 +63,10 @@ const PLAYBOOK_ROUTER_JOBS: ReadonlyMap<string, string> = (() => {
   return map
 })()
 
-// Brief filler that matches guides by accident ("30 second", "how much", "I need").
-const GUIDE_FILLER = ['create', 'make', 'use', 'video', 'image', 'need', 'how', 'much', 'turn', 'keep', 'get', 'like', 'just', 'about', 'every', 'second', 'minute']
+// Brief filler that matches guides by accident ("30 second", "how much", "what should I put over it").
+const GUIDE_FILLER = ['create', 'make', 'use', 'video', 'image', 'need', 'how', 'much', 'turn', 'keep', 'get', 'like', 'just', 'about', 'every', 'second', 'minute',
+  'what', 'when', 'where', 'who', 'why', 'which', 'then', 'so', 'but', 'some', 'something', 'thing', 'few', 'one', 'out', 'up', 'into', 'over',
+  'had', 'has', 'did', 'doing', 'got', 'put', 'now', 'really', 'again', 'right', 'keeping']
 const words = (text: string): string[] => searchTerms(text, GUIDE_FILLER).filter(word => !/^\d{1,2}$/.test(word))
 // A brief that names an ad: Slates' own guides then rank above every HyperFrames guide (engine plan § 6a).
 const AD_WORDS = new Set(words('ad ads advert advertisement advertising commercial ugc campaign'))
