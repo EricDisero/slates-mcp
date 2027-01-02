@@ -43,6 +43,8 @@ async function call(name, input, { without, answers = {} } = {}) {
 
 {
   assert.deepEqual(parse('list_stock_sfx', { category: 'whoosh', tag: 'dark' }), { q: 'whoosh', tag: 'dark' })
+  const search = parseOperationInput(opOf('list_stock_sfx'), { category: 'whoosh' })
+  assert.match(search.ignored, /impacts, whooshes, suckbacks-risers, downers-falls, clicks-ui, foley-subtle, stings/)
   assert.deepEqual(parse('list_stock_sfx', { category: 'whooshes' }), { category: 'whooshes' })
   assert.equal(parseOperationInput(opOf('list_stock_sfx'), { category: 'whoosh', q: 'door' }).ok, false)
   const html = { projectId, timelineId, startFrame: 12, endFrame: 60, durationSec: 2, block: 'card' }

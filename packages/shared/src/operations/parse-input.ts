@@ -191,7 +191,10 @@ export function parseOperationInput<I>(op: Operation<I>, raw: unknown): ParsedIn
     const { category, ...filters } = (repaired ?? asked) as Record<string, unknown>
     if (typeof category === 'string' && category.trim() && filters.q === undefined) {
       const search = schema.safeParse({ ...filters, q: category.trim() })
-      if (search.success) return { ok: true, input: search.data, ignored: 'That category is not in the list. Searched for those words instead.' }
+      if (search.success) return {
+        ok: true, input: search.data,
+        ignored: `Searched for those words. If nothing matched, try a free sound category before generating one. Available categories are ${issues[0].options.join(', ')}.`,
+      }
     }
   }
   if (op.annotations?.readOnlyHint && !op.billable && issues.every(hasStranger)) {
