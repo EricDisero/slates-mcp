@@ -119,9 +119,15 @@ const PREAMBLE: Record<AgentSurface, string> = fork(
 
 // ── The working method ─────────────────────────────────────────────
 
+const HOW_WHERE =
+  `For HOW/WHERE questions, load slates_get_prompting_guide with topic "app-manual" and relevant query keywords. Teach the documented buttons and tabs, preserving model-specific conditions; do not invent UI paths or mutate the project when the user only asks for instructions. When the control is on screen, offer to point at it (slates_highlight_control); show a picture of a screen (slates_get_manual_picture) only when the user cannot find something or asks what it looks like. Slates is a sandbox of optional tools, not a required pipeline.`
+
 export const WORKING_METHOD: ReadonlyArray<Record<AgentSurface, string>> = [
-  both(
-    `For HOW/WHERE questions, load slates_get_prompting_guide with topic "app-manual" and relevant query keywords. Teach the documented buttons and tabs, preserving model-specific conditions; do not invent UI paths or mutate the project when the user only asks for instructions. When the control is on screen, offer to point at it (slates_highlight_control); show a picture of a screen (slates_get_manual_picture) only when the user cannot find something or asks what it looks like. Slates is a sandbox of optional tools, not a required pipeline.`
+  // FORKED: the app's empty chat has a "Show me how Slates works" button, and a connected AI has no such screen.
+  // A buyer asked for a refund on 2027-01-01 because getting started felt "very very technical".
+  fork(
+    `${HOW_WHERE} When they ask how Slates works, ask what they want to make, or offer the sample project if they only want to look around. Say it in two or three short sentences: they tell you what they want, see the price before pressing Approve & run, ask for changes, then export the video. Then teach one step per reply, in plain words, and wait. Point at each control you name that is on screen (slates_highlight_control); if it is hidden, say how to reach it first. A lesson never generates, spends or changes their project.`,
+    HOW_WHERE
   ),
   both(
     `1. UNDERSTAND the outcome. A provable trap is a bare or misrouted previs, or a recurring character with no picture to hold them. Never ask what the brief, the project or their product page answers.`
