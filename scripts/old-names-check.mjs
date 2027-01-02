@@ -72,6 +72,11 @@ async function call(name, given, { flags, without, shots = {}, usual = null, spe
     'POST /agent/folders/reorder': (b) => ({ order: [...b.folderIds, elsewhere] }),
     'POST /agent/pins/reorder': (b) => ({ order: [...b.assetIds, elsewhere] }),
     'GET /agent/script': (q) => ({ sceneId: q.sceneId, script: 'Words.', rev: 'read', revision: 1, shots: [{ code: 'SHOT-A1', start: 0, end: 6 }] }),
+    'GET /agent/script/document': () => ({ revision: 1, scenes: [{ id: other, script: 'Words.' }], shots: [] }),
+    'POST /agent/script/document': (b) => {
+      if (b.expectedRevision !== 1) throw new Error('SCRIPT_CONFLICT: the script is at revision 1')
+      return { ok: true }
+    },
     'POST /agent/script/edit': (b) => {
       if (b.rev === 'stale') throw new Error('the script changed since you read it')
       return { sceneId: b.sceneId, script: b.text, rev: 'edited', revision: 2 }
@@ -262,7 +267,17 @@ assert.deepEqual(sceneEdit.data, (await sends('slates_update_script_document', e
 await sends('slates_get_script_document', { storyboardId: frameId }, [['GET /agent/script/document', { storyboardId: frameId }]])
 const boardEdit = { storyboardId: frameId, expectedRevision: 1, edits: [replacement] }
 await sends('slates_update_script_document', boardEdit, [['POST /agent/script/document', boardEdit]], beforeShotQuotes)
-assert.match((await call('slates_edit_script', { ...edit, rev: 'stale' })).refused, /the script changed/)
+for (const [name, stale, path] of [
+  ['slates_edit_script', { ...edit, rev: 'stale' }, '/agent/script'],
+  ['slates_update_script_document', { ...boardEdit, expectedRevision: 0 }, '/agent/script/document'],
+]) {
+  const conflict = await call(name, stale, beforeShotQuotes)
+  assert.equal(conflict.data.updated, false)
+  assert.equal(conflict.data.requires_clarification, true)
+  assert.equal(conflict.data.current.revision, 1)
+  assert.match(conflict.text, /Nothing was written.*Words\./)
+  assert.deepEqual(conflict.sent.map(([route]) => route), [name === 'slates_edit_script' ? 'POST /agent/script/edit' : 'POST /agent/script/document', 'GET ' + path])
+}
 await refuses('slates_edit_script', edit, /Update Slates for script/, { without: 'script' })
 await refuses('slates_update_script_document', { ...edit, edits: [] }, /Give sceneId/)
 const removeClip = { projectId, clipId: clip.id, ripple: true }

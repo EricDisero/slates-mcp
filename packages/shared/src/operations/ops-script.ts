@@ -231,6 +231,15 @@ const writeScriptDocumentInput = z.object({
   : storyboardId !== undefined && expectedRevision !== undefined && edits !== undefined && at === undefined && removed === undefined && text === undefined && rev === undefined,
 'Give sceneId, at, removed and text for one replacement, or storyboardId, expectedRevision and edits for a board edit.')
 
+// Give the agent the new text in the same turn. Never replay offsets measured on an earlier draft.
+async function refreshConflict(desktop: ReturnType<OperationContext['desktop']>, scope: ScriptScope, error: unknown) {
+  if (!(error instanceof Error) || !/SCRIPT_CONFLICT:|the script changed since you read it/i.test(error.message)) throw error
+  const path = 'sceneId' in scope ? '/agent/script' : '/agent/script/document'
+  const current = await desktop.get(path, scope).catch(() => { throw error })
+  return okWith({ updated: false, requires_clarification: true, current },
+    'The script changed. Nothing was written. Recalculate the edit from this current text and revision, then send it again.')
+}
+
 export const writeScriptDocument: Operation<z.infer<typeof writeScriptDocumentInput>> = {
   id: 'slates_update_script_document',
   description: 'Edit the script and move its Shot ranges with the words. For one replacement, give sceneId, at, removed and text. Pass rev or expectedRevision from the script read to catch a stale edit. For a board, give storyboardId, expectedRevision and edits. Stale writes are refused. The whole board edit follows these rules:\n- edits, structures and makeShots go together, applied in that order. move, sceneAction and restoreRevision each go alone, with edits empty. ensureScene creates an empty scene only if needed and ignores the rest of the call.\n- Offsets are UTF-16 and stay inside the scene’s text. Each edit counts from the text the edit before it left.\n- structures replaces a scene’s whole block list, one entry a scene, and fits its text after the edits. It needs at least one block, and block ids are unique across the document.\n- Give one paragraph for each line of the scene’s text, empty lines too, in order. A paragraph has no label, and Slates works out its start and end.\n- Headings and directions hold no script text: their words go in label, and they stand after the paragraph before them in the list. A heading has level 2 or 3.\n- marks are strong or em, with offsets counted inside their own paragraph or label.\n- A move swaps a block with the one beside it and carries its Shots. It is refused at either end, when a Shot runs across those paragraphs, or when it would separate a saved section.\n- restoreRevision puts back an earlier revision’s text and structure, and is refused when a scene added since holds media or Shots.',
@@ -241,14 +250,24 @@ export const writeScriptDocument: Operation<z.infer<typeof writeScriptDocumentIn
       await desktop.requireCapability('script', 'the Script page')
       const { sceneId, at, removed, text, rev, expectedRevision } = input
       const before = await scriptShotSnapshot(desktop, { sceneId })
-      const r = await desktop.post<{ script: string }>('/agent/script/edit', { sceneId, at, removed, text, rev, expectedRevision })
+      let r: { script: string }
+      try {
+        r = await desktop.post('/agent/script/edit', { sceneId, at, removed, text, rev, expectedRevision })
+      } catch (error) {
+        return refreshConflict(desktop, { sceneId }, error)
+      }
       const price = await scriptWritePrice(desktop, { sceneId }, before)
       return ok(r, `Script is now ${r.script.length} characters; every Shot's line follows.${price}`)
     }
     await desktop.requireCapability('script-documents', 'script documents')
     const scope = { storyboardId: input.storyboardId! }
     const before = await scriptShotSnapshot(desktop, scope)
-    const r = await desktop.post<ScriptQuoteDocument>('/agent/script/document', input)
+    let r: ScriptQuoteDocument
+    try {
+      r = await desktop.post('/agent/script/document', input)
+    } catch (error) {
+      return refreshConflict(desktop, scope, error)
+    }
     const price = await scriptWritePrice(desktop, scope, before, r)
     return ok(r, `Script document updated.${price}`)
   },
