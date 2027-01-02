@@ -359,6 +359,21 @@ assert(top8 >= BUDGET.guideDiscovery.asks56MinTop8, `56-ask Top-8 is ${top8}/${b
   assert(rankOf(rNoir, 'slates-cinematic-look') < rankOf(rNoir, 'slates-layered-effects'), `"make a black and white film noir portrait of a detective": expected slates-cinematic-look above slates-layered-effects, got ${rNoir}`)
 }
 
+// Guide IDs are unambiguous even for versioned names and layer presets.
+for (const name of found) {
+  assert.equal(names(await run({ query: name, limit: 1 }, freshCtx()))[0], name, name)
+}
+for (const [query, expected] of [
+  ['Which workspace holds the clip I saved?', 'slates-project-organization'],
+  ['Where did my old photo go?', 'slates-project-organization'],
+  ['Keep the same actor across scenes', 'slates-character-identity'],
+  ['Her face keeps changing between shots', 'slates-character-identity'],
+  ['films themselves', 'slates-ugc-influencer-ad'],
+  ['drowning out', 'slates-cuts'],
+]) {
+  assert.equal(names(await run({ query }, freshCtx()))[0], expected, query)
+}
+
 // 25/25 live model IDs Top-1 on both canonical and alias-inclusive bundles (derived from RETIRED_SEATS).
 const aliasBundle = { ...SKILLS }
 const aliasPairs = {
@@ -384,6 +399,7 @@ for (const fact of MODEL_FACTS) {
   const r2 = discoverGuides(aliasCatalog, aliasBundle, fact.id)
   assert.equal(r1.guides[0]?.name, expected, `canonical model search for ${fact.id}: got ${r1.guides[0]?.name}`)
   assert.equal(r2.guides[0]?.name, expected, `alias-bundle model search for ${fact.id}: got ${r2.guides[0]?.name}`)
+  assert.equal(discoverGuides(aliasCatalog, aliasBundle, fact.label).guides[0]?.name, expected, fact.label)
   canonicalModelHits++
   aliasModelHits++
 }

@@ -2,7 +2,7 @@ const STOP_WORDS = new Set('a an and are as at be by can do for from have he her
 
 /** Curated general domain phrase mappings for guide discovery (plain user words → Slates craft terms). */
 const GUIDE_PHRASE_MAP: ReadonlyArray<readonly [RegExp, string]> = [
-  [/\bsubtitles?\b/gi, 'captions'],
+  [/\b(?:subtitles?|srt|vtt)\b/gi, 'captions'],
   [/\b(?:remove\s+silences?|dead\s+air|j[- ]?cut|l[- ]?cut|split\s+edit|slow[- ]?mo|stutters?)\b/gi, 'cuts pacing trim'],
   [/\b(?:pre-?vi[sz]|grey[- ]?box|gray[- ]?box|blockout|block\s+it)\b/gi, 'previs blocking'],
   [/\b(?:a\/b\s+test|ab\s+test|split\s+test|different\s+hooks|different\s+end\s+cards?|(?:ad|hook|cta|offer|variant)\s+versions?|versions?\s+of\s+(?:the\s+|this\s+|my\s+)?(?:ad|hook|spot|commercial))\b/gi, 'variants ad'],
@@ -13,12 +13,12 @@ const GUIDE_PHRASE_MAP: ReadonlyArray<readonly [RegExp, string]> = [
   [/\b(?:behind\s+me|(?:background|subject|selective|colou?r\s+pop|in\s+colou?r)\b[\s\S]*\bblack\s+and\s+white|\bblack\s+and\s+white[\s\S]*\b(?:background|subject|selective|colou?r\s+pop|in\s+colou?r))\b/gi, 'layered effects'],
   [/\b(?:lower\s+thirds?|end\s+cards?|kinetic\s+text|pin\s+.*logo|stuck\s+on)\b/gi, 'motion layers'],
   [/\b(?:fix\s+it|almost\s+right|without\s+changing|(?:redo|refine)\s+(?:that|this|the|my)\s+(?:take|clip|shot|frame|render|generation|image|video)|(?:take|clip|shot)\b[\s\S]*\b(?:redo|refine)|change\s+.*to\s+(?:red|blue|green|black|white))\b/gi, 'edit iterate fix refine redo'],
-  [/\b(?:can'?t\s+find|in\s+any\s+project|old\s+project|into\s+the\s+new\s+one)\b/gi, 'project organization move find'],
-  [/\b(?:same\s+(?:[a-z']+\s+)?face|mascot|(?:character|face|identity|person|actor|appearance)\b[\s\S]*\bkeeps?\s+changing|\bkeeps?\s+changing[\s\S]*\b(?:character|face|identity|person|actor|appearance))\b/gi, 'character identity consistent'],
+  [/\b(?:where\b[\s\S]*\b(?:made|saved|stored|went)|where\s+did\b[\s\S]*\bgo|(?:which|where)\b[\s\S]*\b(?:project|workspace)|can'?t\s+find|in\s+any\s+project|old\s+project|into\s+the\s+new\s+one)\b/gi, 'project organization move find'],
+  [/\b(?:recognizable|(?:lock|same|consistent|identical)\b[\s\S]*\b(?:look|appearance|actor|character|face)|mascot|(?:character|face|identity|person|actor|appearance)\b[\s\S]*\bchanging|\bkeeps?\s+changing[\s\S]*\b(?:character|face|identity|person|actor|appearance))\b/gi, 'character identity consistent'],
   [/\b(?:continuous\s+shot|camera\s+never\s+cuts|precise\s+path|exact\s+crane)\b/gi, 'previs blocking one-take'],
   [/\b(?:break\s+(?:it|down)|shot\s+by\s+shot)\b/gi, 'storyboard script'],
   [/\b(?:drowning\s+out|clean\s+it\s+up|background\s+noise)\b/gi, 'cuts clean sound noise'],
-  [/\b(?:ad\s+library|shopify|product\s+demo|winning\s+ads|click\s+through|ads\s+are\s+working)\b/gi, 'direct response ad product offer'],
+  [/\b(?:ad\s+library|shopify|product\s+(?:demo|commercial)|winning\s+ads|click\s+through|ads\s+are\s+working)\b/gi, 'direct response ad product offer'],
   [/\b(?:selfie\s+style|talks?\s+to\s+the\s+camera|films?\s+themselves|recommending)\b/gi, 'ugc influencer creator ad'],
   [/\b(?:hook\s+lines?|tighten\s+.*dialogue|write\s+.*script)\b/gi, 'script craft dialogue hooks'],
   [/\b(?:film\s+noir|noir|chiaroscuro|golden\s+hour|blue\s+hour|neon[- ]lit|portrait)\b/gi, 'cinematic lighting lens grade'],
