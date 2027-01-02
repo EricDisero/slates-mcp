@@ -174,6 +174,7 @@ export const ANALYTICS_EVENTS: readonly AnalyticsEvent[] = [
   { name: 'timeline_video_exported', senders: APP, kind: 'product', what: 'A completed timeline MP4 was added to Review' },
   { name: 'connect_plan_shown', senders: APP, kind: 'product', what: 'The Director offered a choice of AI plans' },
   { name: 'connect_plan_pressed', senders: APP, kind: 'product', what: 'A person chose a plan to connect' },
+  { name: 'director_help_pressed', senders: APP, kind: 'product', what: 'A person asked how Slates works from an empty chat' },
   { name: 'connect_plan_installed', senders: APP, kind: 'product', what: 'The program for a chosen plan finished installing' },
   { name: 'connect_plan_signed_in', senders: APP, kind: 'product', what: 'A chosen plan was signed in and ready' },
   { name: 'connect_plan_first_message', senders: APP, kind: 'product', what: 'The first message went to a connected plan on this computer' },
