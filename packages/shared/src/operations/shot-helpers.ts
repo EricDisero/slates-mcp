@@ -96,6 +96,7 @@ export interface ShotDetail extends ShotSummary {
   references: Array<{
     kind: string
     number: number
+    groupKind?: string | null
     durationSeconds: number | null
     assetId?: string | null
     code?: string | null
@@ -462,6 +463,13 @@ export function shotParamsPatch(p: ShotOpParams | undefined): Record<string, unk
 export function checkSpokenTextAlignment(input: ShotOpRefs): OperationResult | null {
   const message = spokenTextMisalignment(input.refs?.['audio-reference'], input.audioRefSpokenText, SHOT_SPOKEN_FIELDS)
   return message ? ok({ requires_clarification: true, missing: [SHOT_SPOKEN_FIELDS.clips], message }) : null
+}
+
+/** Attached `audio-reference` asset ids already stored on a Shot (excluding character voices). */
+export function storedAudioRefIds(shot: ShotDetail): string[] {
+  const refs = (shot.references ?? []).filter(r => r.kind === 'audio' && r.groupKind === 'audio-ref')
+  if (shot.missing || refs.some(r => !r.assetId)) throw new Error('Resolve missing Shot references before editing their spoken words.')
+  return refs.map(r => r.assetId!)
 }
 
 /** Every asset reference a Shot input carries, flat, for one `resolveAssetRefs`

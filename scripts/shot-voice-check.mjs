@@ -209,3 +209,51 @@ assert.equal(sharp.videoResolution, '480p', 'draft on replaces a stored resoluti
 assert.equal(mergeShotParams(sharp, { seedanceDraft: false }).videoResolution, undefined, 'and draft off returns to the model default')
 assert.equal(mergeShotParams({ videoResolution: '1080p' }, { seedanceDraft: true, videoResolution: '720p' }).videoResolution, '720p', 'a resolution named with the draft stays for the capability gate to judge')
 console.log('Shot capability gate on stored models, and draft off restores the resolution.')
+
+// #160: slates_update_shot preserves stored audio-reference refs when updating audioRefSpokenText alone,
+// and still refuses misaligned counts or missing audio refs.
+{
+  const audId = '44444444-4444-4444-8444-444444444444'
+  const updated = []
+  const withStoredAudio = {
+    desktop: () => ({
+      ...twoProjects,
+      get: async (path, query) => {
+        if (path === '/agent/shots/get') {
+          return {
+            shot: {
+              ...shotsByProject[projectId],
+              references: [
+                { kind: 'audio', number: 1, groupKind: 'character', assetId, durationSeconds: 2 },
+                { kind: 'audio', number: 2, groupKind: 'audio-ref', assetId: audId, durationSeconds: 4 },
+              ],
+            },
+          }
+        }
+        return twoProjects.get(path, query)
+      },
+      post: async (path, body) => { updated.push({ path, body }); return { shot: { id: 'a-shot' } } },
+    }),
+  }
+  const okUpdate = await updateShot.run(
+    { projectId, shotId: 'SHOT-A1', refs: { reference: ['IMG-A8'] }, audioRefSpokenText: ['Spoken line'] },
+    withStoredAudio,
+  )
+  assert.equal(okUpdate.data.requires_clarification, undefined, 'update_shot aligns audioRefSpokenText against stored audio-reference')
+  const specPatch = updated.at(-1).body.data.spec
+  assert.deepEqual(specPatch.audioRefSpokenText, { [audId]: 'Spoken line' }, 'spoken text keys by stored audio asset id')
+  assert.deepEqual(specPatch.refs, { reference: [assetId] }, 'stored audio-reference is not overwritten in patch.refs')
+
+  const badCount = await updateShot.run(
+    { projectId, shotId: 'SHOT-A1', audioRefSpokenText: ['One', 'Two'] },
+    withStoredAudio,
+  )
+  assert.equal(badCount.data.requires_clarification, true, 'misaligned audioRefSpokenText count against stored refs still refuses')
+
+  const noStoredAudio = await updateShot.run(
+    { projectId, shotId: 'SHOT-A1', audioRefSpokenText: ['Orphan line'] },
+    scoped,
+  )
+  assert.equal(noStoredAudio.data.requires_clarification, true, 'audioRefSpokenText with zero stored audio refs still refuses')
+  console.log('Shot partial audioRefSpokenText update: aligns against stored audio-reference without wiping untouched ref roles.')
+}

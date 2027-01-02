@@ -2,7 +2,8 @@ import { promptLengthError } from '../prompts/model-capabilities.js'
 import { SHEET_ADVISORY_PARAM, sheetAdvisory, sheetAdvisoryAnswer } from './film-craft.js'
 import { desktopModelId } from './image-keys.js'
 import { fmtCredits, ok, type Operation, SHOT_PROJECT_DESCRIBE, UUID_RE } from './op-contract.js'
-import { assertShotCapabilities, assertStoredShotCapabilities, boardSoFar, buildShotSpecInput, checkSpokenTextAlignment, describeVarietyReport, type DesktopShotQuote, FRAMING_NOTE, namedShot, namedSpecPatch, requireDraftShotDesktop, SHOT_ROWS_CHARS, shotAttachments, type ShotOpParams, type ShotOpRefs, type ShotOpScript, shotParamsPatch, shotParamsSchema, shotParamsSchemaTerse, shotReader, shotRefsSchema, shotRefsSchemaTerse, shotScriptPatch, shotScriptSchema, shotScriptSchemaTerse, type ShotSummary, shotWritePrice, type VarietyReport } from './shot-helpers.js'
+import { assertShotCapabilities, assertStoredShotCapabilities, boardSoFar, buildShotSpecInput, checkSpokenTextAlignment, describeVarietyReport, type DesktopShotQuote, FRAMING_NOTE, namedShot, namedSpecPatch, requireDraftShotDesktop, SHOT_ROWS_CHARS, shotAttachments, type ShotOpParams, type ShotOpRefs, type ShotOpScript, shotParamsPatch, shotParamsSchema, shotParamsSchemaTerse, shotReader, shotRefsSchema, shotRefsSchemaTerse, shotScriptPatch, shotScriptSchema, shotScriptSchemaTerse, type ShotSummary, shotWritePrice, storedAudioRefIds, type VarietyReport } from './shot-helpers.js'
+import { SHOT_SPOKEN_FIELDS, spokenTextByAssetId } from './video-keys.js'
 import { z } from 'zod/v3'
 
 export const createShot: Operation<
@@ -141,15 +142,31 @@ export const updateShot: Operation<
   async run(input, ctx) {
     const capErr = assertShotCapabilities(input.model, input.params, !!(input.firstFrameAssetId || input.lastFrameAssetId), shotAttachments(input))
     if (capErr) return capErr
-    const alignErr = checkSpokenTextAlignment(input)
-    if (alignErr) return alignErr
+    const needsStoredAudioRefs = input.audioRefSpokenText !== undefined && input.refs?.['audio-reference'] === undefined
+    if (!needsStoredAudioRefs) {
+      const alignErr = checkSpokenTextAlignment(input)
+      if (alignErr) return alignErr
+    }
     const desktop = ctx.desktop()
     await desktop.requireCapability('shots', 'saved Shots')
     const read = shotReader(desktop, input.shotId, input.projectId)
     const storedErr = await assertStoredShotCapabilities(input.model, input.params, read, input.prompt, shotAttachments(input))
     if (storedErr) return storedErr
     await requireDraftShotDesktop(desktop, input.model, input.params, read)
-    const { spec, seatNote, posterAssetId } = await buildShotSpecInput(ctx, input.projectId, input)
+    let storedAudio: string[] | undefined
+    if (needsStoredAudioRefs) {
+      storedAudio = storedAudioRefIds(await read())
+      const alignErr = checkSpokenTextAlignment({
+        refs: storedAudio.length > 0 ? { 'audio-reference': storedAudio } : undefined,
+        audioRefSpokenText: input.audioRefSpokenText,
+      })
+      if (alignErr) return alignErr
+    }
+    const specInput = storedAudio ? { ...input, audioRefSpokenText: undefined } : input
+    const { spec, seatNote, posterAssetId } = await buildShotSpecInput(ctx, input.projectId, specInput)
+    if (storedAudio && storedAudio.length > 0) {
+      spec.audioRefSpokenText = spokenTextByAssetId(storedAudio, input.audioRefSpokenText, SHOT_SPOKEN_FIELDS) ?? {}
+    }
     // Only send the halves the caller actually named; the route merges a PARTIAL
     // spec over the stored one, so an omitted field is never silently cleared.
     const patch = namedSpecPatch(input, spec)
