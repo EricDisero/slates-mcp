@@ -325,7 +325,7 @@ export const MODEL_FACTS: ModelFact[] = [
     label: 'Seedance 2.6',
     kind: 'video',
     ...caps('seedance-2.6'),
-    notes: 'Long single takes through native 4K (Pro), with many image, video and audio references. No draft mode: draft on Seedance 2.5. VIDEO-ONLY. The words that make the Face route read a take as an edit are in slates-prompting-seedance-2-6.',
+    notes: 'Long single takes through native 4K (Pro), with many image, video and audio references. No draft mode: draft on Seedance 2.5. VIDEO-ONLY. With references, describe the finished shot. See slates-prompting-seedance-2-6 for edit words to avoid.',
   },
   {
     id: 'seedance-2.6-flash',
@@ -369,7 +369,7 @@ export const MODEL_FACTS: ModelFact[] = [
     label: 'Gemini Omni Flash 1.2',
     kind: 'video',
     ...caps('omni-flash-1-2'),
-    notes: 'Google\'s video model with native synced audio in the same pass; 1080p and 4K are upscales of its 720p render. Takes a start frame with an optional last frame, or reference images plus short reference videos that carry a likeness (their audio is ignored), with no audio references. Describe each input\'s role in plain words; it reads no tags. It cuts between shots by default, so ask for a single shot. Route here for short takes that need a start frame beside references, or a likeness carried by a clip; H3 and H3 Max Turbo cost less per second. VIDEO-ONLY. Hero-shot quality against Seedance is not yet measured.',
+    notes: 'Google\'s video model with native synced audio in the same pass; 1080p and 4K are upscales of its 720p render. Without references, you can use a start frame alone or pair it with a last frame. With reference images or videos, a start frame uses the first image slot and you cannot add a last frame. Reference videos can carry a likeness. Their audio is ignored. No audio references. Describe each input\'s role in plain words; it reads no tags. It cuts between shots by default, so ask for a single shot. H3 and H3 Max Turbo cost less per second. VIDEO-ONLY. Hero-shot quality against Seedance is not yet measured.',
   },
   {
     id: 'omni-flash-1-2-edit',
