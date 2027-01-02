@@ -1,17 +1,17 @@
 {
   "about": "The approved brain's slates-mcp commit, slates-api commit and brain hash. brain-review.mjs --approve moves both repos' pins once the free checks pass, --back returns them to `previous`.",
-  "approvedCommit": "72ea8cd",
-  "approvedBrainHash": "a381e3ca167cea06",
-  "approvedApiCommit": "ce2a9c03cba9dda29d4976c8b97072d4e7020840",
+  "approvedCommit": "4ffd080",
+  "approvedBrainHash": "8a37833196f64ec8",
+  "approvedApiCommit": "3e62e313088bb1d164fd5a7ae311c895f6caea9e",
   "approvedOn": "2027-01-02",
   "lastApproval": {
-    "from": "1851225",
-    "why": "A new buyer needs the first step in the app. Director asks what they want to make and points to the documented controls one step at a time. Connected clients keep their existing instructions."
+    "from": "72ea8cd",
+    "why": "Help agents find the right guide for everyday questions and follow verified model rules for references, drafts, edits and voice clips."
   },
   "previous": {
-    "approvedCommit": "1851225",
-    "approvedBrainHash": "d7a2305aa1e9a31d",
-    "approvedApiCommit": "b4f4f87835dcb0fe90525da483dc20fa64ef045d",
-    "approvedOn": "2027-01-01"
+    "approvedCommit": "72ea8cd",
+    "approvedBrainHash": "a381e3ca167cea06",
+    "approvedApiCommit": "ce2a9c03cba9dda29d4976c8b97072d4e7020840",
+    "approvedOn": "2027-01-02"
   }
 }
