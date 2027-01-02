@@ -2,6 +2,7 @@ const STOP_WORDS = new Set('a an and are as at be by can do for from have he her
 
 /** Curated general domain phrase mappings for guide discovery (plain user words → Slates craft terms). */
 const GUIDE_PHRASE_MAP: ReadonlyArray<readonly [RegExp, string]> = [
+  [/\b\d+[ -]seconds?\s+(?:movie|film)\b/gi, 'short story'],
   [/\b(?:subtitles?|srt|vtt)\b/gi, 'captions'],
   [/\b(?:remove\s+silences?|dead\s+air|j[- ]?cut|l[- ]?cut|split\s+edit|slow[- ]?mo|stutters?)\b/gi, 'cuts pacing trim'],
   [/\b(?:pre-?vi[sz]|grey[- ]?box|gray[- ]?box|blockout|block\s+it)\b/gi, 'previs blocking'],
