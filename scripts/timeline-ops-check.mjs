@@ -41,6 +41,30 @@ async function call(name, input, { without, answers = {} } = {}) {
   return { ...result, sent, asked }
 }
 
+{
+  assert.deepEqual(parse('list_stock_sfx', { category: 'whoosh', tag: 'dark' }), { q: 'whoosh', tag: 'dark' })
+  assert.deepEqual(parse('list_stock_sfx', { category: 'whooshes' }), { category: 'whooshes' })
+  assert.equal(parseOperationInput(opOf('list_stock_sfx'), { category: 'whoosh', q: 'door' }).ok, false)
+  const html = { projectId, timelineId, startFrame: 12, endFrame: 60, durationSec: 2, block: 'card' }
+  const answers = { '/agent/timeline': { timeline: { id: timelineId, frameRate: 24 } }, '/agent/timeline/add-html-clip': { clipId, trackId } }
+  const same = await call('add_html_clip', html, { answers })
+  assert.ifError(same.error)
+  assert.equal(same.sent.at(-1).body.endFrame, 60)
+  assert.ok(!('durationSec' in same.sent.at(-1).body))
+  const conflict = await call('add_html_clip', { ...html, endFrame: 61 }, { answers })
+  assert.match(conflict.error.message, /disagree/)
+  assert.ok(!conflict.sent.some(r => r.method === 'POST'))
+  const sound = { projectId, assetId, startFrame: 0, startSec: 0, sourceInFrame: 0, sourceInSample: 0 }
+  const precise = await call('add_clip_to_timeline', sound)
+  assert.ifError(precise.error)
+  assert.equal(precise.sent.at(-1).body.startFrame, undefined)
+  assert.equal(precise.sent.at(-1).body.sourceInFrame, undefined)
+  assert.equal(precise.sent.at(-1).body.sourceInSample, 0)
+  const different = await call('add_clip_to_timeline', { ...sound, startFrame: 2 })
+  assert.match(different.error.message, /not both/)
+  assert.ok(!different.sent.some(r => r.method === 'POST'))
+}
+
 // ── 0. Linked sound in a reorder: said to have gone along only by an app that announces it and moved some ──
 {
   for (const [name, extension, path] of [

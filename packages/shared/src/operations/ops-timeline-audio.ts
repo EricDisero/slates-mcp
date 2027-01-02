@@ -137,6 +137,9 @@ export const addClipToTimeline: Operation<{
     await desktop.requireCapability('timeline', 'timeline editing')
     await requireNamedCut(desktop, input.timelineId)
     const align = await attackAlignOf(desktop, input)
+    // Zero is the same origin at every frame and sample rate. Keep the more precise fields.
+    if (input.startFrame === 0 && input.startSec === 0) input = { ...input, startFrame: undefined }
+    if (input.sourceInFrame === 0 && (input.sourceInSec === 0 || input.sourceInSample === 0)) input = { ...input, sourceInFrame: undefined }
     if (align && (input.startFrame !== undefined || input.sourceInFrame !== undefined || input.sourceOutFrame !== undefined)) {
       throw new Error('With align, send targetSec (and sourceOutSec to trim its end), not frames.')
     }

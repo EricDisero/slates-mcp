@@ -185,6 +185,15 @@ export function parseOperationInput<I>(op: Operation<I>, raw: unknown): ParsedIn
   }
   if (second.success) return { ok: true, input: second.data }
   const { issues } = second.error
+  // A descriptive sound name in the category slot is still useful as a free stock search.
+  if (op.id === 'slates_list_stock_sfx' && issues.length === 1 && issues[0].code === 'invalid_enum_value' &&
+      issues[0].path.join('.') === 'category') {
+    const { category, ...filters } = (repaired ?? asked) as Record<string, unknown>
+    if (typeof category === 'string' && category.trim() && filters.q === undefined) {
+      const search = schema.safeParse({ ...filters, q: category.trim() })
+      if (search.success) return { ok: true, input: search.data, ignored: 'That category is not in the list. Searched for those words instead.' }
+    }
+  }
   if (op.annotations?.readOnlyHint && !op.billable && issues.every(hasStranger)) {
     const rest = schema.safeParse(withoutStrangers(repaired ?? asked, second.error))
     if (rest.success) return { ok: true, input: rest.data, ignored: `This ran without a field it does not have: ${flattenZodError(second.error)}` }

@@ -542,7 +542,14 @@ export const addHtmlClip: Operation<{
   async run(input, ctx) {
     await ctx.desktop().requireCapability('html-clips', 'HTML layers')
     if (input.html === undefined && input.block === undefined) throw new Error('Give html (a composition document) or block (a registry block name).')
-    if (input.endFrame !== undefined && input.durationSec !== undefined) throw new Error('Give endFrame or durationSec, not both.')
+    if (input.endFrame !== undefined && input.durationSec !== undefined) {
+      const { timeline } = await ctx.desktop().get<{ timeline?: { id: string; frameRate: number } }>('/agent/timeline', { timelineId: input.timelineId })
+      if (timeline?.id !== input.timelineId || input.startFrame + Math.max(1, Math.round(input.durationSec * timeline.frameRate)) !== input.endFrame) {
+        throw new Error('The length and end frame disagree. Give just endFrame or durationSec.')
+      }
+      const { durationSec: _sameLength, ...frames } = input
+      input = frames
+    }
     const r = await ctx.desktop().post<{ clipId: string; trackId: string; createdTrack: boolean; findings?: CompositionFindings }>('/agent/timeline/add-html-clip', input)
     return okWith(r, `Added HTML clip ${r.clipId} on ${r.createdTrack ? 'a new' : 'the'} track ${r.trackId}. ${describeFindings(r.findings)}`)
   },
