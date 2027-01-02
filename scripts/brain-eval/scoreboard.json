@@ -1,17 +1,17 @@
 {
   "about": "The approved brain's slates-mcp commit, slates-api commit and brain hash. brain-review.mjs --approve moves both repos' pins once the free checks pass, --back returns them to `previous`.",
-  "approvedCommit": "4ffd080",
-  "approvedBrainHash": "8a37833196f64ec8",
-  "approvedApiCommit": "3e62e313088bb1d164fd5a7ae311c895f6caea9e",
+  "approvedCommit": "3c21b68",
+  "approvedBrainHash": "ddfd64b859da476c",
+  "approvedApiCommit": "b070939e3f00d9a99925c376dc56b5f3703c7124",
   "approvedOn": "2027-01-02",
   "lastApproval": {
-    "from": "72ea8cd",
-    "why": "Help agents find the right guide for everyday questions and follow verified model rules for references, drafts, edits and voice clips."
+    "from": "4ffd080",
+    "why": "Keep private guide references out of the portable download and match short movie briefs to story guidance."
   },
   "previous": {
-    "approvedCommit": "72ea8cd",
-    "approvedBrainHash": "a381e3ca167cea06",
-    "approvedApiCommit": "ce2a9c03cba9dda29d4976c8b97072d4e7020840",
+    "approvedCommit": "4ffd080",
+    "approvedBrainHash": "8a37833196f64ec8",
+    "approvedApiCommit": "3e62e313088bb1d164fd5a7ae311c895f6caea9e",
     "approvedOn": "2027-01-02"
   }
 }
